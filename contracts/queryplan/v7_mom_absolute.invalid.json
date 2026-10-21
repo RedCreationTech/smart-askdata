@@ -1,0 +1,48 @@
+{
+ "description": "V7 环比需相对时间",
+ "expect_code": "plan.compare_invalid",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "8月份感冒药卖了多少盒?",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.sales_qty"
+   }
+  ],
+  "dimensions": [],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "absolute",
+    "start": "2026-08-01",
+    "end": "2026-09-01"
+   },
+   "grain": null
+  },
+  "filters": [
+   {
+    "ref": "dim.product_category",
+    "op": "in",
+    "values": [
+     "感冒类"
+    ]
+   }
+  ],
+  "compare": [
+   {
+    "type": "mom"
+   }
+  ],
+  "having": [],
+  "order_by": [],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

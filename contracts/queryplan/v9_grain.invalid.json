@@ -1,0 +1,46 @@
+{
+ "description": "V9 目标月份不支持按天",
+ "expect_code": "plan.grain",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上季度各大区的目标达成率",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.sales_target"
+   }
+  ],
+  "dimensions": [
+   {
+    "ref": "dim.region"
+   }
+  ],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "relative",
+    "unit": "quarter",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": "day"
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [
+   {
+    "ref": "metric.target_attainment",
+    "dir": "desc"
+   }
+  ],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

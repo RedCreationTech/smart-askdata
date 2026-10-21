@@ -1,0 +1,11 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-09-23T09:30:00Z"},"title":"红创智能问数 UI 原型","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1440,"h":960,"title":"问数工作台（可交互：图表/表格、口径抽屉）","is_interactive":true},
+"States.dc.html":{"x":1520,"y":0,"w":1440,"h":900,"title":"答案卡片状态：进行中 / 澄清 / 拒绝"},
+"Metrics.dc.html":{"x":0,"y":1080,"w":1440,"h":960,"title":"指标编辑器与试算（可切换指标类型）","is_interactive":true},
+"Datasets.dc.html":{"x":1520,"y":1080,"w":1440,"h":900,"title":"数据集与关系"},
+"Releases.dc.html":{"x":0,"y":2160,"w":1440,"h":900,"title":"版本发布与验收评测"}
+},
+"order":["Main.dc.html","States.dc.html","Metrics.dc.html","Datasets.dc.html","Releases.dc.html"],
+"notes":{"t1":{"x":0,"y":-300,"text":"红创智能问数 · Phase 1 MVP 交互原型","kind":"title1","maxW":2960}},
+"designSystems":[]}

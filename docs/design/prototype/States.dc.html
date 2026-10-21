@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>答案卡片状态</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&amp;family=Noto+Serif+SC:wght@600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:#15171C;background:#F5F4F0}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; padding: 48px 56px; background: #F5F4F0; display: flex; flex-direction: column; gap: 28px;">
+<div style="display: flex; align-items: baseline; gap: 16px;">
+<h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 28px; font-weight: 700;">答案卡片的状态</h1>
+<p style="margin: 0; font-size: 14px; color: #5B606B;">由 SSE 事件驱动：run → stage → plan → sql → result → answer → done；澄清与拒绝在审批后直接结束。</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; flex-grow: 1;">
+
+<section style="display: flex; flex-direction: column; gap: 12px;">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #5B606B;">① 进行中 · 口径先于数据出现</h2>
+<div style="align-self: flex-end; background: #15171C; color: #FFFFFF; border-radius: 14px 14px 4px 14px; padding: 10px 14px; font-size: 14px;">今年各产线的产量和收率</div>
+<article style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 16px;">
+<ol aria-label="进度" style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 13px;">
+<li style="display: flex; gap: 10px; align-items: center;"><span style="width: 18px; height: 18px; border-radius: 9px; background: #2F7A4B; display: inline-flex; align-items: center; justify-content: center;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></span>理解问题</li>
+<li style="display: flex; gap: 10px; align-items: center;"><span style="width: 18px; height: 18px; border-radius: 9px; background: #2F7A4B; display: inline-flex; align-items: center; justify-content: center;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></span>生成查询计划并完成权限审批</li>
+<li style="display: flex; gap: 10px; align-items: center; font-weight: 500;"><span style="width: 18px; height: 18px; border-radius: 9px; border: 2px solid #1F4FD8; box-sizing: border-box;"></span>正在查询 MES/LIMS 生产质量库…</li>
+<li style="display: flex; gap: 10px; align-items: center; color: #8C909A;"><span style="width: 18px; height: 18px; border-radius: 9px; border: 2px solid #D5D2C8; box-sizing: border-box;"></span>分析并生成结论</li>
+</ol>
+<div style="display: flex; flex-wrap: wrap; gap: 8px;">
+<span style="height: 28px; border-radius: 6px; border: 1px solid #1F4FD8; background: #E8EEFD; color: #163BA6; font-size: 12px; padding: 0 10px; display: inline-flex; align-items: center;">产量</span>
+<span style="height: 28px; border-radius: 6px; border: 1px solid #1F4FD8; background: #E8EEFD; color: #163BA6; font-size: 12px; padding: 0 10px; display: inline-flex; align-items: center;">收率</span>
+<span style="height: 28px; border-radius: 6px; border: 1px solid #C9C6BC; font-size: 12px; padding: 0 10px; display: inline-flex; align-items: center;">2026-01-01 ~ 今天</span>
+<span style="height: 28px; border-radius: 6px; border: 1px solid #C9C6BC; font-size: 12px; padding: 0 10px; display: inline-flex; align-items: center;">按 产线</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<div style="height: 14px; width: 92%; background: #EFEDE7; border-radius: 4px;"></div>
+<div style="height: 14px; width: 70%; background: #EFEDE7; border-radius: 4px;"></div>
+<div style="height: 120px; background: #F5F4F0; border-radius: 8px;"></div>
+</div>
+</article>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px;">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #5B606B;">② 澄清 · 歧义词不交给模型猜 (Q19)</h2>
+<div style="align-self: flex-end; background: #15171C; color: #FFFFFF; border-radius: 14px 14px 4px 14px; padding: 10px 14px; font-size: 14px;">最近业绩怎么样？</div>
+<article style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px;">
+<p style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 17px; font-weight: 600; line-height: 1.6;">“业绩”在你们的指标体系里有两种口径，想看哪一个？</p>
+<button style="text-align: left; border: 1px solid #1F4FD8; background: #E8EEFD; border-radius: 10px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;">
+<span style="font-size: 14px; font-weight: 500; color: #163BA6;">销售收入</span>
+<span style="font-size: 12px; color: #3A3E48;">已完成订单的不含税销售金额</span>
+</button>
+<button style="text-align: left; border: 1px solid #D5D2C8; background: #FFFFFF; border-radius: 10px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;">
+<span style="font-size: 14px; font-weight: 500; color: #15171C;">目标达成率</span>
+<span style="font-size: 12px; color: #3A3E48;">销售收入 ÷ 销售目标，按大区、产品线</span>
+</button>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: #5B606B;">
+<span>已确定：</span>
+<span style="height: 26px; border-radius: 6px; border: 1px dashed #A9A597; padding: 0 8px; display: inline-flex; align-items: center;">“最近”= 本月至今</span>
+</div>
+<button style="align-self: flex-start; border: none; background: transparent; color: #1F4FD8; font-size: 13px; padding: 4px 0; cursor: pointer;">都不是，我来描述</button>
+<p style="margin: 0; font-size: 12px; color: #5B606B; border-top: 1px solid #F0EEE8; padding-top: 12px; line-height: 1.6;">选择后直接合并到已确定的计划并执行，不再调用模型。</p>
+</article>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px;">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #5B606B;">③ 拒绝 · 说清原因和下一步 (Q20 / N01)</h2>
+<div style="align-self: flex-end; background: #15171C; color: #FFFFFF; border-radius: 14px 14px 4px 14px; padding: 10px 14px; font-size: 14px;">上个月华北大区的销售收入</div>
+<article style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 20px; display: flex; gap: 12px;">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9A5B00" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 2px;"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 10px;">
+<p style="margin: 0; font-size: 15px; font-weight: 500;">你没有华北大区的数据权限</p>
+<p style="margin: 0; font-size: 13px; color: #3A3E48; line-height: 1.6;">你的数据范围为 <b>华东大区</b>。本次问题未执行任何查询。如需开通，请联系数据管理员。</p>
+<div style="display: flex; gap: 8px;">
+<button style="height: 30px; border-radius: 6px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">改看华东大区</button>
+<button style="height: 30px; border-radius: 6px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">申请权限</button>
+</div>
+</div>
+</article>
+<div style="align-self: flex-end; background: #15171C; color: #FFFFFF; border-radius: 14px 14px 4px 14px; padding: 10px 14px; font-size: 14px; margin-top: 8px;">我们的市场份额是多少？</div>
+<article style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 20px; display: flex; gap: 12px;">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5B606B" stroke-width="1.8" stroke-linecap="round" style="flex-shrink: 0; margin-top: 2px;"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5M12 16.5v.5"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 10px;">
+<p style="margin: 0; font-size: 15px; font-weight: 500;">指标库中还没有“市场份额”</p>
+<p style="margin: 0; font-size: 13px; color: #3A3E48; line-height: 1.6;">系统只回答已定义口径的指标，不会临时编造计算方式。相近的有：</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px;">
+<button style="height: 30px; border-radius: 15px; border: 1px solid #D5D2C8; background: #FBFAF7; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">销售收入占比（按产品线）</button>
+<button style="height: 30px; border-radius: 15px; border: 1px solid #D5D2C8; background: #FBFAF7; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">建议新增指标</button>
+</div>
+</div>
+</article>
+</section>
+</div>
+
+<div style="display: flex; gap: 24px; align-items: center; border-top: 1px solid #E3E1DA; padding-top: 20px; font-size: 13px; color: #3A3E48;">
+<b style="font-weight: 500;">口径标签</b>
+<span style="display: inline-flex; gap: 8px; align-items: center;"><span style="height: 26px; border-radius: 6px; border: 1px solid #1F4FD8; background: #E8EEFD; color: #163BA6; padding: 0 8px; display: inline-flex; align-items: center;">销售收入</span>指标，悬停看定义</span>
+<span style="display: inline-flex; gap: 8px; align-items: center;"><span style="height: 26px; border-radius: 6px; border: 1px solid #C9C6BC; background: #FFFFFF; padding: 0 8px; display: inline-flex; align-items: center;">大区 = 华东大区 ×</span>用户指定，可改可删</span>
+<span style="display: inline-flex; gap: 8px; align-items: center;"><span style="height: 26px; border-radius: 6px; border: 1px dashed #A9A597; color: #5B606B; padding: 0 8px; display: inline-flex; align-items: center;">默认：本年至今</span>系统默认假设</span>
+<span style="display: inline-flex; gap: 8px; align-items: center;"><span style="height: 26px; border-radius: 6px; border: 1px solid #E0C48A; background: #FFF4E0; color: #7A4700; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7A4700" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>数据范围：华东大区</span>权限限制，不可删</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

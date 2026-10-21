@@ -1,0 +1,90 @@
+{:system/env
+ #profile {:dev :dev
+           :test :test
+           :prod :prod}
+
+ :server/http
+ {:port #long #or [#env PORT #profile {:dev 3000 :test 3100 :prod 3000}]
+  :host #or [#env HTTP_HOST "0.0.0.0"]
+  ;; 请求体上限: Undertow 默认只有 2 MB, 知识库上传 (20 MB 文件, base64 后约 27 MB) 会被截断
+  :max-entity-size 33554432
+  :handler #ig/ref :handler/ring}
+
+ :handler/ring
+ {:router #ig/ref :router/core
+  :api-path "/api"
+  :cookie-secret #or [#env COOKIE_SECRET "PMRAPSKNMALBASTC"]
+  ;; from ring.middleware.defaults. anti-forgery `false` by default because services may not require it
+  :site-defaults-config {:params {:urlencoded true
+                                  :multipart true
+                                  :nested true
+                                  :keywordize true}
+                         :cookies true
+                         :session {:flash true
+                                   :cookie-name "hongchuang.askdata"
+                                   :cookie-attrs {:max-age 86400
+                                                  :http-only true
+                                                  :same-site :strict}}
+                         :security {:anti-forgery false
+                                    :xss-protection {:enable? true,
+                                                     :mode :block}
+                                    :frame-options :sameorigin
+                                    :content-type-options :nosniff}
+                         :static {:resources "public"}
+                         :responses {:not-modified-responses true
+                                     :absolute-redirects true
+                                     :content-types true
+                                     :default-charset "utf-8"}}}
+
+ :reitit.routes/api
+ {:base-path "/api"
+  :env #ig/ref :system/env
+  :query-fn #ig/ref :db.sql/query-fn
+  :db #ig/ref :db.sql/connection
+  :ai #ig/ref :askdata/ai-plane
+  :signer #ig/ref :askdata/signer
+  :secrets #ig/ref :askdata/secrets
+  :releases #ig/ref :askdata/releases}
+
+ ;; ---- 红创智能问数 组件 ----
+ :askdata/ai-plane
+ {:base-url #or [#env AI_PLANE_URL "http://127.0.0.1:8100"]
+  :token    #or [#env AI_PLANE_TOKEN "dev-ai-plane-token"]
+  :timeout-ms 90000
+  :http     #ig/ref :http.client/hato}
+
+ :askdata/signer
+ {:secret #or [#env PLAN_SIGNING_KEY "dev-plan-signing-key-change-me"]}
+
+ :askdata/secrets
+ {:master-key-b64 #or [#env ASKDATA_MASTER_KEY ""]}
+
+ :askdata/releases
+ {:query-fn #ig/ref :db.sql/query-fn}
+
+ ;; 定时重新扫描所有可用的数据源, 发现表结构变化时在数据源页提示 (06 §3.7); 0 = 关闭
+ :askdata/rescan
+ {:interval-hours #or [#env ASKDATA_RESCAN_HOURS "0"]
+  :query-fn #ig/ref :db.sql/query-fn
+  :ai #ig/ref :askdata/ai-plane}
+
+ :router/routes
+ {:routes #ig/refset :reitit/routes}
+
+ :router/core
+ {:routes #ig/ref :router/routes
+  :env #ig/ref :system/env}
+ :db.sql/connection #profile {:dev {:jdbc-url #or [#env JDBC_URL "jdbc:postgresql://localhost:5432/askdata_dev?user=askdata&password=askdata&currentSchema=askdata,public"]},
+                              :test {:jdbc-url #or [#env TEST_JDBC_URL "jdbc:postgresql://localhost:5432/askdata_test?user=askdata&password=askdata&currentSchema=askdata,public"]},
+                              :prod {:jdbc-url #env JDBC_URL}}
+ :db.sql/query-fn {:conn #ig/ref :db.sql/connection,
+                   :options {},
+                   :filename "sql/queries.sql"}
+ :db.sql/migrations {:store :database,
+                     :db {:datasource #ig/ref :db.sql/connection},
+                     :migrate-on-init? true}
+ :http.client/hato {}
+ :nrepl/server {:port #long #or [#env NREPL_PORT #profile {:dev 7001 :test 7101 :prod 7001}],
+                :bind #or [#env NREPL_HOST "127.0.0.1"]}
+ :reitit.routes/pages {:base-path "",
+                       :env #ig/ref :system/env}}

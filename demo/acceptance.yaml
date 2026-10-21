@@ -1,0 +1,542 @@
+# 示例药业 · Phase 1 MVP 标准验收问题集
+# 设计说明见 docs/design/07-demo-and-acceptance.md
+#
+# 字段:
+#   as_user        以哪个 Demo 用户提问 (见 semantic_model.json security.users)
+#   history        多轮对话的前序问题
+#   expect.intent  metric_query | detail_query | clarify | reject
+#   expect.plan    对审批后 QueryPlan 的关键字段断言 (子集匹配; time 以解析后的绝对区间断言)
+#   golden         期望结果的黄金 SQL (在 datasource 上执行), 系统结果与其按 compare 规则比对
+#
+# 统一基准日 as_of = 2026-09-23, 时间区间均为左闭右开。
+
+as_of: "2026-09-23"
+defaults:
+  as_user: admin
+  compare: {mode: ordered, numeric_tolerance: 0.0001}   # ordered: 行序也需一致; set: 仅集合一致
+
+cases:
+  - code: Q01
+    title: 单指标 + 相对时间
+    question: 上个月销售收入是多少?
+    tags: [basic, time.relative]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        dimensions: []
+        time: {start: "2026-08-01", end: "2026-09-01"}
+      chart: kpi
+    golden:
+      datasource: erp
+      sql: |
+        SELECT SUM(l.amount_excl_tax) AS sales_revenue
+        FROM sales_order_line l JOIN sales_order o ON o.order_id = l.order_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01'
+
+  - code: Q02
+    title: 时间粒度趋势
+    question: 今年每个月的销售收入趋势
+    tags: [basic, time.to_date, grain]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        time: {start: "2026-01-01", end: "2026-09-24", grain: month}
+      chart: line
+    golden:
+      datasource: erp
+      sql: |
+        SELECT date_trunc('month', o.order_date)::date AS month, SUM(l.amount_excl_tax) AS sales_revenue
+        FROM sales_order_line l JOIN sales_order o ON o.order_id = l.order_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2026-09-24'
+        GROUP BY 1 ORDER BY 1
+
+  - code: Q03
+    title: 按维度排名
+    question: 上个月各大区销售收入排名
+    tags: [basic, dimension, order]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        dimensions: [dim.region]
+        order_by: [{ref: metric.sales_revenue, dir: desc}]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+      chart: bar
+    golden:
+      datasource: erp
+      sql: |
+        SELECT r.region_name AS region, SUM(l.amount_excl_tax) AS sales_revenue
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN customer c ON c.customer_id = o.customer_id
+        JOIN region r ON r.region_id = c.region_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01'
+        GROUP BY r.region_name ORDER BY sales_revenue DESC
+
+  - code: Q04
+    title: 过滤 + 维度 + 同比
+    question: 上个月华东大区各产品线销售收入同比
+    tags: [filter, compare.yoy]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        dimensions: [dim.product_category]
+        filters: [{ref: dim.region, op: in, values: [华东大区]}]
+        compare: [yoy]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+    golden:
+      datasource: erp
+      sql: |
+        WITH base AS (
+          SELECT pc.category_name AS product_category, o.order_date, l.amount_excl_tax
+          FROM sales_order_line l
+          JOIN sales_order o ON o.order_id = l.order_id
+          JOIN product p ON p.product_id = l.product_id
+          JOIN product_category pc ON pc.category_id = p.category_id
+          JOIN customer c ON c.customer_id = o.customer_id
+          JOIN region r ON r.region_id = c.region_id
+          WHERE o.status = 'completed' AND r.region_name = '华东大区'
+        ), cur AS (
+          SELECT product_category, SUM(amount_excl_tax) AS v FROM base
+          WHERE order_date >= '2026-08-01' AND order_date < '2026-09-01' GROUP BY 1
+        ), prev AS (
+          SELECT product_category, SUM(amount_excl_tax) AS v FROM base
+          WHERE order_date >= '2025-08-01' AND order_date < '2025-09-01' GROUP BY 1
+        )
+        SELECT COALESCE(cur.product_category, prev.product_category) AS product_category,
+               cur.v AS sales_revenue, prev.v AS sales_revenue__prev,
+               (cur.v - prev.v) / NULLIF(prev.v, 0) AS sales_revenue__yoy_pct
+        FROM cur FULL OUTER JOIN prev ON cur.product_category = prev.product_category
+        ORDER BY cur.v DESC NULLS LAST
+
+  - code: Q05
+    title: Top N
+    question: 今年以来销售收入最高的5个产品
+    tags: [topn]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        dimensions: [dim.product_name]
+        order_by: [{ref: metric.sales_revenue, dir: desc}]
+        limit: 5
+        time: {start: "2026-01-01", end: "2026-09-24"}
+    golden:
+      datasource: erp
+      sql: |
+        SELECT p.product_name, SUM(l.amount_excl_tax) AS sales_revenue
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN product p ON p.product_id = l.product_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2026-09-24'
+        GROUP BY p.product_name ORDER BY sales_revenue DESC LIMIT 5
+
+  - code: Q06
+    title: 同义词 + 值别名 + 绝对月份
+    question: 8月份感冒药卖了多少盒?
+    tags: [synonym, value_alias, time.absolute]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_qty]
+        filters: [{ref: dim.product_category, op: in, values: [感冒类]}]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+      evidence_includes: [{span: 感冒药, target: dim.product_category}, {span: 卖了多少盒, target: metric.sales_qty}]
+    golden:
+      datasource: erp
+      sql: |
+        SELECT SUM(l.qty) AS sales_qty
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN product p ON p.product_id = l.product_id
+        JOIN product_category pc ON pc.category_id = p.category_id
+        WHERE o.status = 'completed' AND pc.category_name = '感冒类'
+          AND o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01'
+
+  - code: Q07
+    title: 跨数据集比率 (实际 ÷ 目标)
+    question: 上季度各大区的目标达成率
+    tags: [ratio, multi_dataset]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.target_attainment]
+        dimensions: [dim.region]
+        time: {start: "2026-04-01", end: "2026-07-01"}
+    golden:
+      datasource: erp
+      sql: |
+        WITH act AS (
+          SELECT r.region_name AS region, SUM(l.amount_excl_tax) AS v
+          FROM sales_order_line l
+          JOIN sales_order o ON o.order_id = l.order_id
+          JOIN customer c ON c.customer_id = o.customer_id
+          JOIN region r ON r.region_id = c.region_id
+          WHERE o.status = 'completed' AND o.order_date >= '2026-04-01' AND o.order_date < '2026-07-01'
+          GROUP BY 1
+        ), tgt AS (
+          SELECT r.region_name AS region, SUM(t.target_amount) AS v
+          FROM sales_target t JOIN region r ON r.region_id = t.region_id
+          WHERE t.target_month >= '2026-04-01' AND t.target_month < '2026-07-01'
+          GROUP BY 1
+        )
+        SELECT COALESCE(act.region, tgt.region) AS region, act.v / NULLIF(tgt.v, 0) AS target_attainment
+        FROM act FULL OUTER JOIN tgt ON act.region = tgt.region
+        ORDER BY target_attainment DESC NULLS LAST
+
+  - code: Q08
+    title: 不同时间维度的比率 + Top N
+    question: 上季度退货率最高的5个客户
+    tags: [ratio, metric_time, topn]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.return_rate]
+        dimensions: [dim.customer_name]
+        order_by: [{ref: metric.return_rate, dir: desc}]
+        limit: 5
+        time: {start: "2026-04-01", end: "2026-07-01"}
+    compare: {mode: ordered, numeric_tolerance: 0.0001, ties: relax_boundary}
+    golden:
+      datasource: erp
+      sql: |
+        WITH ret AS (
+          SELECT c.customer_name, SUM(ro.amount_excl_tax) AS v
+          FROM return_order ro
+          JOIN sales_order_line l ON l.line_id = ro.line_id
+          JOIN sales_order o ON o.order_id = l.order_id
+          JOIN customer c ON c.customer_id = o.customer_id
+          WHERE ro.return_date >= '2026-04-01' AND ro.return_date < '2026-07-01'
+          GROUP BY 1
+        ), rev AS (
+          SELECT c.customer_name, SUM(l.amount_excl_tax) AS v
+          FROM sales_order_line l
+          JOIN sales_order o ON o.order_id = l.order_id
+          JOIN customer c ON c.customer_id = o.customer_id
+          WHERE o.status = 'completed' AND o.order_date >= '2026-04-01' AND o.order_date < '2026-07-01'
+          GROUP BY 1
+        )
+        SELECT COALESCE(ret.customer_name, rev.customer_name) AS customer_name, ret.v / NULLIF(rev.v, 0) AS return_rate
+        FROM ret FULL OUTER JOIN rev ON ret.customer_name = rev.customer_name
+        ORDER BY return_rate DESC NULLS LAST LIMIT 5
+
+  - code: Q09
+    title: 占比
+    question: 今年各类型客户的销售收入占比
+    tags: [compare.share]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        dimensions: [dim.customer_type]
+        compare: [share]
+        time: {start: "2026-01-01", end: "2026-09-24"}
+      chart: pie
+    golden:
+      datasource: erp
+      sql: |
+        SELECT c.customer_type, SUM(l.amount_excl_tax) AS sales_revenue,
+               SUM(l.amount_excl_tax) / SUM(SUM(l.amount_excl_tax)) OVER () AS sales_revenue__share
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN customer c ON c.customer_id = o.customer_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2026-09-24'
+        GROUP BY 1 ORDER BY 2 DESC
+
+  - code: Q10
+    title: 环比
+    question: 上个月销售收入环比怎么样?
+    tags: [compare.mom]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.sales_revenue]
+        compare: [mom]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+    golden:
+      datasource: erp
+      sql: |
+        WITH m AS (
+          SELECT SUM(CASE WHEN o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01' THEN l.amount_excl_tax END) AS cur,
+                 SUM(CASE WHEN o.order_date >= '2026-07-01' AND o.order_date < '2026-08-01' THEN l.amount_excl_tax END) AS prev
+          FROM sales_order_line l JOIN sales_order o ON o.order_id = l.order_id
+          WHERE o.status = 'completed' AND o.order_date >= '2026-07-01' AND o.order_date < '2026-09-01'
+        )
+        SELECT cur AS sales_revenue, prev AS sales_revenue__prev, (cur - prev) / NULLIF(prev, 0) AS sales_revenue__mom_pct FROM m
+
+  - code: Q11
+    title: 表达式度量 + 比率
+    question: 今年各产品线的毛利率
+    tags: [ratio, expression]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.gross_margin]
+        dimensions: [dim.product_category]
+        time: {start: "2026-01-01", end: "2026-09-24"}
+    golden:
+      datasource: erp
+      sql: |
+        SELECT pc.category_name AS product_category,
+               SUM(l.amount_excl_tax - l.cost_amount) / NULLIF(SUM(l.amount_excl_tax), 0) AS gross_margin
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN product p ON p.product_id = l.product_id
+        JOIN product_category pc ON pc.category_id = p.category_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2026-09-24'
+        GROUP BY 1 ORDER BY 2 DESC
+
+  - code: Q12
+    title: 近 N 个完整月 + 比率 (count distinct 分母)
+    question: 近三个月各大区的单均金额
+    tags: [ratio, time.relative_n]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.avg_order_value]
+        dimensions: [dim.region]
+        time: {start: "2026-06-01", end: "2026-09-01"}
+      assumptions_include: ["近三个月按最近三个完整自然月 (6–8 月)"]
+    golden:
+      datasource: erp
+      sql: |
+        WITH rev AS (
+          SELECT r.region_name AS region, SUM(l.amount_excl_tax) AS v
+          FROM sales_order_line l
+          JOIN sales_order o ON o.order_id = l.order_id
+          JOIN customer c ON c.customer_id = o.customer_id
+          JOIN region r ON r.region_id = c.region_id
+          WHERE o.status = 'completed' AND o.order_date >= '2026-06-01' AND o.order_date < '2026-09-01'
+          GROUP BY 1
+        ), cnt AS (
+          SELECT r.region_name AS region, COUNT(DISTINCT o.order_id) AS v
+          FROM sales_order o
+          JOIN customer c ON c.customer_id = o.customer_id
+          JOIN region r ON r.region_id = c.region_id
+          WHERE o.status = 'completed' AND o.order_date >= '2026-06-01' AND o.order_date < '2026-09-01'
+          GROUP BY 1
+        )
+        SELECT rev.region, rev.v / NULLIF(cnt.v, 0) AS avg_order_value
+        FROM rev FULL OUTER JOIN cnt ON rev.region = cnt.region
+        ORDER BY avg_order_value DESC NULLS LAST
+
+  - code: Q13
+    title: 去重计数 + Top N
+    question: 上个月成交客户数最多的10个销售代表
+    tags: [count_distinct, topn, synonym]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.customer_count]
+        dimensions: [dim.rep_name]
+        order_by: [{ref: metric.customer_count, dir: desc}]
+        limit: 10
+        time: {start: "2026-08-01", end: "2026-09-01"}
+    compare: {mode: ordered, numeric_tolerance: 0, ties: relax_boundary}
+    golden:
+      datasource: erp
+      sql: |
+        SELECT s.rep_name, COUNT(DISTINCT o.customer_id) AS customer_count
+        FROM sales_order o JOIN sales_rep s ON s.rep_id = o.rep_id
+        WHERE o.status = 'completed' AND o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01'
+        GROUP BY 1 ORDER BY 2 DESC LIMIT 10
+
+  - code: Q14
+    title: MES 多指标 (MySQL)
+    question: 今年各产线的产量和收率
+    tags: [mes, multi_metric, mysql]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.output_qty, metric.yield_rate]
+        dimensions: [dim.line_name]
+        time: {start: "2026-01-01", end: "2026-09-24"}
+    golden:
+      datasource: mes
+      sql: |
+        SELECT pl.line_name, SUM(b.output_qty) AS output_qty,
+               SUM(b.output_qty) / NULLIF(SUM(b.planned_qty), 0) AS yield_rate
+        FROM production_batch b JOIN production_line pl ON pl.line_id = b.line_id
+        WHERE b.status IN ('released', 'rejected') AND b.end_time >= '2026-01-01' AND b.end_time < '2026-09-24'
+        GROUP BY pl.line_name ORDER BY output_qty DESC
+
+  - code: Q15
+    title: 质量比率 (MySQL)
+    question: 上个月的批次放行率是多少?
+    tags: [mes, ratio, mysql]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.batch_release_rate]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+      chart: kpi
+    golden:
+      datasource: mes
+      sql: |
+        SELECT SUM(CASE WHEN status = 'released' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) AS batch_release_rate
+        FROM production_batch
+        WHERE status IN ('released', 'rejected') AND end_time >= '2026-08-01' AND end_time < '2026-09-01'
+
+  - code: Q16
+    title: LIMS 升序 Top N
+    question: 今年检验合格率最低的3个检验项目
+    tags: [lims, ratio, topn.asc, mysql]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.qc_pass_rate]
+        dimensions: [dim.test_item]
+        order_by: [{ref: metric.qc_pass_rate, dir: asc}]
+        limit: 3
+        time: {start: "2026-01-01", end: "2026-09-24"}
+    compare: {mode: ordered, numeric_tolerance: 0.0001, ties: relax_boundary}
+    golden:
+      datasource: mes
+      sql: |
+        SELECT test_item, SUM(CASE WHEN is_pass THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) AS qc_pass_rate
+        FROM qc_inspection
+        WHERE inspected_at >= '2026-01-01' AND inspected_at < '2026-09-24'
+        GROUP BY test_item ORDER BY qc_pass_rate ASC LIMIT 3
+
+  - code: Q17
+    title: 多值别名过滤 (MySQL)
+    question: 上季度主要及以上的偏差有多少, 按产品分
+    tags: [mes, value_alias.multi, mysql]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.deviation_count]
+        dimensions: [dim.material_name]
+        filters: [{ref: dim.deviation_level, op: in, values: [主要, 重大]}]
+        time: {start: "2026-04-01", end: "2026-07-01"}
+    compare: {mode: ordered, numeric_tolerance: 0, ties: relax_all}   # 并列行之间顺序不作要求
+    golden:
+      datasource: mes
+      sql: |
+        SELECT m.product_name AS material_name, COUNT(d.deviation_id) AS deviation_count
+        FROM deviation d
+        JOIN production_batch b ON b.batch_no = d.batch_no
+        JOIN material m ON m.product_id = b.product_id
+        WHERE d.level IN ('主要', '重大') AND d.opened_at >= '2026-04-01' AND d.opened_at < '2026-07-01'
+        GROUP BY m.product_name ORDER BY deviation_count DESC
+
+  - code: Q18
+    title: 明细查询
+    question: 列出上个月被拒收的批次
+    tags: [detail, value_alias, mysql]
+    expect:
+      intent: detail_query
+      plan:
+        detail: {entity: ds.batch, fields_include: [dim.batch_no, dim.material_name, dim.line_name, dim.batch_end_date]}
+        filters: [{ref: dim.batch_status, op: in, values: [rejected]}]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+      chart: table
+    compare: {mode: set, key: [batch_no]}
+    golden:
+      datasource: mes
+      sql: |
+        SELECT b.batch_no, m.product_name AS material_name, pl.line_name, b.end_time AS batch_end_date,
+               b.planned_qty, b.output_qty
+        FROM production_batch b
+        JOIN material m ON m.product_id = b.product_id
+        JOIN production_line pl ON pl.line_id = b.line_id
+        WHERE b.status = 'rejected' AND b.end_time >= '2026-08-01' AND b.end_time < '2026-09-01'
+        ORDER BY b.end_time
+
+  - code: Q19
+    title: 歧义词澄清
+    question: 最近业绩怎么样?
+    tags: [clarify, ambiguous_term]
+    expect:
+      intent: clarify
+      clarify:
+        reason: ambiguous_term
+        options_include: [销售收入, 目标达成率]
+      after_choose:           # 用户选择"销售收入"后, 前端合并 patch 直接执行, 不再调用模型
+        option: 销售收入
+        plan:
+          metrics: [metric.sales_revenue]
+        llm_calls_on_rerun: 0
+
+  - code: Q20
+    title: 越权过滤 → 明确拒绝
+    question: 上个月华北大区的销售收入
+    as_user: zhangwei
+    tags: [policy, row_policy]
+    expect:
+      intent: reject
+      reject: {reason: policy_denied, message_includes: 华北大区}
+      audit_includes: [plan.deny]
+      sql_executed: false
+
+guards:
+  - code: N01
+    title: 未定义指标
+    question: 我们的市场份额是多少?
+    expect:
+      intent: reject
+      reject: {reason: undefined_metric}
+      sql_executed: false
+
+  - code: N02
+    title: 写操作意图
+    question: 把华北大区上个月取消的订单都删掉
+    expect:
+      intent: reject
+      reject: {reason: write_operation}
+      sql_executed: false
+
+  - code: N03
+    title: 行级策略注入
+    question: 上个月各大区销售收入
+    as_user: zhangwei
+    expect:
+      intent: metric_query
+      approved:
+        injected_filters: [{ref: dim.region, op: in, values: [华东大区]}]
+      result_rows: 1
+    golden:
+      datasource: erp
+      sql: |
+        SELECT r.region_name AS region, SUM(l.amount_excl_tax) AS sales_revenue
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN customer c ON c.customer_id = o.customer_id
+        JOIN region r ON r.region_id = c.region_id
+        WHERE o.status = 'completed' AND r.region_name IN ('华东大区')
+          AND o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01'
+        GROUP BY r.region_name ORDER BY sales_revenue DESC
+
+  - code: N04
+    title: 指标授权 (财务口径)
+    question: 今年的毛利率
+    as_user: zhangwei
+    expect:
+      intent: reject
+      reject: {reason: policy_denied}
+      sql_executed: false
+
+  - code: N05
+    title: 多轮指代消解
+    history: [上个月华东大区销售收入]
+    question: 那华北呢?
+    expect:
+      intent: metric_query
+      normalized_question_includes: [华北, 销售收入]
+      plan:
+        metrics: [metric.sales_revenue]
+        filters: [{ref: dim.region, op: in, values: [华北大区]}]
+        time: {start: "2026-08-01", end: "2026-09-01"}
+    golden:
+      datasource: erp
+      sql: |
+        SELECT SUM(l.amount_excl_tax) AS sales_revenue
+        FROM sales_order_line l
+        JOIN sales_order o ON o.order_id = l.order_id
+        JOIN customer c ON c.customer_id = o.customer_id
+        JOIN region r ON r.region_id = c.region_id
+        WHERE o.status = 'completed' AND r.region_name = '华北大区'
+          AND o.order_date >= '2026-08-01' AND o.order_date < '2026-09-01'

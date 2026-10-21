@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>版本与评测</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&amp;family=Noto+Serif+SC:wght@600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:#15171C;background:#F5F4F0}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; background: #F5F4F0; overflow: hidden;">
+
+<nav aria-label="主导航" style="width: 60px; flex-shrink: 0; background: #15171C; display: flex; flex-direction: column; align-items: center; padding: 16px 0; gap: 8px; box-sizing: border-box;">
+<div style="width: 36px; height: 36px; border-radius: 8px; background: #1F4FD8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; margin-bottom: 16px;">问</div>
+<a href="Main.dc.html" aria-label="问数" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg></a>
+<a href="Metrics.dc.html" aria-label="指标" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></a>
+<a href="Datasets.dc.html" aria-label="数据集与关系" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"></circle><circle cx="19" cy="6" r="2.5"></circle><circle cx="12" cy="18" r="2.5"></circle><path d="M7 7.5l3.5 8.5M17 7.5l-3.5 8.5M7.5 6h9"></path></svg></a>
+<a href="Releases.dc.html" aria-label="版本与评测" style="width: 44px; height: 44px; border-radius: 8px; background: #2A2D35; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><path d="M6 8.5v7M8.3 7.2l7.4 3.6"></path></svg></a>
+</nav>
+
+<section aria-label="发布时间线" style="width: 380px; flex-shrink: 0; border-right: 1px solid #E3E1DA; background: #FBFAF7; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px;">
+<div style="display: flex; align-items: center; justify-content: space-between;">
+<h1 style="margin: 0; font-size: 18px; font-weight: 500;">版本与发布</h1>
+<button style="height: 34px; border-radius: 8px; border: none; background: #1F4FD8; color: #FFFFFF; font-size: 13px; padding: 0 14px; cursor: pointer;">新建发布</button>
+</div>
+<div style="background: #FFF4E0; border: 1px solid #E0C48A; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5C3600;">
+<b style="font-weight: 500;">工作区 · 未发布</b>
+<span>修改：销售收入 口径说明</span>
+<span>修改：退货率 口径说明</span>
+<span style="color: #7A4700;">已对工作区评测 → 右侧</span>
+</div>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;">
+<li style="display: flex; gap: 14px;">
+<div style="display: flex; flex-direction: column; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 6px; background: #1F4FD8; margin-top: 4px;"></span><span style="width: 2px; flex-grow: 1; background: #E3E1DA;"></span></div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 20px;">
+<div style="display: flex; gap: 8px; align-items: center;"><b style="font-weight: 500;">demo-v1</b><span style="font-size: 11px; background: #1F4FD8; color: #FFFFFF; border-radius: 4px; padding: 1px 6px;">当前生效</span></div>
+<span style="font-size: 12px; color: #5B606B;">李思 · 2026-09-21 18:04</span>
+<span style="font-size: 13px; color: #3A3E48;">示例药业初始模型：21 指标、34 维度、38 同义词</span>
+<span style="font-size: 12px; color: #2F7A4B;">评测 20/20 · 守护 5/5</span>
+</div>
+</li>
+<li style="display: flex; gap: 14px;">
+<div style="display: flex; flex-direction: column; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 6px; background: #C9C6BC; margin-top: 4px;"></span></div>
+<div style="display: flex; flex-direction: column; gap: 4px;">
+<b style="font-weight: 500;">demo-v0</b>
+<span style="font-size: 12px; color: #5B606B;">李思 · 2026-09-18 11:30</span>
+<span style="font-size: 13px; color: #3A3E48;">Schema 自动生成草稿，仅销售域</span>
+<button style="align-self: flex-start; border: none; background: transparent; color: #1F4FD8; font-size: 13px; padding: 2px 0; cursor: pointer;">回滚到此版本</button>
+</div>
+</li>
+</ol>
+</section>
+
+<main style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; padding: 24px 28px; box-sizing: border-box; gap: 18px;">
+<header style="display: flex; align-items: center; gap: 16px;">
+<div style="display: flex; flex-direction: column; gap: 4px; flex-grow: 1;">
+<h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 22px; font-weight: 700;">评测 · 工作区 vs demo-v1</h2>
+<span style="font-size: 12px; color: #5B606B;">acceptance.yaml · 基准日 2026-09-23 · 界面示意数据</span>
+</div>
+<div style="display: flex; gap: 10px;">
+<div style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 10px; padding: 10px 16px; display: flex; flex-direction: column; min-width: 112px;"><span style="font-size: 12px; color: #5B606B;">标准问题</span><b style="font-size: 22px; font-variant-numeric: tabular-nums;">19 / 20</b></div>
+<div style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 10px; padding: 10px 16px; display: flex; flex-direction: column; min-width: 112px;"><span style="font-size: 12px; color: #5B606B;">守护用例</span><b style="font-size: 22px; font-variant-numeric: tabular-nums;">5 / 5</b></div>
+<div style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 10px; padding: 10px 16px; display: flex; flex-direction: column; min-width: 112px;"><span style="font-size: 12px; color: #5B606B;">P95 首字</span><b style="font-size: 22px; font-variant-numeric: tabular-nums;">6.8 s</b></div>
+</div>
+</header>
+
+<div style="display: flex; gap: 18px; flex-grow: 1; min-height: 0;">
+<div style="width: 420px; flex-shrink: 0; background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 8px 0; display: flex; flex-direction: column; overflow: hidden;">
+<sc-for list="{{ cases }}" as="c" hint-placeholder-count="12">
+<div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 28px; gap: 8px; align-items: center; padding: 6px 16px; font-size: 13px; background: {{ c.bg }};">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5B606B;">{{ c.code }}</span>
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ c.q }}</span>
+<span style="text-align: right; font-weight: 700; color: {{ c.color }};">{{ c.mark }}</span>
+</div>
+</sc-for>
+</div>
+
+<article style="flex-grow: 1; min-width: 0; background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 20px 22px; display: flex; flex-direction: column; gap: 16px;">
+<div style="display: flex; align-items: center; gap: 10px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #5B606B;">Q08</span>
+<h3 style="margin: 0; font-size: 16px; font-weight: 500; flex-grow: 1;">上季度退货率最高的5个客户</h3>
+<span style="font-size: 12px; background: #FBE9E7; color: #9E2A22; border-radius: 4px; padding: 2px 8px;">未通过</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 13px;">
+<span style="border: 1px solid #E3E1DA; border-radius: 8px; padding: 8px 10px; color: #2F7A4B;">✓ 意图</span>
+<span style="border: 1px solid #F0C9C4; background: #FDF3F2; border-radius: 8px; padding: 8px 10px; color: #9E2A22;">✗ 计划</span>
+<span style="border: 1px solid #F0C9C4; background: #FDF3F2; border-radius: 8px; padding: 8px 10px; color: #9E2A22;">✗ 结果</span>
+<span style="border: 1px solid #E3E1DA; border-radius: 8px; padding: 8px 10px; color: #2F7A4B;">✓ 追溯</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;">
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<span style="font-size: 12px; color: #5B606B;">期望计划</span>
+<pre style="margin: 0; background: #F5F4F0; border-radius: 8px; padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap;">metrics:    [metric.return_rate]
+dimensions: [dim.customer_name]
+time:       2026-04-01 ~ 2026-07-01
+time.dimension: null  <span style="color: #2F7A4B;"># 各指标自身</span>
+order_by:   return_rate desc
+limit:      5</pre>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<span style="font-size: 12px; color: #5B606B;">实际计划</span>
+<pre style="margin: 0; background: #F5F4F0; border-radius: 8px; padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap;">metrics:    [metric.return_rate]
+dimensions: [dim.customer_name]
+time:       2026-04-01 ~ 2026-07-01
+<span style="background: #FBE9E7; color: #9E2A22;">time.dimension: dim.order_date</span>
+order_by:   return_rate desc
+limit:      5</pre>
+</div>
+</div>
+<p style="margin: 0; font-size: 13px; line-height: 1.7; color: #3A3E48;">规划模型把时间维度显式指定为“下单日期”，退货金额因此按原订单日期过滤，与口径“按退货日期统计”不符。这类失败属于 <b>规划问题</b>：期望计划在编译器单测中结果正确。</p>
+<div style="display: flex; gap: 8px; border-top: 1px solid #F0EEE8; padding-top: 14px;">
+<button style="height: 32px; border-radius: 6px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">打开 Run 追溯</button>
+<button style="height: 32px; border-radius: 6px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">对比结果集</button>
+<span style="flex-grow: 1;"></span>
+<button style="height: 32px; border-radius: 6px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer; color: #9E2A22;">仍然发布</button>
+</div>
+</article>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var qs = ['上个月销售收入是多少?', '今年每个月的销售收入趋势', '上个月各大区销售收入排名', '上个月华东大区各产品线销售收入同比',
+      '今年以来销售收入最高的5个产品', '8月份感冒药卖了多少盒?', '上季度各大区的目标达成率', '上季度退货率最高的5个客户',
+      '今年各类型客户的销售收入占比', '上个月销售收入环比怎么样?', '今年各产品线的毛利率', '近三个月各大区的单均金额',
+      '上个月成交客户数最多的10个销售代表', '今年各产线的产量和收率', '上个月的批次放行率是多少?', '今年检验合格率最低的3个检验项目',
+      '上季度主要及以上的偏差有多少, 按产品分', '列出上个月被拒收的批次', '最近业绩怎么样?', '(张伟) 上个月华北大区的销售收入'];
+    var cases = qs.map(function (q, i) {
+      var fail = i === 7;
+      var code = 'Q' + (i < 9 ? '0' : '') + (i + 1);
+      return { code: code, q: q, mark: fail ? '✗' : '✓', color: fail ? '#9E2A22' : '#2F7A4B', bg: fail ? '#FDF3F2' : 'transparent' };
+    });
+    return { cases: cases };
+  }
+}
+</script>
+</body>
+</html>

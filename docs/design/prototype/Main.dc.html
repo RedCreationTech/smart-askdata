@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>问数工作台</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&amp;family=Noto+Serif+SC:wght@600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:#15171C;background:#F5F4F0}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 1440px; height: 960px; display: flex; background: #F5F4F0; overflow: hidden;">
+
+<nav aria-label="主导航" style="width: 60px; flex-shrink: 0; background: #15171C; display: flex; flex-direction: column; align-items: center; padding: 16px 0; gap: 8px; box-sizing: border-box;">
+<div style="width: 36px; height: 36px; border-radius: 8px; background: #1F4FD8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; margin-bottom: 16px;">问</div>
+<a href="Main.dc.html" aria-label="问数" style="width: 44px; height: 44px; border-radius: 8px; background: #2A2D35; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg></a>
+<a href="Metrics.dc.html" aria-label="指标" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></a>
+<a href="Datasets.dc.html" aria-label="数据集与关系" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"></circle><circle cx="19" cy="6" r="2.5"></circle><circle cx="12" cy="18" r="2.5"></circle><path d="M7 7.5l3.5 8.5M17 7.5l-3.5 8.5M7.5 6h9"></path></svg></a>
+<a href="Releases.dc.html" aria-label="版本与评测" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><path d="M6 8.5v7M8.3 7.2l7.4 3.6"></path></svg></a>
+<div style="flex-grow: 1;"></div>
+<div aria-label="当前用户 李思" style="width: 32px; height: 32px; border-radius: 16px; background: #3A3E48; color: #FFFFFF; font-size: 13px; display: flex; align-items: center; justify-content: center;">李</div>
+</nav>
+
+<aside style="width: 240px; flex-shrink: 0; border-right: 1px solid #E3E1DA; background: #FBFAF7; display: flex; flex-direction: column; box-sizing: border-box; padding: 16px 12px; gap: 4px;">
+<button style="height: 40px; border-radius: 8px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 14px; color: #15171C; display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 16px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#15171C" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>新对话</button>
+<div style="font-size: 12px; color: #6A6F7A; padding: 4px 8px;">今天</div>
+<a href="Main.dc.html" style="display: block; padding: 10px 10px; border-radius: 8px; background: #EAE8E1; color: #15171C; font-size: 14px; text-decoration: none;">华东产品线同比</a>
+<a href="States.dc.html" style="display: block; padding: 10px 10px; border-radius: 8px; color: #3A3E48; font-size: 14px; text-decoration: none;">最近业绩怎么样</a>
+<div style="font-size: 12px; color: #6A6F7A; padding: 12px 8px 4px;">本周</div>
+<div style="padding: 10px 10px; font-size: 14px; color: #3A3E48;">上季度各大区目标达成率</div>
+<div style="padding: 10px 10px; font-size: 14px; color: #3A3E48;">8 月拒收批次</div>
+<div style="padding: 10px 10px; font-size: 14px; color: #3A3E48;">今年产线产量与收率</div>
+<div style="flex-grow: 1;"></div>
+<div style="font-size: 12px; color: #6A6F7A; padding: 8px; border-top: 1px solid #E3E1DA; line-height: 1.6;">语义模型 demo-v1<br>数据截至 2026-09-22</div>
+</aside>
+
+<main style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column;">
+<header style="height: 56px; flex-shrink: 0; display: flex; align-items: center; padding: 0 32px; border-bottom: 1px solid #E3E1DA; gap: 12px;">
+<h1 style="margin: 0; font-size: 16px; font-weight: 500;">华东产品线同比</h1>
+<span style="font-size: 12px; color: #5B606B; background: #ECEAE3; border-radius: 4px; padding: 2px 8px;">2 次提问</span>
+</header>
+
+<div style="flex-grow: 1; overflow: hidden; padding: 24px 32px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box;">
+
+<div style="align-self: flex-end; max-width: 520px; background: #15171C; color: #FFFFFF; border-radius: 14px 14px 4px 14px; padding: 12px 16px; font-size: 15px;">上个月华东大区各产品线销售收入同比</div>
+
+<article aria-label="答案" style="background: #FFFFFF; border: 1px solid #E3E1DA; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 16px;">
+<p style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 19px; line-height: 1.6; font-weight: 600;">8 月华东大区销售收入 <span style="color: #1F4FD8;">250.4 万元</span>，同比 <span style="color: #C0342B;">↑29.5%</span>。心脑血管类贡献最大（95.4 万元，↑43.8%），消化类增速最快（↑62.2%）。</p>
+
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+<button title="已完成订单的不含税销售金额；不扣减退货；按下单日期统计" style="height: 30px; border-radius: 6px; border: 1px solid #1F4FD8; background: #E8EEFD; color: #163BA6; font-size: 13px; padding: 0 10px; cursor: pointer;">指标 · 销售收入 ⓘ</button>
+<button style="height: 30px; border-radius: 6px; border: 1px solid #C9C6BC; background: #FFFFFF; color: #15171C; font-size: 13px; padding: 0 10px; cursor: pointer;">2026-08 ▾</button>
+<button style="height: 30px; border-radius: 6px; border: 1px solid #C9C6BC; background: #FFFFFF; color: #15171C; font-size: 13px; padding: 0 10px; cursor: pointer;">按 产品线 ▾</button>
+<button style="height: 30px; border-radius: 6px; border: 1px solid #C9C6BC; background: #FFFFFF; color: #15171C; font-size: 13px; padding: 0 10px; cursor: pointer;">大区 = 华东大区 ×</button>
+<button style="height: 30px; border-radius: 6px; border: 1px solid #C9C6BC; background: #FFFFFF; color: #15171C; font-size: 13px; padding: 0 10px; cursor: pointer;">同比 ×</button>
+<span style="height: 30px; box-sizing: border-box; border-radius: 6px; border: 1px dashed #A9A597; color: #5B606B; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center;">默认：按收入降序</span>
+</div>
+
+<div style="display: flex; align-items: center; justify-content: space-between;">
+<div style="display: flex; gap: 16px; font-size: 12px; color: #5B606B; align-items: center;">
+<span style="display: inline-flex; align-items: center; gap: 6px;"><span style="width: 10px; height: 10px; border-radius: 2px; background: #1F4FD8;"></span>2026-08</span>
+<span style="display: inline-flex; align-items: center; gap: 6px;"><span style="width: 10px; height: 10px; border-radius: 2px; background: #B9C6EE;"></span>2025-08</span>
+</div>
+<div role="group" aria-label="展示方式" style="display: flex; border: 1px solid #D5D2C8; border-radius: 6px; overflow: hidden;">
+<button onClick="{{ showChart }}" style="height: 28px; border: none; padding: 0 12px; font-size: 12px; cursor: pointer; background: {{ chartBtnBg }}; color: {{ chartBtnFg }};">图表</button>
+<button onClick="{{ showTable }}" style="height: 28px; border: none; padding: 0 12px; font-size: 12px; cursor: pointer; background: {{ tableBtnBg }}; color: {{ tableBtnFg }};">表格</button>
+</div>
+</div>
+
+<sc-if value="{{ isChart }}" hint-placeholder-val="{{ true }}">
+<svg width="100%" height="230" viewBox="0 0 560 230" role="img" aria-label="各产品线销售收入同比柱状图">
+<line x1="40" y1="190" x2="560" y2="190" stroke="#D5D2C8"></line>
+<line x1="40" y1="155" x2="560" y2="155" stroke="#EFEDE7"></line>
+<line x1="40" y1="120" x2="560" y2="120" stroke="#EFEDE7"></line>
+<line x1="40" y1="85" x2="560" y2="85" stroke="#EFEDE7"></line>
+<line x1="40" y1="50" x2="560" y2="50" stroke="#EFEDE7"></line>
+<text x="32" y="194" text-anchor="end" font-size="11" fill="#6A6F7A">0</text>
+<text x="32" y="159" text-anchor="end" font-size="11" fill="#6A6F7A">25万</text>
+<text x="32" y="124" text-anchor="end" font-size="11" fill="#6A6F7A">50万</text>
+<text x="32" y="89" text-anchor="end" font-size="11" fill="#6A6F7A">75万</text>
+<text x="32" y="54" text-anchor="end" font-size="11" fill="#6A6F7A">100万</text>
+<sc-for list="{{ bars }}" as="b" hint-placeholder-count="4">
+<rect x="{{ b.x1 }}" y="{{ b.y1 }}" width="34" height="{{ b.h1 }}" rx="3" fill="#1F4FD8"></rect>
+<rect x="{{ b.x2 }}" y="{{ b.y2 }}" width="34" height="{{ b.h2 }}" rx="3" fill="#B9C6EE"></rect>
+<text x="{{ b.lx }}" y="{{ b.ty }}" text-anchor="middle" font-size="12" font-weight="500" fill="#C0342B">{{ b.yoy }}</text>
+<text x="{{ b.lx }}" y="210" text-anchor="middle" font-size="12" fill="#3A3E48">{{ b.name }}</text>
+</sc-for>
+</svg>
+</sc-if>
+<sc-if value="{{ isTable }}" hint-placeholder-val="{{ false }}">
+<table style="width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums;">
+<thead><tr style="color: #5B606B; text-align: right;"><th style="text-align: left; font-weight: 500; padding: 8px; border-bottom: 1px solid #E3E1DA;">产品线</th><th style="font-weight: 500; padding: 8px; border-bottom: 1px solid #E3E1DA;">2026-08 (万元)</th><th style="font-weight: 500; padding: 8px; border-bottom: 1px solid #E3E1DA;">2025-08 (万元)</th><th style="font-weight: 500; padding: 8px; border-bottom: 1px solid #E3E1DA;">同比</th></tr></thead>
+<tbody>
+<sc-for list="{{ bars }}" as="b" hint-placeholder-count="4">
+<tr style="text-align: right;"><td style="text-align: left; padding: 8px; border-bottom: 1px solid #F0EEE8;">{{ b.name }}</td><td style="padding: 8px; border-bottom: 1px solid #F0EEE8;">{{ b.cur }}</td><td style="padding: 8px; border-bottom: 1px solid #F0EEE8;">{{ b.prev }}</td><td style="padding: 8px; border-bottom: 1px solid #F0EEE8; color: #C0342B;">{{ b.yoy }}</td></tr>
+</sc-for>
+<tr style="text-align: right; font-weight: 700;"><td style="text-align: left; padding: 8px;">合计</td><td style="padding: 8px;">250.43</td><td style="padding: 8px;">193.32</td><td style="padding: 8px; color: #C0342B;">↑29.5%</td></tr>
+</tbody>
+</table>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; gap: 8px;">
+<span style="font-size: 13px; color: #5B606B; align-self: center;">继续问：</span>
+<button style="height: 32px; border-radius: 16px; border: 1px solid #D5D2C8; background: #FBFAF7; font-size: 13px; padding: 0 14px; cursor: pointer; color: #15171C;">心脑血管类按客户类型拆分</button>
+<button style="height: 32px; border-radius: 16px; border: 1px solid #D5D2C8; background: #FBFAF7; font-size: 13px; padding: 0 14px; cursor: pointer; color: #15171C;">华东近 12 个月趋势</button>
+<button style="height: 32px; border-radius: 16px; border: 1px solid #D5D2C8; background: #FBFAF7; font-size: 13px; padding: 0 14px; cursor: pointer; color: #15171C;">其他大区对比</button>
+</div>
+
+<footer style="display: flex; align-items: center; gap: 4px; border-top: 1px solid #F0EEE8; padding-top: 12px; font-size: 13px; color: #5B606B;">
+<button aria-label="有帮助" style="width: 36px; height: 32px; border: none; background: transparent; cursor: pointer; border-radius: 6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5B606B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 4h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 17.6 20H7"></path></svg></button>
+<button aria-label="没帮助" style="width: 36px; height: 32px; border: none; background: transparent; cursor: pointer; border-radius: 6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5B606B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 13V4h3v9zM17 13l-4 8a2 2 0 0 1-3-2l1-4H5a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 6.4 4H17"></path></svg></button>
+<span style="flex-grow: 1;"></span>
+<button onClick="{{ toggleDrawer }}" style="height: 32px; border: 1px solid #D5D2C8; background: #FFFFFF; border-radius: 6px; padding: 0 12px; font-size: 13px; cursor: pointer; color: #15171C;">查看 SQL 与来源</button>
+<button style="height: 32px; border: 1px solid #D5D2C8; background: #FFFFFF; border-radius: 6px; padding: 0 12px; font-size: 13px; cursor: pointer; color: #15171C;">导出</button>
+<span style="font-size: 12px; margin-left: 8px;">ERP 销售库 · 1.9 s</span>
+</footer>
+</article>
+</div>
+
+<form style="flex-shrink: 0; padding: 0 32px 24px;">
+<div style="background: #FFFFFF; border: 1px solid #C9C6BC; border-radius: 12px; padding: 12px 12px 12px 16px; display: flex; gap: 12px; align-items: flex-end;">
+<label for="ask-input" style="position: absolute; left: -9999px;">输入问题</label>
+<textarea id="ask-input" rows="2" placeholder="问一个业务问题，例如：今年各产线的产量和收率。输入 @ 选择指标" style="flex-grow: 1; border: none; resize: none; font-family: inherit; font-size: 15px; line-height: 1.6; outline: none; color: #15171C; background: transparent;"></textarea>
+<button type="button" style="height: 40px; padding: 0 20px; border-radius: 8px; border: none; background: #1F4FD8; color: #FFFFFF; font-size: 14px; font-weight: 500; cursor: pointer;">发送</button>
+</div>
+</form>
+</main>
+
+<sc-if value="{{ drawerOpen }}" hint-placeholder-val="{{ true }}">
+<aside aria-label="SQL 与来源" style="width: 480px; flex-shrink: 0; background: #FFFFFF; border-left: 1px solid #E3E1DA; display: flex; flex-direction: column;">
+<div style="height: 56px; display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid #E3E1DA; gap: 8px;">
+<h2 style="margin: 0; font-size: 15px; font-weight: 500; flex-grow: 1;">口径与来源</h2>
+<span style="font-size: 12px; color: #5B606B; font-family: 'JetBrains Mono', monospace;">run_01J8Q4…7K</span>
+<button onClick="{{ toggleDrawer }}" aria-label="关闭" style="width: 36px; height: 36px; border: none; background: transparent; cursor: pointer; border-radius: 6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3A3E48" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div role="tablist" style="display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid #E3E1DA;">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+<button role="tab" onClick="{{ t.pick }}" style="height: 44px; border: none; background: transparent; padding: 0 12px; font-size: 13px; cursor: pointer; color: {{ t.color }}; border-bottom: 2px solid {{ t.line }};">{{ t.label }}</button>
+</sc-for>
+</div>
+<div style="flex-grow: 1; overflow: auto; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; font-size: 13px;">
+
+<sc-if value="{{ tabScope }}" hint-placeholder-val="{{ false }}">
+<dl style="margin: 0; display: grid; grid-template-columns: 88px minmax(0, 1fr); row-gap: 12px; column-gap: 12px; line-height: 1.6;">
+<dt style="color: #5B606B;">指标</dt><dd style="margin: 0;"><b>销售收入</b> <span style="color: #5B606B;">metric.sales_revenue</span><br>已完成订单的不含税销售金额；不扣减退货；按下单日期统计；大区按客户归属。<br><span style="color: #5B606B;">负责人：财务部</span></dd>
+<dt style="color: #5B606B;">时间</dt><dd style="margin: 0;">2026-08-01 ≤ 下单日期 &lt; 2026-09-01<br>同比区间 2025-08-01 ~ 2025-09-01</dd>
+<dt style="color: #5B606B;">分组</dt><dd style="margin: 0;">产品线 dim.product_category</dd>
+<dt style="color: #5B606B;">用户过滤</dt><dd style="margin: 0;">大区 in [华东大区]</dd>
+<dt style="color: #5B606B;">系统过滤</dt><dd style="margin: 0;">无（李思 · 数据建模师，不受大区限制）</dd>
+<dt style="color: #5B606B;">默认假设</dt><dd style="margin: 0;">按销售收入降序</dd>
+<dt style="color: #5B606B;">语义版本</dt><dd style="margin: 0;">demo-v1 · release #1 · 基准日 2026-09-23</dd>
+</dl>
+</sc-if>
+
+<sc-if value="{{ tabSql }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: center; gap: 8px;">
+<span style="font-size: 12px; background: #ECEAE3; border-radius: 4px; padding: 2px 8px;">PostgreSQL · ERP 销售库</span>
+<span style="flex-grow: 1;"></span>
+<button style="height: 28px; border: 1px solid #D5D2C8; background: #FFFFFF; border-radius: 6px; padding: 0 10px; font-size: 12px; cursor: pointer; color: #15171C;">复制</button>
+</div>
+<pre style="margin: 0; background: #15171C; color: #E6E4DD; border-radius: 8px; padding: 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap;"><span style="color: #8FA8F5;">WITH</span> cur <span style="color: #8FA8F5;">AS</span> (
+  <span style="color: #8FA8F5;">SELECT</span> pc.category_name <span style="color: #8FA8F5;">AS</span> product_category,
+         <span style="color: #8FA8F5;">SUM</span>(l.amount_excl_tax) <span style="color: #8FA8F5;">AS</span> sales_revenue
+  <span style="color: #8FA8F5;">FROM</span> sales_order_line l
+  <span style="color: #8FA8F5;">JOIN</span> sales_order o <span style="color: #8FA8F5;">ON</span> o.order_id = l.order_id
+  <span style="color: #8FA8F5;">JOIN</span> product p <span style="color: #8FA8F5;">ON</span> p.product_id = l.product_id
+  <span style="color: #8FA8F5;">JOIN</span> product_category pc <span style="color: #8FA8F5;">ON</span> pc.category_id = p.category_id
+  <span style="color: #8FA8F5;">JOIN</span> customer c <span style="color: #8FA8F5;">ON</span> c.customer_id = o.customer_id
+  <span style="color: #8FA8F5;">JOIN</span> region r <span style="color: #8FA8F5;">ON</span> r.region_id = c.region_id
+  <span style="color: #8FA8F5;">WHERE</span> o.status <span style="color: #8FA8F5;">IN</span> (<span style="color: #F2B872;">$1</span>) <span style="color: #8FA8F5;">AND</span> r.region_name <span style="color: #8FA8F5;">IN</span> (<span style="color: #F2B872;">$2</span>)
+    <span style="color: #8FA8F5;">AND</span> o.order_date &gt;= <span style="color: #F2B872;">$3</span> <span style="color: #8FA8F5;">AND</span> o.order_date &lt; <span style="color: #F2B872;">$4</span>
+  <span style="color: #8FA8F5;">GROUP BY</span> pc.category_name
+), prev <span style="color: #8FA8F5;">AS</span> ( <span style="color: #8C909A;">-- 同上, $5 $6 为去年同期</span> )
+<span style="color: #8FA8F5;">SELECT</span> <span style="color: #8FA8F5;">COALESCE</span>(cur.product_category, prev.product_category),
+       cur.sales_revenue, prev.sales_revenue <span style="color: #8FA8F5;">AS</span> sales_revenue__prev,
+       (cur.sales_revenue - prev.sales_revenue)
+         / <span style="color: #8FA8F5;">NULLIF</span>(prev.sales_revenue, 0) <span style="color: #8FA8F5;">AS</span> sales_revenue__yoy_pct
+<span style="color: #8FA8F5;">FROM</span> cur <span style="color: #8FA8F5;">FULL OUTER JOIN</span> prev <span style="color: #8FA8F5;">USING</span> (product_category)
+<span style="color: #8FA8F5;">ORDER BY</span> cur.sales_revenue <span style="color: #8FA8F5;">DESC NULLS LAST</span>
+<span style="color: #8FA8F5;">LIMIT</span> 101</pre>
+<table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+<thead><tr><th style="text-align: left; font-weight: 500; color: #5B606B; padding: 6px 0; border-bottom: 1px solid #E3E1DA;">参数</th><th style="text-align: left; font-weight: 500; color: #5B606B; padding: 6px 0; border-bottom: 1px solid #E3E1DA;">值</th><th style="text-align: left; font-weight: 500; color: #5B606B; padding: 6px 0; border-bottom: 1px solid #E3E1DA;">来源</th></tr></thead>
+<tbody style="font-family: 'JetBrains Mono', monospace;">
+<tr><td style="padding: 6px 0;">$1</td><td>'completed'</td><td style="font-family: 'Noto Sans SC', sans-serif; color: #5B606B;">指标口径</td></tr>
+<tr><td style="padding: 6px 0;">$2</td><td>'华东大区'</td><td style="font-family: 'Noto Sans SC', sans-serif; color: #5B606B;">用户过滤</td></tr>
+<tr><td style="padding: 6px 0;">$3, $4</td><td>2026-08-01, 2026-09-01</td><td style="font-family: 'Noto Sans SC', sans-serif; color: #5B606B;">时间</td></tr>
+</tbody>
+</table>
+</sc-if>
+
+<sc-if value="{{ tabEvidence }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<div style="display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px; gap: 8px; padding: 10px; border: 1px solid #E3E1DA; border-radius: 8px; align-items: center;"><b>上个月</b><span>time.range = 2026-08（规则解析）</span><span style="color: #2F7A4B; text-align: right;">规则</span></div>
+<div style="display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px; gap: 8px; padding: 10px; border: 1px solid #E3E1DA; border-radius: 8px; align-items: center;"><b>华东大区</b><span>dim.region = 华东大区（值索引精确命中）</span><span style="color: #2F7A4B; text-align: right;">1.00</span></div>
+<div style="display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px; gap: 8px; padding: 10px; border: 1px solid #E3E1DA; border-radius: 8px; align-items: center;"><b>产品线</b><span>dim.product_category（同义词）</span><span style="color: #2F7A4B; text-align: right;">1.00</span></div>
+<div style="display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px; gap: 8px; padding: 10px; border: 1px solid #E3E1DA; border-radius: 8px; align-items: center;"><b>销售收入</b><span>metric.sales_revenue（名称精确）</span><span style="color: #2F7A4B; text-align: right;">1.00</span></div>
+<div style="display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px; gap: 8px; padding: 10px; border: 1px solid #E3E1DA; border-radius: 8px; align-items: center;"><b>同比</b><span>compare = yoy（规划模型）</span><span style="color: #2F7A4B; text-align: right;">0.96</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ tabTiming }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px;">
+<sc-for list="{{ timings }}" as="s" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 56px; gap: 10px; align-items: center;">
+<span style="color: #3A3E48;">{{ s.name }}</span>
+<div style="height: 10px; background: #F0EEE8; border-radius: 5px;"><div style="height: 10px; border-radius: 5px; background: #1F4FD8; width: {{ s.pct }};"></div></div>
+<span style="text-align: right; font-family: 'JetBrains Mono', monospace; font-size: 12px;">{{ s.ms }}</span>
+</div>
+</sc-for>
+<p style="margin: 8px 0 0; color: #5B606B; line-height: 1.6;">模型调用 2 次（规划 plan@3、叙述 narrate@2），共 2 894 tokens。</p>
+</div>
+</sc-if>
+
+</div>
+</aside>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { drawer: true, tab: 'sql', view: 'chart' };
+  }
+  renderVals() {
+    var self = this;
+    var raw = [
+      ['心脑血管类', 95.42, 66.35, '↑43.8%'],
+      ['皮肤类', 70.75, 62.02, '↑14.1%'],
+      ['感冒类', 46.75, 41.83, '↑11.8%'],
+      ['消化类', 37.51, 23.12, '↑62.2%']
+    ];
+    var bars = raw.map(function (r, i) {
+      var x = 70 + i * 125;
+      var h1 = r[1] * 1.4, h2 = r[2] * 1.4;
+      return { name: r[0], cur: r[1].toFixed(2), prev: r[2].toFixed(2), yoy: r[3],
+        x1: x, x2: x + 38, h1: h1, h2: h2, y1: 190 - h1, y2: 190 - h2,
+        lx: x + 36, ty: 190 - Math.max(h1, h2) - 8 };
+    });
+    var tabDefs = [['scope', '口径'], ['sql', 'SQL'], ['evidence', '理解过程'], ['timing', '耗时']];
+    var tabs = tabDefs.map(function (t) {
+      var on = self.state.tab === t[0];
+      return { label: t[1], color: on ? '#15171C' : '#5B606B', line: on ? '#1F4FD8' : 'transparent',
+        pick: function () { self.setState({ tab: t[0] }); } };
+    });
+    var timings = [['理解', 420], ['规划', 1180], ['审批编译', 46], ['查询', 212], ['叙述', 890]].map(function (s) {
+      return { name: s[0], ms: s[1] + ' ms', pct: Math.max(2, Math.round(s[1] / 1180 * 100)) + '%' };
+    });
+    var isChart = this.state.view === 'chart';
+    return {
+      bars: bars, tabs: tabs, timings: timings,
+      drawerOpen: this.state.drawer,
+      toggleDrawer: function () { self.setState({ drawer: !self.state.drawer }); },
+      tabScope: this.state.tab === 'scope', tabSql: this.state.tab === 'sql',
+      tabEvidence: this.state.tab === 'evidence', tabTiming: this.state.tab === 'timing',
+      isChart: isChart, isTable: !isChart,
+      showChart: function () { self.setState({ view: 'chart' }); },
+      showTable: function () { self.setState({ view: 'table' }); },
+      chartBtnBg: isChart ? '#15171C' : '#FFFFFF', chartBtnFg: isChart ? '#FFFFFF' : '#15171C',
+      tableBtnBg: isChart ? '#FFFFFF' : '#15171C', tableBtnFg: isChart ? '#15171C' : '#FFFFFF'
+    };
+  }
+}
+</script>
+</body>
+</html>

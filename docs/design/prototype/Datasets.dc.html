@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>数据集与关系</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&amp;family=Noto+Serif+SC:wght@600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:#15171C;background:#F5F4F0}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; background: #F5F4F0; overflow: hidden;">
+
+<nav aria-label="主导航" style="width: 60px; flex-shrink: 0; background: #15171C; display: flex; flex-direction: column; align-items: center; padding: 16px 0; gap: 8px; box-sizing: border-box;">
+<div style="width: 36px; height: 36px; border-radius: 8px; background: #1F4FD8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; margin-bottom: 16px;">问</div>
+<a href="Main.dc.html" aria-label="问数" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg></a>
+<a href="Metrics.dc.html" aria-label="指标" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></a>
+<a href="Datasets.dc.html" aria-label="数据集与关系" style="width: 44px; height: 44px; border-radius: 8px; background: #2A2D35; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"></circle><circle cx="19" cy="6" r="2.5"></circle><circle cx="12" cy="18" r="2.5"></circle><path d="M7 7.5l3.5 8.5M17 7.5l-3.5 8.5M7.5 6h9"></path></svg></a>
+<a href="Releases.dc.html" aria-label="版本与评测" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><path d="M6 8.5v7M8.3 7.2l7.4 3.6"></path></svg></a>
+</nav>
+
+<main style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column;">
+<header style="height: 64px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 28px; border-bottom: 1px solid #E3E1DA;">
+<h1 style="margin: 0; font-size: 18px; font-weight: 500; flex-grow: 1;">数据集与关系</h1>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #3A3E48;"><span style="width: 10px; height: 10px; border-radius: 2px; background: #1F4FD8;"></span>ERP 销售库 · PostgreSQL</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #3A3E48; margin-right: 12px;"><span style="width: 10px; height: 10px; border-radius: 2px; background: #2F7A4B;"></span>MES/LIMS 库 · MySQL</span>
+<button style="height: 34px; border-radius: 8px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer; color: #15171C;">从 Schema 生成</button>
+<button style="height: 34px; border-radius: 8px; border: none; background: #15171C; color: #FFFFFF; font-size: 13px; padding: 0 14px; cursor: pointer;">校验</button>
+</header>
+<div style="flex-grow: 1; position: relative;">
+<svg width="980" height="836" viewBox="0 0 980 836" role="img" aria-label="数据集关系图：箭头指向“一”的一侧">
+<defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8C909A"></path></marker>
+</defs>
+<text x="40" y="40" font-size="12" fill="#6A6F7A" letter-spacing="1">ERP / CRM</text>
+<line x1="40" y1="548" x2="940" y2="548" stroke="#E3E1DA" stroke-dasharray="4 4"></line>
+<text x="40" y="584" font-size="12" fill="#6A6F7A" letter-spacing="1">MES / LIMS</text>
+<sc-for list="{{ edges }}" as="e" hint-placeholder-count="13">
+<path d="{{ e.d }}" fill="none" stroke="#8C909A" stroke-width="1.4" marker-end="url(#arr)"></path>
+<text x="{{ e.lx }}" y="{{ e.ly }}" font-size="10" fill="#6A6F7A" text-anchor="middle">N:1</text>
+</sc-for>
+<sc-for list="{{ nodes }}" as="n" hint-placeholder-count="14">
+<g>
+<rect x="{{ n.x }}" y="{{ n.y }}" width="170" height="58" rx="8" fill="{{ n.fill }}" stroke="{{ n.stroke }}" stroke-width="{{ n.sw }}"></rect>
+<rect x="{{ n.x }}" y="{{ n.y }}" width="5" height="58" rx="2" fill="{{ n.tint }}"></rect>
+<text x="{{ n.tx }}" y="{{ n.ty1 }}" font-size="14" font-weight="500" fill="#15171C">{{ n.label }}</text>
+<text x="{{ n.tx }}" y="{{ n.ty2 }}" font-size="11" fill="#5B606B" font-family="JetBrains Mono, monospace">{{ n.table }}</text>
+</g>
+</sc-for>
+</svg>
+</div>
+</main>
+
+<aside aria-label="数据集详情" style="width: 400px; flex-shrink: 0; background: #FFFFFF; border-left: 1px solid #E3E1DA; display: flex; flex-direction: column;">
+<div style="padding: 20px 20px 16px; border-bottom: 1px solid #E3E1DA; display: flex; flex-direction: column; gap: 6px;">
+<h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700;">销售订单明细</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5B606B;">ds.sales_line · public.sales_order_line · 约 2.7 万行</span>
+<span style="font-size: 13px; color: #3A3E48;">粒度：订单中的一个产品 · 默认时间维度：下单日期</span>
+</div>
+<div style="padding: 16px 20px; flex-grow: 1; display: flex; flex-direction: column; gap: 10px;">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 88px; gap: 8px; font-size: 12px; color: #5B606B; padding-bottom: 6px; border-bottom: 1px solid #E3E1DA;"><span>字段</span><span>类型</span><span>语义</span></div>
+<sc-for list="{{ fields }}" as="f" hint-placeholder-count="8">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 88px; gap: 8px; font-size: 13px; align-items: center; min-height: 28px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px;">{{ f.name }}</span>
+<span style="font-size: 12px; color: #5B606B;">{{ f.type }}</span>
+<span style="font-size: 12px; border-radius: 4px; padding: 2px 6px; justify-self: start; background: {{ f.bg }}; color: {{ f.fg }};">{{ f.role }}</span>
+</div>
+</sc-for>
+<div style="border-top: 1px solid #F0EEE8; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+<b style="font-weight: 500;">基于此数据集的指标</b>
+<span style="color: #3A3E48;">销售收入 · 销售数量 · 毛利</span>
+<b style="font-weight: 500; margin-top: 6px;">可达维度</b>
+<span style="color: #3A3E48; line-height: 1.7;">订单：下单日期、订单状态、订单号 · 产品：产品、编码、OTC · 产品线 · 客户：客户、类型、医院等级、省份、城市 · 大区 · 销售代表</span>
+</div>
+</div>
+<div style="margin: 0 20px 20px; background: #F5F4F0; border: 1px solid #E3E1DA; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
+<b style="font-weight: 500; font-size: 13px;">校验结果 · 通过</b>
+<span style="color: #2F7A4B;">✓ 13 条关系均为 N:1，无扇出风险</span>
+<span style="color: #2F7A4B;">✓ 无未标注角色的多路径</span>
+<span style="color: #7A4700;">! 销售代表也有大区字段：已声明“大区按客户归属”，未建关系</span>
+</div>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var N = {
+      ret:  ['退货单', 'return_order', 40, 150, 'erp'],
+      line: ['销售订单明细', 'sales_order_line', 250, 150, 'erp', true],
+      tgt:  ['销售目标', 'sales_target', 250, 420, 'erp'],
+      ord:  ['销售订单', 'sales_order', 470, 80, 'erp'],
+      prod: ['产品', 'product', 470, 250, 'erp'],
+      cust: ['客户', 'customer', 690, 60, 'erp'],
+      rep:  ['销售代表', 'sales_rep', 690, 170, 'erp'],
+      cat:  ['产品线', 'product_category', 690, 340, 'erp'],
+      reg:  ['销售大区', 'region', 780, 450, 'erp'],
+      qc:   ['检验结果', 'qc_inspection', 40, 620, 'mes'],
+      dev:  ['质量偏差', 'deviation', 40, 740, 'mes'],
+      bat:  ['生产批次', 'production_batch', 300, 680, 'mes'],
+      mat:  ['物料(成品)', 'material', 560, 620, 'mes'],
+      pl:   ['产线', 'production_line', 560, 740, 'mes']
+    };
+    var nodes = Object.keys(N).map(function (k) {
+      var n = N[k], sel = !!n[5];
+      return { label: n[0], table: n[1], x: n[2], y: n[3], tx: n[2] + 16, ty1: n[3] + 25, ty2: n[3] + 44,
+        tint: n[4] === 'erp' ? '#1F4FD8' : '#2F7A4B',
+        fill: sel ? '#E8EEFD' : '#FFFFFF', stroke: sel ? '#1F4FD8' : '#D5D2C8', sw: sel ? 2 : 1 };
+    });
+    var E = [['line','ord'],['line','prod'],['prod','cat'],['ord','cust'],['ord','rep'],['cust','reg'],['ret','line'],
+      ['tgt','reg'],['tgt','cat'],['bat','mat'],['bat','pl'],['qc','bat'],['dev','bat']];
+    var edges = E.map(function (e) {
+      var a = N[e[0]], b = N[e[1]];
+      var x1 = a[2] + 170, y1 = a[3] + 29, x2, y2;
+      if (b[2] > a[2] + 170) { x2 = b[2]; y2 = b[3] + 29; }
+      else { x2 = b[2] + 85; y2 = b[3] > a[3] ? b[3] : b[3] + 58; x1 = a[2] + 85; y1 = b[3] > a[3] ? a[3] + 58 : a[3]; }
+      var d = (x2 - x1 > 40)
+        ? 'M' + x1 + ' ' + y1 + ' C' + (x1 + 50) + ' ' + y1 + ' ' + (x2 - 50) + ' ' + y2 + ' ' + x2 + ' ' + y2
+        : 'M' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2;
+      return { d: d, lx: Math.round((x1 + x2) / 2), ly: Math.round((y1 + y2) / 2) - 6 };
+    });
+    var fields = [
+      ['line_id', 'bigint · PK', '主键', '#ECEAE3', '#3A3E48'],
+      ['order_id', 'bigint · FK', '关联', '#ECEAE3', '#3A3E48'],
+      ['product_id', 'int · FK', '关联', '#ECEAE3', '#3A3E48'],
+      ['qty', 'int', '度量', '#E8EEFD', '#163BA6'],
+      ['unit_price', 'numeric', '未使用', '#FFFFFF', '#6A6F7A'],
+      ['amount_excl_tax', 'numeric', '度量', '#E8EEFD', '#163BA6'],
+      ['tax_amount', 'numeric', '未使用', '#FFFFFF', '#6A6F7A'],
+      ['cost_amount', 'numeric', '度量', '#E8EEFD', '#163BA6']
+    ].map(function (f) { return { name: f[0], type: f[1], role: f[2], bg: f[3], fg: f[4] }; });
+    return { nodes: nodes, edges: edges, fields: fields };
+  }
+}
+</script>
+</body>
+</html>

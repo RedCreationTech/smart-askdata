@@ -1,0 +1,46 @@
+{
+ "description": "V4 目标达成率只能按大区/产品线",
+ "expect_code": "plan.dimension_not_allowed",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上季度各大区的目标达成率",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.target_attainment"
+   }
+  ],
+  "dimensions": [
+   {
+    "ref": "dim.customer_name"
+   }
+  ],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "relative",
+    "unit": "quarter",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": null
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [
+   {
+    "ref": "metric.target_attainment",
+    "dir": "desc"
+   }
+  ],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

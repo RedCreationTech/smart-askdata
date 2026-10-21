@@ -1,0 +1,276 @@
+{
+  "release": {"version_label": "demo-v1", "protocol": "1.0", "notes": "示例药业 Demo 语义模型, 与 demo/acceptance.yaml 配套"},
+
+  "datasources": [
+    {"code": "erp", "name": "ERP/CRM 销售库", "type": "postgresql", "conn": {"host": "localhost", "port": 5432, "database": "demo_erp", "user": "askdata_ro"}, "max_rows": 10000, "timeout_ms": 30000},
+    {"code": "mes", "name": "MES/LIMS 生产质量库", "type": "mysql", "conn": {"host": "localhost", "port": 3306, "database": "demo_mes", "user": "askdata_ro"}, "max_rows": 10000, "timeout_ms": 30000}
+  ],
+
+  "datasets": [
+    {"ref": "ds.region",        "label": "销售大区",     "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "region"},           "primary_key": ["region_id"]},
+    {"ref": "ds.category",      "label": "产品线",       "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "product_category"}, "primary_key": ["category_id"]},
+    {"ref": "ds.product",       "label": "产品",         "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "product"},          "primary_key": ["product_id"]},
+    {"ref": "ds.customer",      "label": "客户",         "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "customer"},         "primary_key": ["customer_id"]},
+    {"ref": "ds.sales_rep",     "label": "销售代表",     "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "sales_rep"},        "primary_key": ["rep_id"]},
+    {"ref": "ds.sales_order",   "label": "销售订单",     "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "sales_order"},      "primary_key": ["order_id"], "default_time_dimension": "dim.order_date",
+     "detail_fields": ["dim.order_no", "dim.order_date", "dim.customer_name", "dim.rep_name", "dim.order_status"]},
+    {"ref": "ds.sales_line",    "label": "销售订单明细", "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "sales_order_line"}, "primary_key": ["line_id"], "grain": "订单中的一个产品", "default_time_dimension": "dim.order_date"},
+    {"ref": "ds.sales_return",  "label": "退货单",       "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "return_order"},     "primary_key": ["return_id"], "default_time_dimension": "dim.return_date"},
+    {"ref": "ds.sales_target",  "label": "销售目标",     "datasource": "erp", "source": {"kind": "table", "schema": "public", "table": "sales_target"},     "primary_key": ["target_month", "region_id", "category_id"], "grain": "月 × 大区 × 产品线", "default_time_dimension": "dim.target_month"},
+
+    {"ref": "ds.material",      "label": "物料(成品)",   "datasource": "mes", "source": {"kind": "table", "schema": "demo_mes", "table": "material"},         "primary_key": ["product_id"]},
+    {"ref": "ds.production_line","label": "产线",        "datasource": "mes", "source": {"kind": "table", "schema": "demo_mes", "table": "production_line"},  "primary_key": ["line_id"]},
+    {"ref": "ds.batch",         "label": "生产批次",     "datasource": "mes", "source": {"kind": "table", "schema": "demo_mes", "table": "production_batch"}, "primary_key": ["batch_no"], "default_time_dimension": "dim.batch_end_date",
+     "detail_fields": ["dim.batch_no", "dim.material_name", "dim.line_name", "dim.batch_end_date", "dim.planned_qty", "dim.output_qty"]},
+    {"ref": "ds.qc_inspection", "label": "检验结果",     "datasource": "mes", "source": {"kind": "table", "schema": "demo_mes", "table": "qc_inspection"},    "primary_key": ["inspection_id"], "default_time_dimension": "dim.inspected_date"},
+    {"ref": "ds.deviation",     "label": "质量偏差",     "datasource": "mes", "source": {"kind": "table", "schema": "demo_mes", "table": "deviation"},        "primary_key": ["deviation_id"], "default_time_dimension": "dim.deviation_open_date"}
+  ],
+
+  "relationships": [
+    {"from": "ds.sales_line",   "to": "ds.sales_order",     "on": [["order_id", "order_id"]],       "cardinality": "many_to_one"},
+    {"from": "ds.sales_line",   "to": "ds.product",         "on": [["product_id", "product_id"]],   "cardinality": "many_to_one"},
+    {"from": "ds.product",      "to": "ds.category",        "on": [["category_id", "category_id"]], "cardinality": "many_to_one"},
+    {"from": "ds.sales_order",  "to": "ds.customer",        "on": [["customer_id", "customer_id"]], "cardinality": "many_to_one"},
+    {"from": "ds.sales_order",  "to": "ds.sales_rep",       "on": [["rep_id", "rep_id"]],           "cardinality": "many_to_one"},
+    {"from": "ds.customer",     "to": "ds.region",          "on": [["region_id", "region_id"]],     "cardinality": "many_to_one", "note": "大区按客户归属, 不按销售代表归属 (避免多路径)"},
+    {"from": "ds.sales_return", "to": "ds.sales_line",      "on": [["line_id", "line_id"]],         "cardinality": "many_to_one"},
+    {"from": "ds.sales_target", "to": "ds.region",          "on": [["region_id", "region_id"]],     "cardinality": "many_to_one"},
+    {"from": "ds.sales_target", "to": "ds.category",        "on": [["category_id", "category_id"]], "cardinality": "many_to_one"},
+
+    {"from": "ds.batch",        "to": "ds.material",        "on": [["product_id", "product_id"]],   "cardinality": "many_to_one"},
+    {"from": "ds.batch",        "to": "ds.production_line", "on": [["line_id", "line_id"]],         "cardinality": "many_to_one"},
+    {"from": "ds.qc_inspection","to": "ds.batch",           "on": [["batch_no", "batch_no"]],       "cardinality": "many_to_one"},
+    {"from": "ds.deviation",    "to": "ds.batch",           "on": [["batch_no", "batch_no"]],       "cardinality": "many_to_one"}
+  ],
+
+  "dimensions": [
+    {"ref": "dim.region",           "label": "大区",       "dataset": "ds.region",   "expr": "region_name",   "type": "categorical", "value_index": true},
+    {"ref": "dim.product_category", "label": "产品线",     "dataset": "ds.category", "expr": "category_name", "type": "categorical", "value_index": true},
+    {"ref": "dim.product_name",     "label": "产品",       "dataset": "ds.product",  "expr": "product_name",  "type": "categorical", "value_index": true},
+    {"ref": "dim.product_code",     "label": "产品编码",   "dataset": "ds.product",  "expr": "product_code",  "type": "categorical", "value_index": true},
+    {"ref": "dim.is_otc",           "label": "是否OTC",    "dataset": "ds.product",  "expr": "is_otc",        "type": "boolean", "value_labels": {"true": "OTC", "false": "处方药"}},
+    {"ref": "dim.customer_name",    "label": "客户",       "dataset": "ds.customer", "expr": "customer_name", "type": "categorical", "value_index": true},
+    {"ref": "dim.customer_type",    "label": "客户类型",   "dataset": "ds.customer", "expr": "customer_type", "type": "categorical", "value_index": true},
+    {"ref": "dim.hospital_level",   "label": "医院等级",   "dataset": "ds.customer", "expr": "hospital_level","type": "categorical", "value_index": true},
+    {"ref": "dim.province",         "label": "省份",       "dataset": "ds.customer", "expr": "province",      "type": "geo", "value_index": true},
+    {"ref": "dim.city",             "label": "城市",       "dataset": "ds.customer", "expr": "city",          "type": "geo", "value_index": true},
+    {"ref": "dim.rep_name",         "label": "销售代表",   "dataset": "ds.sales_rep","expr": "rep_name",      "type": "categorical", "value_index": true},
+    {"ref": "dim.order_no",         "label": "订单号",     "dataset": "ds.sales_order", "expr": "order_no",   "type": "categorical"},
+    {"ref": "dim.order_date",       "label": "下单日期",   "dataset": "ds.sales_order", "expr": "order_date", "type": "time", "time_grains": ["day", "week", "month", "quarter", "year"]},
+    {"ref": "dim.order_status",     "label": "订单状态",   "dataset": "ds.sales_order", "expr": "status",     "type": "categorical", "value_labels": {"completed": "已完成", "cancelled": "已取消", "pending": "待处理"}},
+    {"ref": "dim.return_date",      "label": "退货日期",   "dataset": "ds.sales_return","expr": "return_date","type": "time", "time_grains": ["day", "week", "month", "quarter", "year"]},
+    {"ref": "dim.return_reason",    "label": "退货原因",   "dataset": "ds.sales_return","expr": "reason",     "type": "categorical", "value_index": true},
+    {"ref": "dim.target_month",     "label": "目标月份",   "dataset": "ds.sales_target","expr": "target_month","type": "time", "time_grains": ["month", "quarter", "year"]},
+
+    {"ref": "dim.material_name",    "label": "产品(生产)", "dataset": "ds.material", "expr": "product_name",  "type": "categorical", "value_index": true},
+    {"ref": "dim.dosage_form",      "label": "剂型",       "dataset": "ds.material", "expr": "dosage_form",   "type": "categorical", "value_index": true},
+    {"ref": "dim.line_name",        "label": "产线",       "dataset": "ds.production_line", "expr": "line_name", "type": "categorical", "value_index": true},
+    {"ref": "dim.workshop",         "label": "车间",       "dataset": "ds.production_line", "expr": "workshop",  "type": "categorical", "value_index": true},
+    {"ref": "dim.batch_no",         "label": "批号",       "dataset": "ds.batch",    "expr": "batch_no",      "type": "categorical"},
+    {"ref": "dim.batch_status",     "label": "批次状态",   "dataset": "ds.batch",    "expr": "status",        "type": "categorical", "value_labels": {"released": "已放行", "rejected": "拒收", "in_process": "生产中"}},
+    {"ref": "dim.batch_start_date", "label": "投产日期",   "dataset": "ds.batch",    "expr": "start_time",    "type": "time", "time_grains": ["day", "week", "month", "quarter", "year"]},
+    {"ref": "dim.batch_end_date",   "label": "完工日期",   "dataset": "ds.batch",    "expr": "end_time",      "type": "time", "time_grains": ["day", "week", "month", "quarter", "year"]},
+    {"ref": "dim.planned_qty",      "label": "计划产量",   "dataset": "ds.batch",    "expr": "planned_qty",   "type": "numeric"},
+    {"ref": "dim.output_qty",       "label": "实际产量",   "dataset": "ds.batch",    "expr": "output_qty",    "type": "numeric"},
+    {"ref": "dim.test_item",        "label": "检验项目",   "dataset": "ds.qc_inspection", "expr": "test_item", "type": "categorical", "value_index": true},
+    {"ref": "dim.inspection_result","label": "检验结论",   "dataset": "ds.qc_inspection", "expr": "is_pass",   "type": "boolean", "value_labels": {"true": "合格", "false": "不合格"}},
+    {"ref": "dim.inspected_date",   "label": "检验日期",   "dataset": "ds.qc_inspection", "expr": "inspected_at", "type": "time", "time_grains": ["day", "week", "month", "quarter", "year"]},
+    {"ref": "dim.deviation_level",  "label": "偏差等级",   "dataset": "ds.deviation", "expr": "level",        "type": "categorical", "value_index": true},
+    {"ref": "dim.deviation_category","label": "偏差类别",  "dataset": "ds.deviation", "expr": "category",     "type": "categorical", "value_index": true},
+    {"ref": "dim.deviation_closed", "label": "是否已关闭", "dataset": "ds.deviation", "expr": "closed_at IS NOT NULL", "type": "boolean", "value_labels": {"true": "已关闭", "false": "未关闭"}},
+    {"ref": "dim.deviation_open_date","label": "偏差发起日期", "dataset": "ds.deviation", "expr": "opened_at", "type": "time", "time_grains": ["day", "week", "month", "quarter", "year"]}
+  ],
+
+  "metrics": [
+    {"ref": "metric.sales_revenue", "label": "销售收入", "type": "simple",
+     "measure": {"dataset": "ds.sales_line", "agg": "sum", "expr": "amount_excl_tax"},
+     "filters": [{"ref": "dim.order_status", "op": "in", "values": ["completed"]}],
+     "time_dimension": "dim.order_date", "additivity": "additive", "format": {"unit": "元", "scale": "auto", "decimals": 2},
+     "owner": "财务部", "tags": ["销售"],
+     "definition_text": "已完成订单的不含税销售金额; 不扣减退货; 按下单日期统计; 大区按客户归属。"},
+
+    {"ref": "metric.sales_qty", "label": "销售数量", "type": "simple",
+     "measure": {"dataset": "ds.sales_line", "agg": "sum", "expr": "qty"},
+     "filters": [{"ref": "dim.order_status", "op": "in", "values": ["completed"]}],
+     "time_dimension": "dim.order_date", "additivity": "additive", "format": {"unit": "盒", "decimals": 0},
+     "owner": "销售运营部", "tags": ["销售"],
+     "definition_text": "已完成订单的销售盒数; 按下单日期统计。"},
+
+    {"ref": "metric.order_count", "label": "订单数", "type": "simple",
+     "measure": {"dataset": "ds.sales_order", "agg": "count_distinct", "expr": "order_id"},
+     "filters": [{"ref": "dim.order_status", "op": "in", "values": ["completed"]}],
+     "time_dimension": "dim.order_date", "additivity": "non_additive", "format": {"unit": "单", "decimals": 0},
+     "owner": "销售运营部", "tags": ["销售"],
+     "definition_text": "已完成订单数量 (去重)。"},
+
+    {"ref": "metric.customer_count", "label": "成交客户数", "type": "simple",
+     "measure": {"dataset": "ds.sales_order", "agg": "count_distinct", "expr": "customer_id"},
+     "filters": [{"ref": "dim.order_status", "op": "in", "values": ["completed"]}],
+     "time_dimension": "dim.order_date", "additivity": "non_additive", "format": {"unit": "家", "decimals": 0},
+     "owner": "销售运营部", "tags": ["销售", "客户"],
+     "definition_text": "统计期内有已完成订单的去重客户数; 不可跨维度相加。"},
+
+    {"ref": "metric.avg_order_value", "label": "单均金额", "type": "ratio",
+     "numerator": "metric.sales_revenue", "denominator": "metric.order_count",
+     "additivity": "non_additive", "format": {"unit": "元", "decimals": 2}, "owner": "销售运营部", "tags": ["销售"],
+     "definition_text": "销售收入 ÷ 订单数。"},
+
+    {"ref": "metric.gross_profit", "label": "毛利", "type": "simple",
+     "measure": {"dataset": "ds.sales_line", "agg": "sum", "expr": "amount_excl_tax - cost_amount"},
+     "filters": [{"ref": "dim.order_status", "op": "in", "values": ["completed"]}],
+     "time_dimension": "dim.order_date", "additivity": "additive", "format": {"unit": "元", "scale": "auto", "decimals": 2},
+     "owner": "财务部", "tags": ["财务口径"],
+     "definition_text": "销售收入 − 标准成本 (标准成本 × 数量); 不含费用。"},
+
+    {"ref": "metric.gross_margin", "label": "毛利率", "type": "ratio",
+     "numerator": "metric.gross_profit", "denominator": "metric.sales_revenue",
+     "additivity": "non_additive", "format": {"unit": "%", "decimals": 1}, "owner": "财务部", "tags": ["财务口径"],
+     "definition_text": "毛利 ÷ 销售收入。"},
+
+    {"ref": "metric.return_amount", "label": "退货金额", "type": "simple",
+     "measure": {"dataset": "ds.sales_return", "agg": "sum", "expr": "amount_excl_tax"},
+     "filters": [], "time_dimension": "dim.return_date", "additivity": "additive",
+     "format": {"unit": "元", "scale": "auto", "decimals": 2}, "owner": "财务部", "tags": ["销售"],
+     "definition_text": "退货单不含税金额; 按退货日期统计。"},
+
+    {"ref": "metric.return_rate", "label": "退货率", "type": "ratio",
+     "numerator": "metric.return_amount", "denominator": "metric.sales_revenue",
+     "additivity": "non_additive", "format": {"unit": "%", "decimals": 2}, "owner": "财务部", "tags": ["销售"],
+     "definition_text": "统计期内退货金额 ÷ 同期销售收入 (分子按退货日期、分母按下单日期)。"},
+
+    {"ref": "metric.sales_target", "label": "销售目标", "type": "simple",
+     "measure": {"dataset": "ds.sales_target", "agg": "sum", "expr": "target_amount"},
+     "filters": [], "time_dimension": "dim.target_month", "additivity": "additive",
+     "allowed_dimensions": ["dim.region", "dim.product_category", "dim.target_month"],
+     "format": {"unit": "元", "scale": "auto", "decimals": 0}, "owner": "销售运营部", "tags": ["销售", "目标"],
+     "definition_text": "年度分解到 月 × 大区 × 产品线 的不含税销售目标。"},
+
+    {"ref": "metric.target_attainment", "label": "目标达成率", "type": "ratio",
+     "numerator": "metric.sales_revenue", "denominator": "metric.sales_target",
+     "additivity": "non_additive", "allowed_dimensions": ["dim.region", "dim.product_category"],
+     "format": {"unit": "%", "decimals": 1}, "owner": "销售运营部", "tags": ["销售", "目标"],
+     "definition_text": "销售收入 ÷ 销售目标; 只能按大区、产品线分析。"},
+
+    {"ref": "metric.output_qty", "label": "产量", "type": "simple",
+     "measure": {"dataset": "ds.batch", "agg": "sum", "expr": "output_qty"},
+     "filters": [{"ref": "dim.batch_status", "op": "in", "values": ["released", "rejected"]}],
+     "time_dimension": "dim.batch_end_date", "additivity": "additive", "format": {"unit": "盒", "decimals": 0},
+     "owner": "生产部", "tags": ["生产"],
+     "definition_text": "已完工批次 (含拒收) 的实际产出盒数; 按完工日期统计。"},
+
+    {"ref": "metric.planned_output_qty", "label": "计划产量", "type": "simple",
+     "measure": {"dataset": "ds.batch", "agg": "sum", "expr": "planned_qty"},
+     "filters": [{"ref": "dim.batch_status", "op": "in", "values": ["released", "rejected"]}],
+     "time_dimension": "dim.batch_end_date", "additivity": "additive", "format": {"unit": "盒", "decimals": 0},
+     "owner": "生产部", "tags": ["生产"],
+     "definition_text": "已完工批次的计划产量。"},
+
+    {"ref": "metric.yield_rate", "label": "收率", "type": "ratio",
+     "numerator": "metric.output_qty", "denominator": "metric.planned_output_qty",
+     "additivity": "non_additive", "format": {"unit": "%", "decimals": 2}, "owner": "生产部", "tags": ["生产"],
+     "definition_text": "实际产量 ÷ 计划产量 (已完工批次)。"},
+
+    {"ref": "metric.batch_count", "label": "完工批次数", "type": "simple",
+     "measure": {"dataset": "ds.batch", "agg": "count", "expr": "batch_no"},
+     "filters": [{"ref": "dim.batch_status", "op": "in", "values": ["released", "rejected"]}],
+     "time_dimension": "dim.batch_end_date", "additivity": "additive", "format": {"unit": "批", "decimals": 0},
+     "owner": "质量部", "tags": ["生产", "质量"],
+     "definition_text": "已完工 (放行或拒收) 批次数。"},
+
+    {"ref": "metric.released_batch_count", "label": "放行批次数", "type": "simple",
+     "measure": {"dataset": "ds.batch", "agg": "count", "expr": "batch_no"},
+     "filters": [{"ref": "dim.batch_status", "op": "in", "values": ["released"]}],
+     "time_dimension": "dim.batch_end_date", "additivity": "additive", "format": {"unit": "批", "decimals": 0},
+     "owner": "质量部", "tags": ["质量"],
+     "definition_text": "质量放行的批次数。"},
+
+    {"ref": "metric.batch_release_rate", "label": "批次放行率", "type": "ratio",
+     "numerator": "metric.released_batch_count", "denominator": "metric.batch_count",
+     "additivity": "non_additive", "format": {"unit": "%", "decimals": 2}, "owner": "质量部", "tags": ["质量"],
+     "definition_text": "放行批次数 ÷ 完工批次数。"},
+
+    {"ref": "metric.inspection_count", "label": "检验次数", "type": "simple",
+     "measure": {"dataset": "ds.qc_inspection", "agg": "count", "expr": "inspection_id"},
+     "filters": [], "time_dimension": "dim.inspected_date", "additivity": "additive", "format": {"unit": "项次", "decimals": 0},
+     "owner": "质量部", "tags": ["质量"], "definition_text": "LIMS 检验项次数。"},
+
+    {"ref": "metric.inspection_pass_count", "label": "检验合格次数", "type": "simple",
+     "measure": {"dataset": "ds.qc_inspection", "agg": "count", "expr": "inspection_id"},
+     "filters": [{"ref": "dim.inspection_result", "op": "=", "values": [true]}],
+     "time_dimension": "dim.inspected_date", "additivity": "additive", "format": {"unit": "项次", "decimals": 0},
+     "owner": "质量部", "tags": ["质量"], "definition_text": "结论为合格的检验项次数。"},
+
+    {"ref": "metric.qc_pass_rate", "label": "检验合格率", "type": "ratio",
+     "numerator": "metric.inspection_pass_count", "denominator": "metric.inspection_count",
+     "additivity": "non_additive", "format": {"unit": "%", "decimals": 2}, "owner": "质量部", "tags": ["质量"],
+     "definition_text": "检验合格项次 ÷ 检验项次; 按检验日期统计。"},
+
+    {"ref": "metric.deviation_count", "label": "偏差数", "type": "simple",
+     "measure": {"dataset": "ds.deviation", "agg": "count", "expr": "deviation_id"},
+     "filters": [], "time_dimension": "dim.deviation_open_date", "additivity": "additive", "format": {"unit": "个", "decimals": 0},
+     "owner": "质量部", "tags": ["质量"], "definition_text": "按发起日期统计的质量偏差数量。"}
+  ],
+
+  "terms": [
+    {"text": "营收",       "kind": "synonym", "target": "metric.sales_revenue"},
+    {"text": "销售额",     "kind": "synonym", "target": "metric.sales_revenue"},
+    {"text": "收入",       "kind": "synonym", "target": "metric.sales_revenue"},
+    {"text": "卖了多少钱", "kind": "synonym", "target": "metric.sales_revenue"},
+    {"text": "销量",       "kind": "synonym", "target": "metric.sales_qty"},
+    {"text": "卖了多少盒", "kind": "synonym", "target": "metric.sales_qty"},
+    {"text": "客户数",     "kind": "synonym", "target": "metric.customer_count"},
+    {"text": "客单价",     "kind": "synonym", "target": "metric.avg_order_value"},
+    {"text": "单均",       "kind": "synonym", "target": "metric.avg_order_value"},
+    {"text": "达成率",     "kind": "synonym", "target": "metric.target_attainment"},
+    {"text": "完成率",     "kind": "synonym", "target": "metric.target_attainment"},
+    {"text": "指标完成",   "kind": "synonym", "target": "metric.target_attainment"},
+    {"text": "成品率",     "kind": "synonym", "target": "metric.yield_rate"},
+    {"text": "良率",       "kind": "synonym", "target": "metric.yield_rate"},
+    {"text": "放行率",     "kind": "synonym", "target": "metric.batch_release_rate"},
+    {"text": "偏差",       "kind": "synonym", "target": "metric.deviation_count"},
+    {"text": "产品线",     "kind": "synonym", "target": "dim.product_category"},
+    {"text": "品类",       "kind": "synonym", "target": "dim.product_category"},
+    {"text": "区域",       "kind": "synonym", "target": "dim.region"},
+    {"text": "代表",       "kind": "synonym", "target": "dim.rep_name"},
+    {"text": "业务员",     "kind": "synonym", "target": "dim.rep_name"},
+    {"text": "终端类型",   "kind": "synonym", "target": "dim.customer_type"},
+    {"text": "类型客户",   "kind": "synonym", "target": "dim.customer_type"},
+    {"text": "批次",       "kind": "synonym", "target": "ds.batch"},
+    {"text": "订单",       "kind": "synonym", "target": "ds.sales_order"},
+
+    {"text": "感冒药",     "kind": "value_alias", "target": {"dim": "dim.product_category", "values": ["感冒类"]}},
+    {"text": "胃药",       "kind": "value_alias", "target": {"dim": "dim.product_category", "values": ["消化类"]}},
+    {"text": "心脑血管",   "kind": "value_alias", "target": {"dim": "dim.product_category", "values": ["心脑血管类"]}},
+    {"text": "药店",       "kind": "value_alias", "target": {"dim": "dim.customer_type", "values": ["连锁药店", "单体药店"]}},
+    {"text": "医院",       "kind": "value_alias", "target": {"dim": "dim.customer_type", "values": ["等级医院"]}},
+    {"text": "三甲",       "kind": "value_alias", "target": {"dim": "dim.hospital_level", "values": ["三级"]}},
+    {"text": "拒收",       "kind": "value_alias", "target": {"dim": "dim.batch_status", "values": ["rejected"]}},
+    {"text": "不合格批次", "kind": "value_alias", "target": {"dim": "dim.batch_status", "values": ["rejected"]}},
+    {"text": "主要及以上", "kind": "value_alias", "target": {"dim": "dim.deviation_level", "values": ["主要", "重大"]}},
+    {"text": "华东",       "kind": "value_alias", "target": {"dim": "dim.region", "values": ["华东大区"]}},
+    {"text": "华南",       "kind": "value_alias", "target": {"dim": "dim.region", "values": ["华南大区"]}},
+    {"text": "华北",       "kind": "value_alias", "target": {"dim": "dim.region", "values": ["华北大区"]}},
+    {"text": "华中",       "kind": "value_alias", "target": {"dim": "dim.region", "values": ["华中大区"]}},
+    {"text": "西南",       "kind": "value_alias", "target": {"dim": "dim.region", "values": ["西南大区"]}},
+
+    {"text": "业绩",       "kind": "ambiguous", "target": ["metric.sales_revenue", "metric.target_attainment"]},
+    {"text": "合格率",     "kind": "ambiguous", "target": ["metric.batch_release_rate", "metric.qc_pass_rate"]}
+  ],
+
+  "security": {
+    "users": [
+      {"username": "admin",    "display_name": "系统管理员", "roles": ["admin"],   "attributes": {}},
+      {"username": "lisi",     "display_name": "李思 (数据建模师)", "roles": ["modeler"], "attributes": {}},
+      {"username": "zhangwei", "display_name": "张伟 (华东销售代表)", "roles": ["analyst"], "attributes": {"regions": ["华东大区"]}},
+      {"username": "qa_wang",  "display_name": "王质量 (QA)", "roles": ["analyst"], "attributes": {"regions": ["*"]}}
+    ],
+    "datasource_grants": {"admin": ["erp", "mes"], "modeler": ["erp", "mes"], "analyst": ["erp", "mes"]},
+    "metric_grants": [
+      {"role": "analyst", "selector": "*", "effect": "allow"},
+      {"role": "analyst", "selector": "tag:财务口径", "effect": "deny", "note": "销售代表不可见毛利/财务口径指标"}
+    ],
+    "row_policies": [
+      {"name": "销售按大区隔离", "role": "analyst", "dim_ref": "dim.region", "op": "in", "value_expr": "${user.regions}", "scope": {"datasources": ["erp"]}, "note": "regions 含 * 时视为不限制"}
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+{:paths   ["src/clj"
+           "resources" "src/cljs"]
+
+ :deps    {org.clojure/clojure {:mvn/version "1.12.4"}
+
+           ;; Routing
+ metosin/reitit {:mvn/version "0.10.1"}
+
+           ;; Ring
+ metosin/ring-http-response {:mvn/version "0.9.5"}
+ ring/ring-core {:mvn/version "1.15.5"}
+ ring/ring-defaults {:mvn/version "0.7.0"}
+
+           ;; Logging
+ ch.qos.logback/logback-classic {:mvn/version "1.5.32"}
+
+           ;; Data coercion
+ luminus-transit/luminus-transit {:mvn/version "0.1.6"
+                                  :exclusions [com.cognitect/transit-clj]}
+ metosin/muuntaja {:mvn/version "0.6.11"}
+
+           ;; kit Libs
+ io.github.kit-clj/kit-core {:mvn/version "1.0.10"}
+ io.github.kit-clj/kit-undertow {:mvn/version "1.0.14"}
+ org.postgresql/postgresql {:mvn/version "42.3.4"}
+ io.github.kit-clj/kit-postgres {:mvn/version "1.0.7"}
+ io.github.kit-clj/kit-sql-conman {:mvn/version "1.10.4"}
+ io.github.kit-clj/kit-sql-migratus {:mvn/version "1.0.4"}
+ io.github.kit-clj/kit-hato {:mvn/version "1.0.3"}
+ io.github.kit-clj/kit-nrepl {:mvn/version "1.0.4"}
+ buddy/buddy-auth {:mvn/version "3.0.323"}
+ selmer/selmer {:mvn/version "1.12.50"}
+ luminus/ring-ttl-session {:mvn/version "0.3.3"}
+ buddy/buddy-hashers {:mvn/version "2.0.167"}
+}
+ :aliases {:build {:deps {io.github.clojure/tools.build {:mvn/version "0.10.12"}
+ babashka/fs {:mvn/version "0.1.11"}
+ babashka/process {:mvn/version "0.3.11"}}
+                   :ns-default build}
+
+
+           :dev  {:extra-deps  {com.lambdaisland/classpath      {:mvn/version "0.6.58"}
+                                criterium/criterium             {:mvn/version "0.4.6"}
+                                expound/expound                 {:mvn/version "0.9.0"}
+                                integrant/repl                  {:mvn/version "0.5.1"}
+                                mvxcvi/cljstyle                 {:mvn/version "0.17.642"}
+                                ring/ring-devel                 {:mvn/version "1.15.5"}
+                                ring/ring-mock                  {:mvn/version "0.6.2"}
+                                io.github.kit-clj/kit-generator {:mvn/version "0.2.9"}
+                                org.clojure/tools.namespace     {:mvn/version "1.5.1"}
+                                }
+                  :extra-paths ["env/dev/clj" "env/dev/resources" "test/clj" "target/classes/cljsbuild"]}
+           :nrepl {:extra-deps {nrepl/nrepl {:mvn/version "1.5.1"}}
+                   :main-opts  ["-m" "nrepl.cmdline" "-i"]}
+           :cider {:extra-deps {nrepl/nrepl       {:mvn/version "1.5.1"}
+                                cider/cider-nrepl {:mvn/version "0.58.0"}}
+                   :main-opts  ["-m" "nrepl.cmdline" "--middleware" "[cider.nrepl/cider-middleware]" "-i"]}
+
+;; 前端 (shadow-cljs 通过 :deps 使用该别名构建 classpath)
+           :cljs {:extra-paths ["src/cljs" "test/cljs"]
+                  :extra-deps  {thheller/shadow-cljs {:mvn/version "3.5.3"}
+                                reagent/reagent      {:mvn/version "2.0.1"}
+                                re-frame/re-frame    {:mvn/version "1.4.7"}
+                                binaryage/devtools   {:mvn/version "1.0.7"}
+                                cider/cider-nrepl    {:mvn/version "0.58.0"}}}
+
+           ;; 无头 nREPL (编辑器 / tools/nrepl_eval.py 连接): clj -M:dev:repl
+           :repl {:extra-deps  {nrepl/nrepl                     {:mvn/version "1.5.1"}
+                                cider/cider-nrepl               {:mvn/version "0.58.0"}
+                                lambdaisland/kaocha             {:mvn/version "1.91.1392"}
+                                peridot/peridot                 {:mvn/version "0.5.4"}
+                                org.clj-commons/byte-streams    {:mvn/version "0.3.4"}}
+                  :extra-paths ["env/test/resources"]
+                  :main-opts   ["-m" "nrepl.cmdline" "--port" "7888" "--bind" "127.0.0.1"
+                                "--middleware" "[cider.nrepl/cider-middleware]"]}
+
+           :test {:extra-deps  {criterium/criterium                  {:mvn/version "0.4.6"}
+                                expound/expound                      {:mvn/version "0.9.0"}
+                                integrant/repl                       {:mvn/version "0.5.1"}
+                                lambdaisland/kaocha                  {:mvn/version "1.91.1392"}
+                                ring/ring-devel                      {:mvn/version "1.15.5"}
+                                ring/ring-mock                       {:mvn/version "0.6.2"}
+                                io.github.kit-clj/kit-generator      {:mvn/version "0.2.9"}
+                                org.clojure/tools.namespace          {:mvn/version "1.5.0"}
+                                peridot/peridot                      {:mvn/version "0.5.4"}
+                                org.clj-commons/byte-streams         {:mvn/version "0.3.4"}
+                                com.lambdaisland/classpath           {:mvn/version "0.6.58"}}
+                  :extra-paths ["env/dev/clj" "env/dev/resources" "env/test/resources" "test/clj"]
+                  :main-opts   ["-m" "kaocha.runner"]
+                  :exec-fn     kaocha.runner/exec-fn}
+
+           ;; combine with :test, e.g. clj -M:test:test-watch
+           :test-watch {:main-opts ["-m" "kaocha.runner" "--watch" "--fail-fast"]
+                        :exec-fn   kaocha.runner/exec-fn
+                        :exec-args {:watch? true :fail-fast? true}}}
+ }

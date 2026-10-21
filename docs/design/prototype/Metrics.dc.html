@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>指标编辑器</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&amp;family=Noto+Serif+SC:wght@600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:#15171C;background:#F5F4F0}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button,input,select,textarea{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 1440px; height: 960px; display: flex; background: #F5F4F0; overflow: hidden;">
+
+<nav aria-label="主导航" style="width: 60px; flex-shrink: 0; background: #15171C; display: flex; flex-direction: column; align-items: center; padding: 16px 0; gap: 8px; box-sizing: border-box;">
+<div style="width: 36px; height: 36px; border-radius: 8px; background: #1F4FD8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; margin-bottom: 16px;">问</div>
+<a href="Main.dc.html" aria-label="问数" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg></a>
+<a href="Metrics.dc.html" aria-label="指标" style="width: 44px; height: 44px; border-radius: 8px; background: #2A2D35; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></a>
+<a href="Datasets.dc.html" aria-label="数据集与关系" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"></circle><circle cx="19" cy="6" r="2.5"></circle><circle cx="12" cy="18" r="2.5"></circle><path d="M7 7.5l3.5 8.5M17 7.5l-3.5 8.5M7.5 6h9"></path></svg></a>
+<a href="Releases.dc.html" aria-label="版本与评测" style="width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9ADB7" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><path d="M6 8.5v7M8.3 7.2l7.4 3.6"></path></svg></a>
+</nav>
+
+<aside style="width: 280px; flex-shrink: 0; border-right: 1px solid #E3E1DA; background: #FBFAF7; display: flex; flex-direction: column; padding: 16px; box-sizing: border-box; gap: 12px;">
+<div style="display: flex; align-items: center; justify-content: space-between;">
+<h1 style="margin: 0; font-size: 16px; font-weight: 500;">指标</h1>
+<button style="height: 30px; border-radius: 6px; border: none; background: #1F4FD8; color: #FFFFFF; font-size: 13px; padding: 0 12px; cursor: pointer;">新建</button>
+</div>
+<label for="metric-search" style="position: absolute; left: -9999px;">搜索指标</label>
+<input id="metric-search" placeholder="搜索名称、ref、同义词" style="height: 36px; border-radius: 8px; border: 1px solid #D5D2C8; padding: 0 12px; font-size: 13px; background: #FFFFFF;">
+<div style="display: flex; flex-direction: column; gap: 2px; font-size: 13px;">
+<div style="font-size: 12px; color: #6A6F7A; padding: 8px 8px 4px;">销售 · 11</div>
+<sc-for list="{{ sales }}" as="m" hint-placeholder-count="6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: {{ m.bg }};">
+<span style="flex-grow: 1;">{{ m.label }}</span>
+<span style="font-size: 11px; color: {{ m.stateColor }};">{{ m.state }}</span>
+</div>
+</sc-for>
+<div style="font-size: 12px; color: #6A6F7A; padding: 12px 8px 4px;">生产与质量 · 10</div>
+<sc-for list="{{ mes }}" as="m" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px;">
+<span style="flex-grow: 1;">{{ m.label }}</span>
+<span style="font-size: 11px; color: #6A6F7A;">{{ m.state }}</span>
+</div>
+</sc-for>
+</div>
+</aside>
+
+<main style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column;">
+<div style="height: 44px; flex-shrink: 0; background: #FFF4E0; border-bottom: 1px solid #E0C48A; display: flex; align-items: center; padding: 0 28px; gap: 12px; font-size: 13px; color: #5C3600;">
+<span>工作区有 2 项未发布变更</span>
+<span style="flex-grow: 1;"></span>
+<a href="Releases.dc.html" style="color: #7A4700; font-weight: 500;">去发布</a>
+</div>
+<header style="padding: 20px 28px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #E3E1DA;">
+<div style="display: flex; flex-direction: column; gap: 4px; flex-grow: 1;">
+<div style="display: flex; align-items: center; gap: 10px;">
+<h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 24px; font-weight: 700;">销售收入</h2>
+<span style="font-size: 12px; border-radius: 4px; padding: 2px 8px; background: #FFF4E0; color: #7A4700;">草稿 · 已修改</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5B606B;">metric.sales_revenue · revision 4</span>
+</div>
+<button style="height: 36px; border-radius: 8px; border: 1px solid #D5D2C8; background: #FFFFFF; font-size: 13px; padding: 0 14px; cursor: pointer; color: #15171C;">查看历史</button>
+<button style="height: 36px; border-radius: 8px; border: none; background: #15171C; color: #FFFFFF; font-size: 13px; padding: 0 16px; cursor: pointer;">保存草稿</button>
+</header>
+
+<div style="flex-grow: 1; display: flex; min-height: 0;">
+<form style="flex-grow: 1; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 22px; overflow: hidden; box-sizing: border-box;">
+
+<fieldset style="border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px;">
+<legend style="font-size: 13px; font-weight: 500; color: #5B606B; padding: 0; margin-bottom: 10px;">类型</legend>
+<div role="radiogroup" style="display: flex; gap: 8px;">
+<sc-for list="{{ types }}" as="t" hint-placeholder-count="3">
+<button type="button" role="radio" onClick="{{ t.pick }}" style="flex-grow: 1; text-align: left; border-radius: 8px; padding: 10px 12px; cursor: pointer; border: 1px solid {{ t.border }}; background: {{ t.bg }}; display: flex; flex-direction: column; gap: 2px;">
+<span style="font-size: 14px; font-weight: 500; color: #15171C;">{{ t.name }}</span>
+<span style="font-size: 12px; color: #5B606B;">{{ t.hint }}</span>
+</button>
+</sc-for>
+</div>
+</fieldset>
+
+<sc-if value="{{ isSimple }}" hint-placeholder-val="{{ true }}">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5B606B;">数据集
+<select style="height: 38px; border-radius: 8px; border: 1px solid #D5D2C8; padding: 0 10px; font-size: 14px; color: #15171C; background: #FFFFFF;"><option>销售订单明细 · ds.sales_line</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5B606B;">聚合
+<select style="height: 38px; border-radius: 8px; border: 1px solid #D5D2C8; padding: 0 10px; font-size: 14px; color: #15171C; background: #FFFFFF;"><option>求和 sum</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5B606B;">时间维度
+<select style="height: 38px; border-radius: 8px; border: 1px solid #D5D2C8; padding: 0 10px; font-size: 14px; color: #15171C; background: #FFFFFF;"><option>下单日期 · dim.order_date</option></select></label>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<span style="font-size: 13px; color: #5B606B;">度量表达式</span>
+<div style="border: 1px solid #D5D2C8; border-radius: 8px; background: #15171C; color: #E6E4DD; font-family: 'JetBrains Mono', monospace; font-size: 13px; padding: 12px 14px; display: flex; gap: 14px;"><span style="color: #6A6F7A;">1</span><span>amount_excl_tax</span></div>
+<span style="font-size: 12px; color: #5B606B;">只能引用本数据集的列；ANSI 表达式，编译时转写到 PostgreSQL / MySQL。</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-size: 13px; color: #5B606B;">口径过滤</span>
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+<span style="height: 32px; border-radius: 6px; border: 1px solid #C9C6BC; background: #FFFFFF; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center;">订单状态 in [已完成]</span>
+<button type="button" style="height: 32px; border-radius: 6px; border: 1px dashed #A9A597; background: transparent; font-size: 13px; padding: 0 10px; cursor: pointer; color: #3A3E48;">+ 添加条件</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ isRatio }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr); gap: 12px; align-items: end;">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5B606B;">分子
+<select style="height: 38px; border-radius: 8px; border: 1px solid #D5D2C8; padding: 0 10px; font-size: 14px; color: #15171C; background: #FFFFFF;"><option>毛利 · metric.gross_profit</option></select></label>
+<span style="text-align: center; font-size: 20px; padding-bottom: 6px;">÷</span>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5B606B;">分母
+<select style="height: 38px; border-radius: 8px; border: 1px solid #D5D2C8; padding: 0 10px; font-size: 14px; color: #15171C; background: #FFFFFF;"><option>销售收入 · metric.sales_revenue</option></select></label>
+</div>
+<p style="margin: 0; font-size: 12px; color: #5B606B;">分子分母各自按自己的口径与时间维度聚合后再相除；比率不可跨维度相加。</p>
+</sc-if>
+<sc-if value="{{ isDerived }}" hint-placeholder-val="{{ false }}">
+<div style="border: 1px solid #D5D2C8; border-radius: 8px; background: #15171C; color: #E6E4DD; font-family: 'JetBrains Mono', monospace; font-size: 13px; padding: 12px 14px;">{metric.sales_revenue} - {metric.return_amount}</div>
+<p style="margin: 0; font-size: 12px; color: #5B606B;">用花括号引用其他指标，仅允许 + − × ÷ 与常数。</p>
+</sc-if>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #5B606B;">口径说明（原样展示在答案的“口径”里）
+<textarea rows="2" style="border-radius: 8px; border: 1px solid #D5D2C8; padding: 10px 12px; font-size: 14px; line-height: 1.6; resize: none; color: #15171C;">已完成订单的不含税销售金额；不扣减退货；按下单日期统计；大区按客户归属。</textarea></label>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;">
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-size: 13px; color: #5B606B;">同义词</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px;">
+<span style="height: 28px; border-radius: 14px; background: #ECEAE3; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center;">营收</span>
+<span style="height: 28px; border-radius: 14px; background: #ECEAE3; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center;">销售额</span>
+<span style="height: 28px; border-radius: 14px; background: #ECEAE3; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center;">收入</span>
+<span style="height: 28px; border-radius: 14px; border: 1px dashed #C0342B; color: #9E2A22; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center;">业绩 · 歧义</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-size: 13px; color: #5B606B;">可用维度</span>
+<span style="font-size: 14px;">全部可达维度（14 个）<button type="button" style="border: none; background: transparent; color: #1F4FD8; font-size: 13px; cursor: pointer; margin-left: 6px;">改为白名单</button></span>
+<span style="font-size: 12px; color: #5B606B;">负责人 财务部 · 格式 元，自动换算万/亿</span>
+</div>
+</div>
+</form>
+
+<aside aria-label="试算" style="width: 460px; flex-shrink: 0; border-left: 1px solid #E3E1DA; background: #FFFFFF; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px;">
+<div style="display: flex; align-items: center; gap: 8px;">
+<h3 style="margin: 0; font-size: 15px; font-weight: 500; flex-grow: 1;">试算</h3>
+<span style="height: 28px; border-radius: 6px; border: 1px solid #C9C6BC; font-size: 12px; padding: 0 8px; display: inline-flex; align-items: center;">今年 · 按月</span>
+<button style="height: 28px; border-radius: 6px; border: none; background: #1F4FD8; color: #FFFFFF; font-size: 12px; padding: 0 12px; cursor: pointer;">运行</button>
+</div>
+<svg width="412" height="210" viewBox="0 0 412 210" role="img" aria-label="2026 年各月销售收入折线">
+<line x1="36" y1="180" x2="412" y2="180" stroke="#D5D2C8"></line>
+<line x1="36" y1="100" x2="412" y2="100" stroke="#EFEDE7"></line>
+<line x1="36" y1="20" x2="412" y2="20" stroke="#EFEDE7"></line>
+<text x="30" y="184" text-anchor="end" font-size="10" fill="#6A6F7A">0</text>
+<text x="30" y="104" text-anchor="end" font-size="10" fill="#6A6F7A">500万</text>
+<text x="30" y="24" text-anchor="end" font-size="10" fill="#6A6F7A">1000万</text>
+<polyline points="{{ linePoints }}" fill="none" stroke="#1F4FD8" stroke-width="2" stroke-linejoin="round"></polyline>
+<sc-for list="{{ months }}" as="p" hint-placeholder-count="9">
+<circle cx="{{ p.x }}" cy="{{ p.y }}" r="3.5" fill="{{ p.fill }}" stroke="#1F4FD8" stroke-width="1.5"></circle>
+<text x="{{ p.x }}" y="198" text-anchor="middle" font-size="10" fill="#6A6F7A">{{ p.m }}</text>
+</sc-for>
+</svg>
+<p style="margin: 0; font-size: 12px; color: #5B606B;">9 月为月中数据（截至 9 月 22 日），空心点标出。</p>
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<span style="font-size: 13px; color: #5B606B;">生成的 SQL</span>
+<pre style="margin: 0; background: #F5F4F0; border-radius: 8px; padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.6; white-space: pre-wrap; color: #2A2D35;">SELECT date_trunc('month', o.order_date) AS month,
+       SUM(l.amount_excl_tax) AS sales_revenue
+FROM sales_order_line l
+JOIN sales_order o ON o.order_id = l.order_id
+WHERE o.status IN ($1)
+  AND o.order_date &gt;= $2 AND o.order_date &lt; $3
+GROUP BY 1 ORDER BY 1 LIMIT 101</pre>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #F0EEE8; padding-top: 14px;">
+<span style="font-size: 13px; color: #5B606B;">被引用</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px;">
+<span style="border-radius: 4px; background: #E8EEFD; color: #163BA6; padding: 3px 8px;">单均金额</span>
+<span style="border-radius: 4px; background: #E8EEFD; color: #163BA6; padding: 3px 8px;">毛利率</span>
+<span style="border-radius: 4px; background: #E8EEFD; color: #163BA6; padding: 3px 8px;">退货率</span>
+<span style="border-radius: 4px; background: #E8EEFD; color: #163BA6; padding: 3px 8px;">目标达成率</span>
+<span style="border-radius: 4px; background: #ECEAE3; padding: 3px 8px;">验收 Q01–Q05, Q09, Q10, N03, N05</span>
+</div>
+</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { type: 'simple' };
+  }
+  renderVals() {
+    var self = this;
+    var vals = [768.5, 562.1, 757.4, 734.1, 737.0, 790.9, 945.7, 891.2, 440.0];
+    var months = vals.map(function (v, i) {
+      return { x: 52 + i * 44, y: Math.round(180 - v * 0.16), m: (i + 1) + '月', fill: i === 8 ? '#FFFFFF' : '#1F4FD8' };
+    });
+    var linePoints = months.map(function (p) { return p.x + ',' + p.y; }).join(' ');
+    var typeDefs = [['simple', '原子指标', '一个度量 + 口径过滤'], ['ratio', '比率指标', '分子 ÷ 分母'], ['derived', '派生指标', '指标间算术']];
+    var types = typeDefs.map(function (t) {
+      var on = self.state.type === t[0];
+      return { name: t[1], hint: t[2], border: on ? '#1F4FD8' : '#D5D2C8', bg: on ? '#E8EEFD' : '#FFFFFF',
+        pick: function () { self.setState({ type: t[0] }); } };
+    });
+    var sales = [['销售收入', '已修改', '#9A5B00', '#EAE8E1'], ['销售数量', '', '#6A6F7A', 'transparent'], ['订单数', '', '#6A6F7A', 'transparent'],
+      ['成交客户数', '', '#6A6F7A', 'transparent'], ['单均金额', '', '#6A6F7A', 'transparent'], ['毛利', '', '#6A6F7A', 'transparent'],
+      ['毛利率', '', '#6A6F7A', 'transparent'], ['退货金额', '', '#6A6F7A', 'transparent'], ['退货率', '已修改', '#9A5B00', 'transparent'],
+      ['销售目标', '', '#6A6F7A', 'transparent'], ['目标达成率', '', '#6A6F7A', 'transparent']].map(function (m) {
+      return { label: m[0], state: m[1], stateColor: m[2], bg: m[3] };
+    });
+    var mes = ['产量', '收率', '批次放行率', '检验合格率', '偏差数'].map(function (l) { return { label: l, state: '' }; });
+    return { months: months, linePoints: linePoints, types: types, sales: sales, mes: mes,
+      isSimple: this.state.type === 'simple', isRatio: this.state.type === 'ratio', isDerived: this.state.type === 'derived' };
+  }
+}
+</script>
+</body>
+</html>

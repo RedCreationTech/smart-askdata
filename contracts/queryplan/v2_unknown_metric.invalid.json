@@ -1,0 +1,37 @@
+{
+ "description": "V2 引用不存在的指标",
+ "expect_code": "plan.unknown_ref",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上个月销售收入是多少?",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.market_share"
+   }
+  ],
+  "dimensions": [],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": null
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

@@ -1,0 +1,19 @@
+demo/out/
+__pycache__/
+.DS_Store
+node_modules/
+target/
+.cpcache/
+.shadow-cljs/
+.nrepl-port
+__pycache__/
+.pytest_cache/
+*.egg-info/
+
+# 本地运行 (tools/local/up.sh) 生成的文件
+tools/local/.run/
+services/ai/.venv/
+apps/core/resources/public/js/
+
+# Claude 会话生成的大文件（演示视频、报告）
+Claude outputs/

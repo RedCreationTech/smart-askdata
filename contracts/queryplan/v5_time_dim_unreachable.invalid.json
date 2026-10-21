@@ -1,0 +1,37 @@
+{
+ "description": "V5 显式时间维度须对所有指标可达",
+ "expect_code": "plan.time_conflict",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上个月销售收入是多少?",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.sales_revenue"
+   }
+  ],
+  "dimensions": [],
+  "time": {
+   "dimension": "dim.return_date",
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": null
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

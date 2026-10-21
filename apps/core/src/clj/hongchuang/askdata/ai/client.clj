@@ -1,0 +1,77 @@
+(ns hongchuang.askdata.ai.client
+  "调用 AI Plane 内部 API (05 §3)。"
+  (:require
+   [clojure.tools.logging :as log]
+   [hato.client :as hc]
+   [integrant.core :as ig]
+   [jsonista.core :as json]))
+
+(defprotocol AIPlane
+  (plan! [this req])
+  (execute! [this signed])
+  (narrate! [this req])
+  (preview! [this signed] "指标试算: 签名负载中带工作区快照")
+  (validate-model! [this req] "发布前校验: 每个指标可编译, 可选 EXPLAIN")
+  (datasource-test! [this req] "连通 + 只读测试: {:code} 或 {:config} (保存前测试)")
+  (introspect! [this req] "扫描 Schema: {:code}")
+  (sample! [this req] "样例数据: {:code :schema_name :table :limit}")
+  (reload-datasources! [this] "数据源增改后让 AI Plane 立即重新读取")
+  (link! [this req] "链接诊断: {:question :release_id :snapshot?} → 词典命中/时间/没命中的片段与近邻/规则草稿")
+  (eval-parse! [this req] "解析验收用例 YAML: {:yaml} → {:cases}")
+  (eval-check! [this req] "评测逐项检查: {:expect :actual :as_of :compare :golden} → {:checks}")
+  (labels! [this req] "中文名称建议: {:items [{:ref :kind :name …}]} → {:labels [{:ref :label}] :model}; 没有大模型时 409")
+  (health! [this] "AI Plane 状态: {:llm :embedding :vector_store :datasources}")
+  (kb-parse! [this req] "解析资料: {:file_name :content_base64} → {:chunks [{:ordinal :content :metadata}] :chars :pages? …}")
+  (kb-index! [this req] "(重新) 加载文档片段并建索引: {:document_ids [..] :remove?}")
+  (kb-search! [this req] "检索: {:query :doc_ids :k} → {:hits [...] :kind (knowledge|maybe|data) :mode}")
+  (kb-answer! [this req] "按资料回答: {:question :sources [{:n :title :location :content :strong}]} → {:found :text :cited :mode}")
+  (kb-extract! [this req] "口径建议: {:chunks [{:n :title :location :content}] :objects {...}} → {:synonyms :definitions :new_metrics}"))
+
+(defn- decode [s] (json/read-value s json/keyword-keys-object-mapper))
+
+(defn- call [{:keys [base-url token timeout-ms http]} path body trace-id]
+  (let [resp (try
+               (hc/post (str base-url path)
+                        {:http-client http
+                         :timeout (or timeout-ms 90000)
+                         :throw-exceptions? false
+                         :headers {"content-type" "application/json"
+                                   "authorization" (str "Bearer " token)
+                                   "x-trace-id" (or trace-id "")}
+                         :body (json/write-value-as-string body)})
+               (catch Exception e
+                 (log/warn e "AI Plane 不可达" path)
+                 (throw (ex-info "AI Plane 不可达" {:code "ai.unavailable" :status 502} e))))
+        data (try (decode (:body resp)) (catch Exception _ {:raw (:body resp)}))]
+    (if (<= 200 (:status resp) 299)
+      data
+      (throw (ex-info (or (get-in data [:error :message]) (str "AI Plane 返回 " (:status resp)))
+                      {:code (or (get-in data [:error :code]) "ai.error") :status (:status resp) :body data})))))
+
+(defrecord HttpAIPlane [opts]
+  AIPlane
+  (plan! [_ req] (call opts "/internal/v1/plan" req (:run_id req)))
+  (execute! [_ signed] (call opts "/internal/v1/execute" signed nil))
+  (narrate! [_ req] (call opts "/internal/v1/narrate" req (:run_id req)))
+  (preview! [_ signed] (call opts "/internal/v1/preview" signed nil))
+  (validate-model! [_ req] (call opts "/internal/v1/model/validate" req nil))
+  (datasource-test! [_ req] (call opts "/internal/v1/datasource/test" req nil))
+  (introspect! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/introspect" req nil))
+  (sample! [_ req] (call opts "/internal/v1/sample" req nil))
+  (reload-datasources! [_] (call opts "/internal/v1/datasources/reload" {} nil))
+  (link! [_ req] (call opts "/internal/v1/link" req nil))
+  (eval-parse! [_ req] (call opts "/internal/v1/eval/parse" req nil))
+  (eval-check! [_ req] (call opts "/internal/v1/eval/check" req nil))
+  (labels! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/labels/suggest" req nil))
+  (kb-parse! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/kb/parse" req nil))
+  (kb-index! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/kb/index" req nil))
+  (kb-search! [_ req] (call (assoc opts :timeout-ms 30000) "/internal/v1/kb/search" req nil))
+  (kb-answer! [_ req] (call opts "/internal/v1/kb/answer" req nil))
+  (kb-extract! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/kb/extract" req nil))
+  (health! [_]
+    (let [{:keys [base-url http]} opts
+          resp (hc/get (str base-url "/internal/v1/health") {:http-client http :timeout 5000 :throw-exceptions? false})]
+      (when (= 200 (:status resp)) (decode (:body resp))))))
+
+(defmethod ig/init-key :askdata/ai-plane [_ opts]
+  (->HttpAIPlane opts))

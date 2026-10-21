@@ -80,8 +80,19 @@ Enterprise Data Sources
 4. 知识必须版本化管理。
 5. 权限必须在查询执行前验证。
 
+## 代码结构
+
+- apps/core — Core 控制平面 + 前端 (kit-clj 模板; Clojure / ClojureScript)
+- services/ai — AI/Data Plane (Python: 规划链、SQL 编译、Guard、执行)
+- contracts — 两端共用的契约样例
+- demo — 示例药业 Demo 数据与验收问题
+
 ## 文档
 
 - docs/architecture/system-design.md
 - docs/architecture/adr.md
 - docs/development/roadmap.md
+- docs/development/getting-started.md (开发快速开始: 数据库、AI Plane、Core REPL 驱动开发、前端)
+- docs/design/README.md (详细设计: 语义层, QueryPlan 协议, 执行链, 数据模型, API 契约, 前端, Demo 与验收, 交互原型)
+- db/schema.sql (元数据库 DDL)
+- demo/ (示例药业 Demo 数据生成器, 语义模型, 20 个标准验收问题)

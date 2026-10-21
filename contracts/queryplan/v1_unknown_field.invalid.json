@@ -1,0 +1,38 @@
+{
+ "description": "V1 多余字段被拒绝",
+ "expect_code": "plan.schema",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上个月销售收入是多少?",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.sales_revenue"
+   }
+  ],
+  "dimensions": [],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": null
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9,
+  "sql": "select 1"
+ }
+}

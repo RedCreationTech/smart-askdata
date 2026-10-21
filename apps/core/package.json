@@ -1,0 +1,20 @@
+{
+  "name": "askdata-web",
+  "private": true,
+  "scripts": {
+    "watch": "shadow-cljs watch app",
+    "release": "shadow-cljs release app-prod",
+    "test": "shadow-cljs compile test && node target/test/node-tests.js"
+  },
+  "devDependencies": {
+    "shadow-cljs": "^3.5.3"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "@antv/g6": "^5.1.1",
+    "antd": "^6.6.5",
+    "echarts": "^5.6.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  }
+}

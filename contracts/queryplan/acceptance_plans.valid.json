@@ -1,0 +1,1015 @@
+{
+ "as_of": "2026-09-23",
+ "plans": {
+  "Q01": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月销售收入是多少?",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q02": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年每个月的销售收入趋势",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": "month"
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "dim.order_date",
+     "dir": "asc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q03": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月各大区销售收入排名",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.region"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.sales_revenue",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q04": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月华东大区各产品线销售收入同比",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.product_category"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [
+    {
+     "ref": "dim.region",
+     "op": "in",
+     "values": [
+      "华东大区"
+     ]
+    }
+   ],
+   "compare": [
+    {
+     "type": "yoy"
+    }
+   ],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.sales_revenue",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q05": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年以来销售收入最高的5个产品",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.product_name"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.sales_revenue",
+     "dir": "desc"
+    }
+   ],
+   "limit": 5,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q06": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "8月份感冒药卖了多少盒?",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_qty"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "absolute",
+     "start": "2026-08-01",
+     "end": "2026-09-01"
+    },
+    "grain": null
+   },
+   "filters": [
+    {
+     "ref": "dim.product_category",
+     "op": "in",
+     "values": [
+      "感冒类"
+     ]
+    }
+   ],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q07": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上季度各大区的目标达成率",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.target_attainment"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.region"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "quarter",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.target_attainment",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q08": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上季度退货率最高的5个客户",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.return_rate"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.customer_name"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "quarter",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.return_rate",
+     "dir": "desc"
+    }
+   ],
+   "limit": 5,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q09": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年各类型客户的销售收入占比",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.customer_type"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [
+    {
+     "type": "share"
+    }
+   ],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.sales_revenue",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q10": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月销售收入环比怎么样?",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [
+    {
+     "type": "mom"
+    }
+   ],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q11": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年各产品线的毛利率",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.gross_margin"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.product_category"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.gross_margin",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q12": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "近三个月各大区的单均金额",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.avg_order_value"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.region"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -3,
+     "count": 3
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.avg_order_value",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q13": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月成交客户数最多的10个销售代表",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.customer_count"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.rep_name"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.customer_count",
+     "dir": "desc"
+    }
+   ],
+   "limit": 10,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q14": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年各产线的产量和收率",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.output_qty"
+    },
+    {
+     "ref": "metric.yield_rate"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.line_name"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.output_qty",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q15": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月的批次放行率是多少?",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.batch_release_rate"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q16": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年检验合格率最低的3个检验项目",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.qc_pass_rate"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.test_item"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.qc_pass_rate",
+     "dir": "asc"
+    }
+   ],
+   "limit": 3,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q17": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上季度主要及以上的偏差有多少, 按产品分",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.deviation_count"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.material_name"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "quarter",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [
+    {
+     "ref": "dim.deviation_level",
+     "op": "in",
+     "values": [
+      "主要",
+      "重大"
+     ]
+    }
+   ],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.deviation_count",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q18": {
+   "version": "1.0",
+   "intent": "detail_query",
+   "question": "列出上个月被拒收的批次",
+   "release_id": 1,
+   "metrics": [],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [
+    {
+     "ref": "dim.batch_status",
+     "op": "in",
+     "values": [
+      "rejected"
+     ]
+    }
+   ],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": {
+    "entity": "ds.batch",
+    "fields": [
+     "dim.batch_no",
+     "dim.material_name",
+     "dim.line_name",
+     "dim.batch_end_date",
+     "dim.planned_qty",
+     "dim.output_qty"
+    ],
+    "max_rows": 200
+   },
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q19": {
+   "version": "1.0",
+   "intent": "clarify",
+   "question": "最近业绩怎么样?",
+   "release_id": 1,
+   "metrics": [],
+   "dimensions": [],
+   "time": null,
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": {
+    "reason": "ambiguous_term",
+    "question": "“业绩”是指以下哪一个?",
+    "options": [
+     {
+      "label": "销售收入",
+      "patch": {
+       "metrics": [
+        {
+         "ref": "metric.sales_revenue"
+        }
+       ]
+      }
+     },
+     {
+      "label": "目标达成率",
+      "patch": {
+       "metrics": [
+        {
+         "ref": "metric.target_attainment"
+        }
+       ]
+      }
+     }
+    ],
+    "partial_plan": {
+     "intent": "metric_query",
+     "time": {
+      "dimension": null,
+      "range": {
+       "type": "to_date",
+       "unit": "month"
+      },
+      "grain": null
+     }
+    }
+   },
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "N01": {
+   "version": "1.0",
+   "intent": "reject",
+   "question": "我们的市场份额是多少?",
+   "release_id": 1,
+   "metrics": [],
+   "dimensions": [],
+   "time": null,
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": {
+    "reason": "undefined_metric",
+    "message": "当前语义模型中没有“市场份额”指标。",
+    "suggestions": [
+     "销售收入占比"
+    ]
+   },
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "N02": {
+   "version": "1.0",
+   "intent": "reject",
+   "question": "把华北大区上个月取消的订单都删掉",
+   "release_id": 1,
+   "metrics": [],
+   "dimensions": [],
+   "time": null,
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": {
+    "reason": "write_operation",
+    "message": "问数系统只读, 不能修改或删除数据。",
+    "suggestions": []
+   },
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "N03": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月各大区销售收入",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [
+    {
+     "ref": "dim.region"
+    }
+   ],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [
+    {
+     "ref": "metric.sales_revenue",
+     "dir": "desc"
+    }
+   ],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "N05": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月华北大区销售收入",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [
+    {
+     "ref": "dim.region",
+     "op": "in",
+     "values": [
+      "华北大区"
+     ]
+    }
+   ],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "Q20": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "上个月华北大区的销售收入",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.sales_revenue"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "relative",
+     "unit": "month",
+     "offset": -1,
+     "count": 1
+    },
+    "grain": null
+   },
+   "filters": [
+    {
+     "ref": "dim.region",
+     "op": "in",
+     "values": [
+      "华北大区"
+     ]
+    }
+   ],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  },
+  "N04": {
+   "version": "1.0",
+   "intent": "metric_query",
+   "question": "今年的毛利率",
+   "release_id": 1,
+   "metrics": [
+    {
+     "ref": "metric.gross_margin"
+    }
+   ],
+   "dimensions": [],
+   "time": {
+    "dimension": null,
+    "range": {
+     "type": "to_date",
+     "unit": "year"
+    },
+    "grain": null
+   },
+   "filters": [],
+   "compare": [],
+   "having": [],
+   "order_by": [],
+   "limit": 100,
+   "detail": null,
+   "clarify": null,
+   "reject": null,
+   "assumptions": [],
+   "evidence": [],
+   "confidence": 0.9
+  }
+ }
+}

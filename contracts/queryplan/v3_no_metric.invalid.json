@@ -1,0 +1,42 @@
+{
+ "description": "V3 metric_query 至少 1 个指标",
+ "expect_code": "plan.cardinality",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上个月各大区销售收入排名",
+  "release_id": 1,
+  "metrics": [],
+  "dimensions": [
+   {
+    "ref": "dim.region"
+   }
+  ],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": null
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [
+   {
+    "ref": "metric.sales_revenue",
+    "dir": "desc"
+   }
+  ],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

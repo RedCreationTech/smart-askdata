@@ -1,0 +1,15 @@
+ALTER TABLE askdata.eval_result DROP COLUMN IF EXISTS finished_at;
+--;;
+ALTER TABLE askdata.eval_result DROP COLUMN IF EXISTS duration_ms;
+--;;
+ALTER TABLE askdata.eval_result DROP COLUMN IF EXISTS actual;
+--;;
+ALTER TABLE askdata.eval_run DROP COLUMN IF EXISTS notes;
+--;;
+ALTER TABLE askdata.eval_case DROP COLUMN IF EXISTS updated_at;
+--;;
+ALTER TABLE askdata.eval_case DROP COLUMN IF EXISTS compare;
+--;;
+ALTER TABLE askdata.eval_case DROP COLUMN IF EXISTS history;
+--;;
+ALTER TABLE askdata.eval_case DROP COLUMN IF EXISTS title;

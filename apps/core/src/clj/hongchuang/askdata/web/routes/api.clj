@@ -1,0 +1,225 @@
+(ns hongchuang.askdata.web.routes.api
+  (:require
+    [hongchuang.askdata.web.controllers.askdata :as c]
+    [hongchuang.askdata.web.controllers.datasource :as dsc]
+    [hongchuang.askdata.web.controllers.health :as health]
+    [hongchuang.askdata.web.controllers.semantic :as sm]
+    [hongchuang.askdata.web.controllers.eval :as evc]
+    [hongchuang.askdata.web.controllers.admin :as adc]
+    [hongchuang.askdata.web.controllers.kb :as kbc]
+    [hongchuang.askdata.web.middleware.auth :as auth]
+    [hongchuang.askdata.web.middleware.exception :as exception]
+    [hongchuang.askdata.web.middleware.formats :as formats]
+    [integrant.core :as ig]
+    [reitit.coercion.malli :as malli]
+    [reitit.ring.coercion :as coercion]
+    [reitit.ring.middleware.muuntaja :as muuntaja]
+    [reitit.ring.middleware.parameters :as parameters]
+    [reitit.swagger :as swagger]))
+
+(def route-data
+  {:coercion   malli/coercion
+   :muuntaja   formats/instance
+   :swagger    {:id ::api}
+   :middleware [;; query-params & form-params
+                parameters/parameters-middleware
+                  ;; content-negotiation
+                muuntaja/format-negotiate-middleware
+                  ;; encoding response body
+                muuntaja/format-response-middleware
+                  ;; exception handling
+                coercion/coerce-exceptions-middleware
+                  ;; decoding request body
+                muuntaja/format-request-middleware
+                  ;; coercing response bodys
+                coercion/coerce-response-middleware
+                  ;; coercing request parameters
+                coercion/coerce-request-middleware
+                  ;; exception handling
+                exception/wrap-exception
+                  ;; session 身份 (buddy)
+                auth/wrap-auth]})
+
+;; Routes
+(def Ask [:map [:question :string]])
+(def DatasourceIn [:map [:code :string] [:name :string] [:type :string] [:conn [:map-of :keyword :any]]
+                   [:password {:optional true} [:maybe :string]]
+                   [:max_rows {:optional true} [:maybe :int]] [:timeout_ms {:optional true} [:maybe :int]]])
+(def DatasourcePatch [:map [:name {:optional true} [:maybe :string]] [:conn {:optional true} [:maybe [:map-of :keyword :any]]]
+                      [:password {:optional true} [:maybe :string]]
+                      [:max_rows {:optional true} [:maybe :int]] [:timeout_ms {:optional true} [:maybe :int]]])
+(def Patch [:map [:plan_patch [:map-of :keyword :any]]])
+(def AnyMap [:map-of :keyword :any])
+(def Feedback [:map [:rating [:enum -1 1]] [:reasons {:optional true} [:vector :string]]
+               [:comment {:optional true} [:maybe :string]]])
+
+(defn api-routes [opts]
+  (let [h (fn [f] (fn [req] (f opts req)))]
+    [["/swagger.json"
+      {:get {:no-doc  true
+             :swagger {:info {:title "红创智能问数 Core API"}}
+             :handler (swagger/create-swagger-handler)}}]
+     ["/health"
+      ;; note that use of the var is necessary
+      ;; for reitit to reload routes without
+      ;; restarting the system
+      {:get #'health/healthcheck!}]
+     ["/v1"
+      ["/auth/login" {:post {:parameters {:body [:map [:username :string] [:password :string]]}
+                             :handler (h #'c/login)}}]
+      ["/auth/logout" {:post {:handler (h #'c/logout)}}]
+      ["/me" {:get {:handler (h #'c/me)}}]
+      ["/conversations" {:get  {:handler (h #'c/list-conversations)}
+                         :post {:parameters {:body [:map [:title {:optional true} [:maybe :string]]]}
+                                :handler (h #'c/create-conversation)}}]
+      ["/conversations/:id/runs" {:get {:handler (h #'c/conversation-runs)}}]
+      ["/conversations/:id/ask" {:post {:parameters {:body Ask} :handler (h #'c/ask)}}]
+      ["/runs/:id" {:get {:handler (h #'c/get-run)}}]
+      ["/runs/:id/rerun" {:post {:parameters {:body Patch} :handler (h #'c/rerun)}}]
+      ["/runs/:id/feedback" {:post {:parameters {:body Feedback} :handler (h #'c/feedback)}}]
+      ["/releases" {:get {:handler (h #'c/list-releases)}
+                    :post {:parameters {:body [:map [:version_label {:optional true} [:maybe :string]]
+                                               [:notes {:optional true} [:maybe :string]]
+                                               [:activate {:optional true} :boolean]]}
+                           :handler (h #'sm/publish)}}]
+      ["/releases/:id/activate" {:post {:handler (h #'sm/activate)}}]
+      ["/releases/:id/diff" {:get {:handler (h #'sm/release-diff)}}]
+      ["/semantic/objects" {:get {:handler (h #'sm/list-objects)}
+                            :post {:parameters {:body [:map [:kind :string] [:definition AnyMap]]}
+                                   :handler (h #'sm/create-object)}}]
+      ["/semantic/objects/:ref" {:get {:handler (h #'sm/get-object)}
+                                 :put {:parameters {:body [:map [:definition AnyMap] [:revision :int]
+                                                           [:note {:optional true} [:maybe :string]]]}
+                                       :handler (h #'sm/update-object)}}]
+      ["/semantic/objects/:ref/deprecate" {:post {:parameters {:body [:map [:revision :int]]}
+                                                  :handler (h #'sm/deprecate-object)}}]
+      ["/semantic/meta" {:get {:handler (h #'sm/meta-info)}}]
+      ["/semantic/terms" {:get {:handler (h #'sm/list-terms)}
+                          :post {:parameters {:body [:map [:text :string]
+                                                     [:kind [:enum "synonym" "value_alias" "ambiguous"]]
+                                                     [:target :any]]}
+                                 :handler (h #'sm/create-term)}}]
+      ["/semantic/terms/:id" {:put {:parameters {:body [:map [:text :string] [:kind :string] [:target :any]]}
+                                    :handler (h #'sm/update-term)}
+                              :delete {:handler (h #'sm/delete-term)}}]
+      ["/semantic/terms-review" {:post {:parameters {:body [:map [:ids [:vector {:min 1 :max 500} :int]]
+                                                            [:status [:enum "approved" "rejected"]]]}
+                                        :handler (h #'sm/review-terms)}}]
+      ["/semantic/terms-import" {:post {:parameters {:body [:map [:csv [:string {:max 1000000}]]
+                                                            [:dry_run {:optional true} :boolean]]}
+                                        :handler (h #'sm/import-terms)}}]
+      ["/semantic/terms-export" {:get {:handler (h #'sm/export-terms)}}]
+      ["/semantic/link-test" {:post {:parameters {:body [:map [:question [:string {:min 1 :max 200}]]
+                                                         [:source {:optional true} [:enum "workspace" "release"]]]}
+                                     :handler (h #'sm/link-test)}}]
+      ["/semantic/changes" {:get {:handler (h #'sm/changes)}}]
+      ["/semantic/graph" {:get {:handler (h #'sm/knowledge-graph)}}]
+      ["/semantic/structure" {:get {:handler (h #'sm/structure)}}]
+      ["/admin/users" {:get {:handler (h #'adc/users)}
+                       :post {:parameters {:body AnyMap} :handler (h #'adc/save-user)}}]
+      ["/admin/users/:id" {:put {:parameters {:body AnyMap} :handler (h #'adc/save-user)}}]
+      ["/admin/roles" {:post {:parameters {:body AnyMap} :handler (h #'adc/save-role)}}]
+      ["/admin/roles/:id" {:put {:parameters {:body AnyMap} :handler (h #'adc/save-role)}}]
+      ["/admin/policies" {:get {:handler (h #'adc/policies)}}]
+      ["/admin/policies/row" {:post {:parameters {:body AnyMap} :handler (h #'adc/save-row-policy)}}]
+      ["/admin/policies/row/:id" {:put {:parameters {:body AnyMap} :handler (h #'adc/save-row-policy)}
+                                  :delete {:handler (h #'adc/delete-row-policy)}}]
+      ["/admin/policies/column" {:post {:parameters {:body [:map [:role_id {:optional true} [:maybe :int]] [:dim_ref :string]
+                                                            [:mode [:enum "allow" "mask" "deny"]]]}
+                                        :handler (h #'adc/save-column-policy)}}]
+      ["/admin/policies/column/:id" {:put {:parameters {:body [:map [:role_id {:optional true} [:maybe :int]] [:dim_ref :string]
+                                                                [:mode [:enum "allow" "mask" "deny"]]]}
+                                           :handler (h #'adc/save-column-policy)}
+                                     :delete {:handler (h #'adc/delete-column-policy)}}]
+      ["/admin/grants/metric" {:post {:parameters {:body [:map [:role :string] [:selector :string]
+                                                          [:effect {:optional true} [:enum "allow" "deny"]]]}
+                                      :handler (h #'adc/add-metric-grant)}}]
+      ["/admin/grants/metric/:id" {:delete {:handler (h #'adc/delete-metric-grant)}}]
+      ["/admin/grants/datasource" {:post {:parameters {:body [:map [:role :string] [:datasource :string] [:granted :boolean]]}
+                                          :handler (h #'adc/set-datasource-grant)}}]
+      ["/admin/policies/simulate" {:post {:parameters {:body [:map [:user_id :int] [:question [:string {:min 1 :max 200}]]]}
+                                          :handler (h #'adc/simulate)}}]
+      ["/admin/audit" {:get {:handler (h #'adc/audit)}}]
+      ["/admin/runs" {:get {:handler (h #'adc/problem-runs)}}]
+      ["/admin/runs/:id" {:get {:handler (h #'adc/run-trace)}}]
+      ["/admin/runs/:id/review" {:post {:parameters {:body [:map [:status :string]]} :handler (h #'adc/review-feedback)}}]
+      ["/admin/cases-from-run" {:post {:parameters {:body [:map [:run_id :string] [:code :string] [:expect_intent :string]
+                                                           [:expect_metrics {:optional true} [:vector :string]]
+                                                           [:title {:optional true} [:maybe :string]]]}
+                                       :handler (h #'adc/case-from-run)}}]
+      ["/eval/cases" {:get {:handler (h #'evc/list-cases)}}]
+      ["/eval/cases-import" {:post {:parameters {:body [:map [:yaml {:optional true} [:string {:max 2000000}]]
+                                                        [:demo {:optional true} :boolean]]}
+                                    :handler (h #'evc/import-cases)}}]
+      ["/eval/cases/:id" {:patch {:parameters {:body [:map [:enabled :boolean]]} :handler (h #'evc/update-case)}
+                          :delete {:handler (h #'evc/delete-case)}}]
+      ["/eval/runs" {:get {:handler (h #'evc/list-runs)}
+                     :post {:parameters {:body [:map [:release_id {:optional true} [:maybe :int]]
+                                                [:case_codes {:optional true} [:vector :string]]
+                                                [:tags {:optional true} [:vector :string]]
+                                                [:notes {:optional true} [:maybe :string]]]}
+                            :handler (h #'evc/start-run)}}]
+      ["/eval/runs/:id" {:get {:handler (h #'evc/get-run)}}]
+      ["/semantic/bootstrap" {:post {:parameters {:body [:map [:datasource_id :int] [:table_ids [:vector {:min 1 :max 50} :int]]]}
+                                     :handler (h #'sm/bootstrap-drafts)}}]
+      ["/semantic/labels-suggest" {:post {:parameters {:body [:map [:refs {:optional true} [:vector {:max 2000} :string]]]}
+                                          :handler (h #'sm/labels-suggest)}}]
+      ["/semantic/labels-apply" {:post {:parameters {:body [:map [:items [:vector {:min 1 :max 2000}
+                                                                            [:map [:ref :string] [:label :string]]]]]}
+                                        :handler (h #'sm/labels-apply)}}]
+      ["/semantic/validate" {:post {:handler (h #'sm/validate)}}]
+      ["/semantic/preview" {:post {:parameters {:body [:map [:metric AnyMap]
+                                                       [:dimension {:optional true} [:maybe :string]]
+                                                       [:time {:optional true} [:maybe :string]]
+                                                       [:grain {:optional true} [:maybe :string]]]}
+                                   :handler (h #'sm/preview)}}]
+      ["/catalog" {:get {:handler (h #'c/catalog)}}]
+      ;; 知识库 (05 §2.10)
+      ["/kb/documents" {:get {:handler (h #'kbc/list-documents)}
+                        :post {:parameters {:body [:map [:file_name [:string {:min 1 :max 200}]]
+                                                   [:content_base64 [:string {:max 30000000}]]
+                                                   [:title {:optional true} [:maybe :string]]
+                                                   [:roles {:optional true} [:maybe [:vector :string]]]
+                                                   [:tags {:optional true} [:maybe [:vector :string]]]]}
+                               :handler (h #'kbc/upload)}}]
+      ["/kb/documents/:id" {:get {:handler (h #'kbc/get-document)}
+                            :put {:parameters {:body [:map [:title {:optional true} [:maybe :string]]
+                                                      [:roles {:optional true} [:maybe [:vector :string]]]
+                                                      [:tags {:optional true} [:maybe [:vector :string]]]]}
+                                  :handler (h #'kbc/update-document)}
+                            :delete {:handler (h #'kbc/delete-document)}}]
+      ["/kb/documents/:id/reprocess" {:post {:handler (h #'kbc/reprocess)}}]
+      ["/kb/documents/:id/chunks" {:get {:handler (h #'kbc/chunks)}}]
+      ["/kb/documents/:id/file" {:get {:handler (h #'kbc/download)}}]
+      ["/kb/search" {:post {:parameters {:body [:map [:query [:string {:min 1 :max 200}]]
+                                                [:document_ids {:optional true} [:maybe [:vector :int]]]
+                                                [:k {:optional true} [:maybe [:int {:min 1 :max 20}]]]]}
+                            :handler (h #'kbc/search)}}]
+      ["/kb/suggestions" {:post {:parameters {:body [:map [:document_ids [:vector {:min 1 :max 50} :int]]]}
+                                 :handler (h #'kbc/suggestions)}}]
+      ["/kb/suggestions/apply" {:post {:parameters {:body [:map [:items [:vector {:min 1 :max 500} AnyMap]]]}
+                                       :handler (h #'kbc/apply-suggestions)}}]
+      ;; 数据源 (05 §2.4)
+      ["/datasources" {:get {:handler (h #'dsc/list-datasources)}
+                       :post {:parameters {:body DatasourceIn} :handler (h #'dsc/create-datasource)}}]
+      ["/datasource-tests" {:post {:parameters {:body [:map [:type :string] [:conn AnyMap]
+                                                        [:password {:optional true} [:maybe :string]]]}
+                                   :handler (h #'dsc/test-connection-config)}}]
+      ["/datasources/:id" {:get {:handler (h #'dsc/get-datasource)}
+                           :patch {:parameters {:body DatasourcePatch} :handler (h #'dsc/update-datasource)}
+                           :delete {:handler (h #'dsc/delete-datasource)}}]
+      ["/datasources/:id/test" {:post {:handler (h #'dsc/test-datasource)}}]
+      ["/datasources/:id/introspect" {:post {:handler (h #'dsc/introspect)}}]
+      ["/datasources/:id/scans" {:get {:handler (h #'dsc/scans)}}]
+      ["/datasources/:id/scans/:scan-id" {:get {:handler (h #'dsc/scan)}}]
+      ["/datasources/:id/tables" {:get {:handler (h #'dsc/tables)}}]
+      ["/tables/:id" {:get {:handler (h #'dsc/table)}}]
+      ["/tables/:id/sample" {:get {:handler (h #'dsc/sample)}}]]]))
+
+(derive :reitit.routes/api :reitit/routes)
+
+(defmethod ig/init-key :reitit.routes/api
+  [_ {:keys [base-path]
+      :or   {base-path ""}
+      :as   opts}]
+  (fn [] [base-path route-data (api-routes opts)]))

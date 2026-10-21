@@ -1,0 +1,260 @@
+{
+ "resolve": [
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2026-08-01",
+    "2026-09-01"
+   ],
+   "note": "上个月"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -3,
+    "count": 3
+   },
+   "expect": [
+    "2026-06-01",
+    "2026-09-01"
+   ],
+   "note": "近三个完整月"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": 0,
+    "count": 1
+   },
+   "expect": [
+    "2026-09-01",
+    "2026-10-01"
+   ],
+   "note": "本月(整月)"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "quarter",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2026-04-01",
+    "2026-07-01"
+   ],
+   "note": "上季度"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "year",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2025-01-01",
+    "2026-01-01"
+   ],
+   "note": "去年"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "week",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2026-09-14",
+    "2026-09-21"
+   ],
+   "note": "上周 (周一开始)"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "relative",
+    "unit": "day",
+    "offset": -7,
+    "count": 7
+   },
+   "expect": [
+    "2026-09-16",
+    "2026-09-23"
+   ],
+   "note": "近7天(不含今天)"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "to_date",
+    "unit": "year"
+   },
+   "expect": [
+    "2026-01-01",
+    "2026-09-24"
+   ],
+   "note": "今年以来"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "to_date",
+    "unit": "month"
+   },
+   "expect": [
+    "2026-09-01",
+    "2026-09-24"
+   ],
+   "note": "本月至今"
+  },
+  {
+   "as_of": "2026-01-15",
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2025-12-01",
+    "2026-01-01"
+   ],
+   "note": "跨年上个月"
+  },
+  {
+   "as_of": "2026-03-31",
+   "range": {
+    "type": "relative",
+    "unit": "quarter",
+    "offset": 0,
+    "count": 1
+   },
+   "expect": [
+    "2026-01-01",
+    "2026-04-01"
+   ],
+   "note": "本季度"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "absolute",
+    "start": "2026-08-01",
+    "end": "2026-09-01"
+   },
+   "expect": [
+    "2026-08-01",
+    "2026-09-01"
+   ],
+   "note": "绝对"
+  },
+  {
+   "as_of": "2026-09-23",
+   "range": {
+    "type": "all"
+   },
+   "expect": null,
+   "note": "不限"
+  }
+ ],
+ "compare": [
+  {
+   "kind": "yoy",
+   "window": [
+    "2026-08-01",
+    "2026-09-01"
+   ],
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2025-08-01",
+    "2025-09-01"
+   ]
+  },
+  {
+   "kind": "mom",
+   "window": [
+    "2026-08-01",
+    "2026-09-01"
+   ],
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "expect": [
+    "2026-07-01",
+    "2026-08-01"
+   ]
+  },
+  {
+   "kind": "mom",
+   "window": [
+    "2026-09-01",
+    "2026-09-24"
+   ],
+   "range": {
+    "type": "to_date",
+    "unit": "month"
+   },
+   "expect": [
+    "2026-08-01",
+    "2026-08-24"
+   ]
+  },
+  {
+   "kind": "pop",
+   "window": [
+    "2026-06-01",
+    "2026-09-01"
+   ],
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -3,
+    "count": 3
+   },
+   "expect": [
+    "2026-03-01",
+    "2026-06-01"
+   ],
+   "note": "与上一个等长区间(按天数)对比"
+  },
+  {
+   "kind": "yoy",
+   "window": [
+    "2024-02-29",
+    "2024-03-01"
+   ],
+   "range": {
+    "type": "absolute",
+    "start": "2024-02-29",
+    "end": "2024-03-01"
+   },
+   "expect": [
+    "2023-02-28",
+    "2023-03-01"
+   ]
+  }
+ ]
+}

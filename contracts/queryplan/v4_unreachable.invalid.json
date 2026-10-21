@@ -1,0 +1,47 @@
+{
+ "description": "V4 生产指标无法按销售大区分析",
+ "expect_code": "plan.dimension_not_allowed",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "今年各产线的产量和收率",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.output_qty"
+   },
+   {
+    "ref": "metric.yield_rate"
+   }
+  ],
+  "dimensions": [
+   {
+    "ref": "dim.region"
+   }
+  ],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "to_date",
+    "unit": "year"
+   },
+   "grain": null
+  },
+  "filters": [],
+  "compare": [],
+  "having": [],
+  "order_by": [
+   {
+    "ref": "metric.output_qty",
+    "dir": "desc"
+   }
+  ],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

@@ -1,0 +1,123 @@
+(ns hongchuang.askdata.views.ask
+  "问数工作台 (06 §3.1): 会话列表 + 对话流 + 输入框 + 口径与来源抽屉。"
+  (:require
+   [clojure.string :as str]
+   [hongchuang.askdata.events :as ev]
+   [hongchuang.askdata.format :as fmt]
+   [hongchuang.askdata.subs :as subs]
+   [hongchuang.askdata.ui :as ui]
+   [hongchuang.askdata.views.answer :as answer]
+   [re-frame.core :as rf]
+   [reagent.core :as r]))
+
+;; ---------------------------------------------------------------- 会话列表
+(defn conversations []
+  (let [convs @(rf/subscribe [::subs/conversations])
+        active @(rf/subscribe [::subs/active-conv])]
+    [:aside.conv-panel {:aria-label "对话"}
+     [:> ui/Button {:type "primary" :ghost true :block true :icon (ui/i :plus)
+                    :onClick #(rf/dispatch [::ev/new-conversation])} "新对话"]
+     [:div.conv-title "最近对话"]
+     (if (empty? convs)
+       [:> ui/Blank {:image (.-PRESENTED_IMAGE_SIMPLE ui/Blank) :description "还没有对话"}]
+       [:nav.conv-list
+        (for [c convs]
+          ^{:key (:id c)}
+          [:button.conv {:class (when (= (:id c) active) "on") :title (:title c)
+                         :on-click #(rf/dispatch [::ev/select-conversation (:id c)])}
+           (ui/i :chat) [:span (or (:title c) "未命名对话")]])])]))
+
+;; ---------------------------------------------------------------- 口径与来源抽屉
+(defn- scope-items [{:keys [plan labels definitions result injected-summary assumptions] :as run}]
+  (let [label #(get labels (keyword %) (get labels % %))
+        item (fn [k l children] {:key k :label l :children (ui/el children)})]
+    [(item "m" "指标" [:div (for [{r :ref} (:metrics plan)]
+                             ^{:key r} [:div.def [:b (label r)] " " [:code r]
+                                        [:div [:> ui/Text {:type "secondary"} (or (get definitions (keyword r)) (get definitions r))]]])])
+     (item "t" "时间" [:div (or (some-> (get-in result [:windows :cur]) fmt/window-label) "不限")
+                      (when-let [p (get-in result [:windows :prev])] [:div [:> ui/Text {:type "secondary"} "对比期 " (fmt/window-label p)]])])
+     (item "d" "分组" [:span (or (seq (str/join "、" (map (comp label :ref) (:dimensions plan)))) "无")])
+     (item "f" "用户过滤" [:div (or (seq (for [f (:filters plan)] ^{:key (:ref f)} [:div (label (:ref f)) " " (:op f) " " (str/join "、" (:values f))])) "无")])
+     (item "s" "系统过滤" [:span (or injected-summary "无")])
+     (item "a" "默认假设" [:div (or (seq (for [a assumptions] ^{:key (:text a)} [:div (:text a)])) "无")])
+     (item "r" "语义版本" [:span "release #" (:release-id run) " · 基准日 " (:as-of run)])]))
+
+(defn drawer []
+  (let [{:keys [open? run-id tab]} @(rf/subscribe [::subs/drawer])
+        run @(rf/subscribe [::subs/run run-id])
+        can-sql? @(rf/subscribe [::subs/can? "sql.view"])
+        {:keys [evidence sql timings]} run]
+    [:> ui/Drawer {:open (boolean (and open? run)) :size 580 :title "口径与来源"
+                   :extra (ui/el [:code (:id run)])
+                   :onClose #(rf/dispatch [::ev/close-drawer])}
+     (when run
+       [:> ui/Tabs
+        {:activeKey (name (or tab :scope))
+         :onChange #(rf/dispatch [::ev/drawer-tab (keyword %)])
+         :items
+         (clj->js
+          [{:key "scope" :label "口径"
+            :children (ui/el [:> ui/Descriptions {:column 1 :bordered true :size "small"
+                                                  :styles {:label {:width 96}}
+                                                  :items (clj->js (scope-items run))}])}
+           {:key "sql" :label "SQL"
+            :children (ui/el
+                       (if (and can-sql? sql)
+                         [:div
+                          [:> ui/Space {:class "sql-meta"}
+                           [:> ui/Tag {:icon (ui/i :database)} (get-in sql [:datasource :name])]
+                           [:> ui/Text {:type "secondary"} (:dialect sql)]]
+                          [:pre.sql (:sql sql)]
+                          [:> ui/Table {:size "small" :pagination false :rowKey "k"
+                                        :columns (clj->js [{:title "参数" :dataIndex "k"} {:title "值" :dataIndex "v"}])
+                                        :dataSource (clj->js (for [[k v] (sort-by (comp str key) (:params sql))]
+                                                               {:k (str ":" (name k)) :v (str v)}))}]]
+                         [:> ui/Blank {:description "没有查看 SQL 的权限, 或本次未执行查询。"}]))}
+           {:key "evidence" :label "理解过程"
+            :children (ui/el [:> ui/Table {:size "small" :pagination false :rowKey "i"
+                                           :columns (clj->js [{:title "原文片段" :dataIndex "span"}
+                                                              {:title "链接对象" :dataIndex "target"}
+                                                              {:title "途径" :dataIndex "via"}])
+                                           :dataSource (clj->js (map-indexed (fn [i e] (assoc (select-keys e [:span :target :via]) :i i)) evidence))}])}
+           {:key "timing" :label "耗时"
+            :children (ui/el [:> ui/Table {:size "small" :pagination false :rowKey "k"
+                                           :columns (clj->js [{:title "阶段" :dataIndex "k"} {:title "耗时" :dataIndex "v" :align "right"}])
+                                           :dataSource (clj->js (for [[k v] (sort-by val > timings)] {:k (name k) :v (str v " ms")}))}])}])}])]))
+
+;; ---------------------------------------------------------------- 输入框
+(defn composer []
+  (let [draft @(rf/subscribe [::subs/draft])
+        send! #(rf/dispatch [::ev/ask draft])]
+    [:div.composer
+     [:> ui/TextArea {:id "ask-input" :aria-label "输入问题" :variant "borderless" :value draft
+                      :autoSize #js {:minRows 2 :maxRows 6}
+                      :placeholder "问一个业务问题，例如：上个月各大区销售收入排名"
+                      :onChange #(do (rf/dispatch-sync [::ev/set-draft (.. % -target -value)]) (r/flush))
+                      :onKeyDown #(when (and (= "Enter" (.-key %)) (or (.-metaKey %) (.-ctrlKey %)))
+                                    (.preventDefault %) (send!))}]
+     [:> ui/Flex {:justify "space-between" :align "center"}
+      [:> ui/Text {:type "secondary" :class "hint"} "Ctrl / ⌘ + Enter 发送 · 答案附带口径与 SQL, 可追溯"]
+      [:> ui/Button {:type "primary" :icon (ui/i :send) :onClick send! :disabled (str/blank? draft)} "发送"]]]))
+
+(def suggestions ["上个月各大区销售收入排名" "上个月华东大区各产品线销售收入同比" "今年每个月的销售收入趋势"
+                  "今年各产线的产量和收率" "列出上个月被拒收的批次" "最近业绩怎么样?"])
+
+(defn page []
+  (let [ids @(rf/subscribe [::subs/run-ids])
+        user @(rf/subscribe [::subs/user])]
+    [:div.ask-page
+     [conversations]
+     [:section.ask-main
+      [:div.thread
+       (if (empty? ids)
+         [:div.empty
+          [:> ui/Title {:level 3} "今天想了解什么?"]
+          [:> ui/Paragraph {:type "secondary"}
+           (str (:display_name user) ", 可以直接用业务语言提问, 答案会附带指标口径、时间范围和数据来源。")]
+          [:div.suggestions
+           (for [s suggestions]
+             ^{:key s}
+             [:> ui/Button {:onClick #(rf/dispatch [::ev/ask s])} s])]]
+         (for [id ids] ^{:key id} [answer/answer-card id]))]
+      [composer]]
+     [drawer]]))

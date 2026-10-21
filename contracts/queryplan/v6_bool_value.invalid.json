@@ -1,0 +1,52 @@
+{
+ "description": "V6 布尔维度只接受 true/false",
+ "expect_code": "plan.invalid_value",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "今年检验合格率最低的3个检验项目",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.qc_pass_rate"
+   }
+  ],
+  "dimensions": [
+   {
+    "ref": "dim.test_item"
+   }
+  ],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "to_date",
+    "unit": "year"
+   },
+   "grain": null
+  },
+  "filters": [
+   {
+    "ref": "dim.inspection_result",
+    "op": "=",
+    "values": [
+     "合格"
+    ]
+   }
+  ],
+  "compare": [],
+  "having": [],
+  "order_by": [
+   {
+    "ref": "metric.qc_pass_rate",
+    "dir": "asc"
+   }
+  ],
+  "limit": 3,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}

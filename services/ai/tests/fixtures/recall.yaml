@@ -1,0 +1,18 @@
+# 向量召回集: 词典里没有的说法。期望规则规划器 + 向量召回给出 “候选澄清 / 相近值过滤 / 拒答” 而不是静默替换或瞎猜。
+# 运行: python -m askdata.eval.run_planner --set recall --mode rule   (需要本地向量模型)
+as_of: "2026-09-23"
+cases:
+  - {q: "今年的营业额", expect: {intent: clarify, clarify: {reason: missing_metric, options_include: [销售收入]}}}
+  - {q: "上个月退款金额是多少", expect: {intent: clarify, clarify: {reason: missing_metric, options_include: [退货金额]}}}
+  - {q: "今年的出货量", expect: {intent: clarify, clarify: {reason: missing_metric, options_include: [销售数量]}}}
+  - {q: "今年订单量", expect: {intent: clarify, clarify: {reason: missing_metric, options_include: [订单数]}}}
+  - {q: "今年的目标完成率", expect: {intent: clarify, clarify: {reason: low_confidence, options_include: [目标达成率]}}}
+  - {q: "上个月广东省的销售收入", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], filters: [{ref: dim.province, op: in, values: [广东]}]}}}
+  - {q: "今年心血管产品的销售收入", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], filters: [{ref: dim.product_category, op: in, values: [心脑血管类]}]}}}
+  - {q: "今年感冒灵的销量", expect: {intent: clarify, clarify: {reason: missing_value, options_include: ["产品线：感冒类"]}},
+     # 大模型可把字面包含该说法的值直接用上 (写入 assumptions), 见 planner/graph.py ground
+     also: [{intent: metric_query, plan: {metrics: [metric.sales_qty], filters: [{ref: dim.product_name, op: in, values: [康宁感冒灵颗粒]}]}}]}
+  - {q: "上季度各大区含税收入", expect: {intent: clarify, clarify: {reason: low_confidence, options_include: [销售收入]}}}
+  - {q: "我们的市场份额是多少", expect: {intent: reject, reject: {reason: undefined_metric}}}
+  - {q: "今年的员工人数", expect: {intent: reject, reject: {reason: undefined_metric}}}
+  - {q: "上个月的回款情况", expect: {intent: reject, reject: {reason: undefined_metric}}}

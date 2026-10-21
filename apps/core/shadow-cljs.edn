@@ -1,0 +1,19 @@
+;; 前端构建 (kit :kit/cljs + :kit/reagent 模块生成, 按项目需要调整)
+;; 开发: npx shadow-cljs watch app   (nREPL 7002, 可 cider-connect 后 (shadow/repl :app))
+;; 测试: npx shadow-cljs compile test && node target/test/node-tests.js
+{:nrepl {:port 7002}
+ :deps {:aliases [:cljs]}
+ :builds       {:app {:target     :browser
+                      :output-dir "resources/public/js"
+                      :asset-path "/js"
+                      :modules    {:app {:entries [hongchuang.askdata.core]
+                                         :init-fn hongchuang.askdata.core/init!}}
+                      :devtools   {:after-load hongchuang.askdata.core/mount-root}}
+                :app-prod {:target     :browser
+                           :output-dir "target/classes/cljsbuild/public/js"
+                           :asset-path "/js"
+                           :modules    {:app {:entries [hongchuang.askdata.core]
+                                              :init-fn hongchuang.askdata.core/init!}}}
+                :test {:target    :node-test
+                       :output-to "target/test/node-tests.js"
+                       :ns-regexp "-test$"}}}

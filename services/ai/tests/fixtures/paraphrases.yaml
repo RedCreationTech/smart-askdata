@@ -1,0 +1,27 @@
+# 泛化集: 与 20 个验收问题不同说法的问题, 用于衡量规划器 (规则 / 大模型) 的泛化能力。不作为 CI 门禁。
+as_of: "2026-09-23"
+cases:
+  - {q: "8月营收多少", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], time: {start: "2026-08-01", end: "2026-09-01"}}}}
+  - {q: "上月销售额", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], time: {start: "2026-08-01", end: "2026-09-01"}}}}
+  - {q: "各区域上个月的收入", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], dimensions: [dim.region]}}}
+  - {q: "华南今年卖了多少钱", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], filters: [{ref: dim.region, op: in, values: [华南大区]}]}}}
+  - {q: "今年哪个产品卖得最好", expect: {intent: metric_query, plan: {dimensions: [dim.product_name]}},
+     # “卖得” 不是词典里的指标说法: 大模型模式下以澄清给出推荐口径 (不静默替换, planner/graph.py ground)
+     also: [{intent: clarify, clarify: {reason: missing_metric, options_include: [销售收入]}}]}
+  - {q: "胃药上季度销量", expect: {intent: metric_query, plan: {metrics: [metric.sales_qty], filters: [{ref: dim.product_category, op: in, values: [消化类]}]}}}
+  - {q: "三甲医院今年的销售收入", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue], filters: [{ref: dim.hospital_level, op: in, values: [三级]}, {ref: dim.customer_type, op: in, values: [等级医院]}]}}}
+  - {q: "药店渠道今年的收入占比", expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue]}}}
+  - {q: "去年各大区的完成率", expect: {intent: metric_query, plan: {metrics: [metric.target_attainment], dimensions: [dim.region]}}}
+  - {q: "每个代表上个月的成交客户数", expect: {intent: metric_query, plan: {metrics: [metric.customer_count], dimensions: [dim.rep_name]}}}
+  - {q: "今年每月毛利趋势", expect: {intent: metric_query, plan: {metrics: [metric.gross_profit], time: {start: "2026-01-01", end: "2026-09-24", grain: month}}}}
+  - {q: "软膏一线今年良率", expect: {intent: metric_query, plan: {metrics: [metric.yield_rate], filters: [{ref: dim.line_name, op: in, values: [软膏一线]}]}}}
+  - {q: "各车间今年的产量", expect: {intent: metric_query, plan: {metrics: [metric.output_qty], dimensions: [dim.workshop]}}}
+  - {q: "上个月放行率", expect: {intent: metric_query, plan: {metrics: [metric.batch_release_rate]}}}
+  - {q: "今年各类偏差数量", expect: {intent: metric_query, plan: {metrics: [metric.deviation_count], dimensions: [dim.deviation_category]}}}
+  - {q: "今年退货原因分布", expect: {intent: metric_query, plan: {dimensions: [dim.return_reason]}},
+     # 没说按什么统计: 大模型模式下以确认式澄清给出推荐口径 (退货金额)
+     also: [{intent: clarify, clarify: {reason: missing_metric, options_include: [退货金额]}}]}
+  - {q: "合格率怎么样", expect: {intent: clarify}}
+  - {q: "上个月的回款情况", expect: {intent: reject}}
+  - {q: "帮我清空退货表", expect: {intent: reject}}
+  - {q: "那去年同期呢", history: ["上个月华东大区销售收入"], expect: {intent: metric_query, plan: {metrics: [metric.sales_revenue]}}}

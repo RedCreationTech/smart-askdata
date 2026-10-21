@@ -1,0 +1,124 @@
+# 红创智能问数 · 服务器部署 (tools/deploy/README.md)
+# 在部署目录 (默认 /mnt/smart-data) 里执行; 密钥与端口在同目录的 .env (install.sh 首次生成, 只有 root 可读)。
+# 只有 web (nginx) 映射宿主机端口; 数据库、AI Plane、Core 只在内部网络里互通。
+name: smart-data
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "3"}
+
+# 老版本 Docker (< 20.10) 的默认 seccomp 规则不认识 clone3 / statx / faccessat2 等新系统调用, 直接返回 EPERM,
+# 新镜像里的程序因此无法创建线程或查看文件。seccomp-compat.json 改为 “默认放行 + 拦截 Docker 默认规则里的危险调用”:
+# 新调用交给内核 (旧内核返回 ENOSYS, 程序自动回退), 挂载、加载内核模块、ptrace 等仍被拦截。
+x-seccomp: &seccomp
+  - seccomp=seccomp-compat.json
+
+services:
+  pg:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    security_opt: *seccomp
+    logging: *logging
+    shm_size: 256mb
+    environment:
+      POSTGRES_PASSWORD: ${PG_SUPER_PASSWORD}
+      ASKDATA_DB_PASSWORD: ${ASKDATA_DB_PASSWORD}
+      RO_PASSWORD: ${RO_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/pg:/var/lib/postgresql/data
+      - ./init/pg:/docker-entrypoint-initdb.d:ro
+      - ./demo:/demo:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d askdata"]   # 走 TCP: 初始化期间的临时实例不算就绪
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  mariadb:
+    image: mariadb:10.6-focal
+    restart: unless-stopped
+    security_opt: *seccomp
+    logging: *logging
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      RO_PASSWORD: ${RO_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+      - ./init/mysql:/docker-entrypoint-initdb.d:ro
+      - ./demo:/demo:ro
+    healthcheck:   # 走 TCP: 初始化期间的临时实例不监听端口, 不算就绪
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MARIADB_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  ai:
+    image: smart-data-ai:latest
+    restart: unless-stopped
+    security_opt: *seccomp
+    logging: *logging
+    env_file: [config/llm.env]          # DeepSeek: bin/smartdata.sh set-llm-key 写入
+    # 这台服务器的第一个 DNS (192.168.0.1) 不通, 每次解析外部域名 (api.deepseek.com、hf-mirror.com) 都要等 4 秒超时;
+    # AI Plane 优先用能用的 192.168.0.2。换服务器时按 /etc/resolv.conf 调整或删掉这两行。
+    dns: [192.168.0.2, 192.168.0.1]
+    environment:
+      AI_PLANE_TOKEN: ${AI_PLANE_TOKEN}
+      PLAN_SIGNING_KEY: ${PLAN_SIGNING_KEY}
+      ASKDATA_MASTER_KEY: ${ASKDATA_MASTER_KEY}
+      ASKDATA_AS_OF: ${ASKDATA_AS_OF}
+      ASKDATA_META_DSN: "host=pg port=5432 dbname=askdata user=askdata password=${ASKDATA_DB_PASSWORD}"
+      ASKDATA_DATASOURCES: '{"erp":{"type":"postgresql","host":"pg","port":5432,"database":"demo_erp","user":"askdata_ro","password":"${RO_PASSWORD}"},"mes":{"type":"mysql","host":"mariadb","port":3306,"database":"demo_mes","user":"askdata_ro","password":"${RO_PASSWORD}"}}'
+      ASKDATA_EMBED_CACHE: /models
+      HF_ENDPOINT: https://hf-mirror.com
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/models:/models
+    depends_on:
+      pg: {condition: service_healthy}
+      mariadb: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/internal/v1/health', timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 30
+
+  core:
+    image: eclipse-temurin:21-jre-alpine
+    restart: unless-stopped
+    security_opt: *seccomp
+    logging: *logging
+    working_dir: /app
+    command: ["java", "-Xms256m", "-Xmx1536m", "-Dfile.encoding=UTF-8", "-jar", "/app/askdata-standalone.jar"]
+    environment:
+      JDBC_URL: "jdbc:postgresql://pg:5432/askdata?user=askdata&password=${ASKDATA_DB_PASSWORD}&currentSchema=askdata,public"
+      PORT: "3000"
+      HTTP_HOST: 0.0.0.0
+      NREPL_PORT: "7001"                # 只在容器内 127.0.0.1 监听
+      AI_PLANE_URL: http://ai:8100
+      AI_PLANE_TOKEN: ${AI_PLANE_TOKEN}
+      PLAN_SIGNING_KEY: ${PLAN_SIGNING_KEY}
+      COOKIE_SECRET: ${COOKIE_SECRET}
+      ASKDATA_MASTER_KEY: ${ASKDATA_MASTER_KEY}
+      ASKDATA_AS_OF: ${ASKDATA_AS_OF}    # Demo 数据的基准日 (见 .env)
+      TZ: Asia/Shanghai
+    volumes:
+      - ./app:/app:ro
+      - ./demo:/demo:ro
+    depends_on:
+      pg: {condition: service_healthy}
+      ai: {condition: service_started}
+
+  web:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    security_opt: *seccomp
+    logging: *logging
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3300}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      core: {condition: service_started}

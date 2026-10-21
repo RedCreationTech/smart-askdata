@@ -1,0 +1,39 @@
+# 本地运行用的数据库 (tools/local/up.sh 启动, down.sh 停止):
+#   pg      PostgreSQL 16 + pgvector: 元数据库 askdata_dev 与 Demo ERP 库 demo_erp
+#   mariadb MariaDB 11.4: Demo MES 库 demo_mes
+# 端口只绑定 127.0.0.1; 数据保存在 Docker 卷里, down.sh --purge 才会删除。
+name: askdata-local
+
+services:
+  pg:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: ${PG_SUPER_PASSWORD:-askdata-local}
+    ports:
+      - "127.0.0.1:${PG_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-askdata-local}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-53306}:3306"
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+volumes:
+  pgdata:
+  mysqldata:

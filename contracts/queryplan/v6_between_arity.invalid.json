@@ -1,0 +1,45 @@
+{
+ "description": "V6 between 需要两个值",
+ "expect_code": "plan.invalid_value",
+ "plan": {
+  "version": "1.0",
+  "intent": "metric_query",
+  "question": "上个月销售收入是多少?",
+  "release_id": 1,
+  "metrics": [
+   {
+    "ref": "metric.sales_revenue"
+   }
+  ],
+  "dimensions": [],
+  "time": {
+   "dimension": null,
+   "range": {
+    "type": "relative",
+    "unit": "month",
+    "offset": -1,
+    "count": 1
+   },
+   "grain": null
+  },
+  "filters": [
+   {
+    "ref": "dim.region",
+    "op": "between",
+    "values": [
+     "华东大区"
+    ]
+   }
+  ],
+  "compare": [],
+  "having": [],
+  "order_by": [],
+  "limit": 100,
+  "detail": null,
+  "clarify": null,
+  "reject": null,
+  "assumptions": [],
+  "evidence": [],
+  "confidence": 0.9
+ }
+}
