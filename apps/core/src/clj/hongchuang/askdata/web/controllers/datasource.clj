@@ -90,3 +90,27 @@
   [deps req]
   (guarded deps req "datasource.manage"
     (fn [u] (http/ok (ds/ddl-apply deps u (id-param req :id) (get-in req [:parameters :body]))))))
+
+(defn parse-detect
+  "格式识别 + 内置解析 (不落库)。"
+  [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ds/parse-detect deps u (get-in req [:parameters :body]))))))
+
+(defn parse-codegen
+  "大模型生成解析代码并试跑 (不落库)。"
+  [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ds/parse-codegen deps u (get-in req [:parameters :body]))))))
+
+(defn parse-run
+  "用给定代码重新解析 (不落库)。"
+  [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ds/parse-run deps u (get-in req [:parameters :body]))))))
+
+(defn parse-load
+  "解析结果写入数据源: 需要 datasource.manage; create=true 才能自动建表。"
+  [deps req]
+  (guarded deps req "datasource.manage"
+    (fn [u] (http/ok (ds/parse-load deps u (id-param req :id) (get-in req [:parameters :body]))))))

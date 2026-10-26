@@ -52,6 +52,26 @@
 (def AnyMap [:map-of :keyword :any])
 (def Feedback [:map [:rating [:enum -1 1]] [:reasons {:optional true} [:vector :string]]
                [:comment {:optional true} [:maybe :string]]])
+(def ParseInput [:map [:text {:optional true} [:maybe :string]]
+                      [:file_name {:optional true} [:maybe :string]]
+                      [:content_base64 {:optional true} [:maybe :string]]
+                      [:limit {:optional true} [:maybe :int]]])
+(def ParseCodegen [:map [:text {:optional true} [:maybe :string]]
+                       [:file_name {:optional true} [:maybe :string]]
+                       [:content_base64 {:optional true} [:maybe :string]]
+                       [:limit {:optional true} [:maybe :int]]
+                       [:instruction {:optional true} [:maybe :string]]
+                       [:columns {:optional true} [:maybe [:vector :string]]]
+                       [:max_attempts {:optional true} [:maybe :int]]
+                       [:timeout_ms {:optional true} [:maybe :int]]])
+(def ParseRun [:map [:text {:optional true} [:maybe :string]]
+                    [:file_name {:optional true} [:maybe :string]]
+                    [:content_base64 {:optional true} [:maybe :string]]
+                    [:limit {:optional true} [:maybe :int]]
+                    [:code :string] [:timeout_ms {:optional true} [:maybe :int]]])
+(def ParseLoad [:map [:table :string] [:schema_name {:optional true} [:maybe :string]]
+                      [:columns [:vector :string]] [:rows [:vector [:vector :any]]]
+                      [:create {:optional true} [:maybe :boolean]]])
 
 (defn api-routes [opts]
   (let [h (fn [f] (fn [req] (f opts req)))]
@@ -213,6 +233,11 @@
       ["/datasources/:id/scans" {:get {:handler (h #'dsc/scans)}}]
       ["/datasources/:id/scans/:scan-id" {:get {:handler (h #'dsc/scan)}}]
       ["/datasources/:id/tables" {:get {:handler (h #'dsc/tables)}}]
+      ["/datasources/:id/parse/load" {:post {:parameters {:body ParseLoad} :handler (h #'dsc/parse-load)}}]
+      ;; 多模态解析 (06 §5, 指标 2): 识别 / 生成代码 / 沙箱运行 不绑定数据源
+      ["/parse/detect" {:post {:parameters {:body ParseInput} :handler (h #'dsc/parse-detect)}}]
+      ["/parse/codegen" {:post {:parameters {:body ParseCodegen} :handler (h #'dsc/parse-codegen)}}]
+      ["/parse/run" {:post {:parameters {:body ParseRun} :handler (h #'dsc/parse-run)}}]
       ["/tables/:id" {:get {:handler (h #'dsc/table)}}]
       ["/tables/:id/sample" {:get {:handler (h #'dsc/sample)}}]
       ;; 智能建表 (06 §4)

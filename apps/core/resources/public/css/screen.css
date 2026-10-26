@@ -306,3 +306,22 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .kb-upload .ant-upload-drag .ant-upload { padding: 10px 0 !important; }
 .kb-upload .ant-upload-drag p.ant-upload-drag-icon { margin-bottom: 4px !important; }
 .kb-upload .ant-upload-drag p.ant-upload-drag-icon .anticon { font-size: 28px !important; }
+
+/* ---------------------------------------------------------------- 多模态解析 (指标 2) */
+.parse-card .ant-card-body { display: flex; flex-direction: column; gap: 12px; }
+.parse-source-bar { display: flex; align-items: center; gap: 12px; }
+.parse-source-bar .grow { flex: 1; }
+.parse-evidence { margin: 0 !important; }
+.parse-alert { margin: 0; }
+.parse-frame { display: flex; flex-direction: column; gap: 8px; }
+.parse-code textarea { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; }
+.parse-codegen-meta { margin-top: 4px; }
+.parse-logs-wrap { display: flex; flex-direction: column; gap: 6px; }
+.parse-logs { margin: 0; padding: 10px 12px; max-height: 220px; overflow: auto; background: #0f1b33; color: #d6e2ff; border-radius: 6px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+.parse-fields { display: grid; grid-template-columns: minmax(220px, 1.3fr) minmax(160px, .8fr) minmax(220px, 1.3fr); gap: 12px; }
+.parse-field { display: flex; flex-direction: column; gap: 6px; }
+.parse-load-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.parse-sql { margin: 8px 0 0; padding: 8px 10px; background: var(--accent-soft); border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+@media (max-width: 1200px) { .parse-fields { grid-template-columns: 1fr; } }
+.parse-codegen-bar { display: flex; gap: 8px; align-items: center; }
+.parse-codegen-bar .ant-input { flex: 1; }

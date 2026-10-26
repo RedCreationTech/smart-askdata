@@ -27,7 +27,11 @@
   (kb-index! [this req] "(重新) 加载文档片段并建索引: {:document_ids [..] :remove?}")
   (kb-search! [this req] "检索: {:query :doc_ids :k} → {:hits [...] :kind (knowledge|maybe|data) :mode}")
   (kb-answer! [this req] "按资料回答: {:question :sources [{:n :title :location :content :strong}]} → {:found :text :cited :mode}")
-  (kb-extract! [this req] "口径建议: {:chunks [{:n :title :location :content}] :objects {...}} → {:synonyms :definitions :new_metrics}"))
+  (kb-extract! [this req] "口径建议: {:chunks [{:n :title :location :content}] :objects {...}} → {:synonyms :definitions :new_metrics}")
+  (parse-detect! [this req] "格式识别 + 内置解析: {:text} 或 {:file_name :content_base64} → {:detect :parse :requires_llm}")
+  (parse-codegen! [this req] "LLM 生成并试跑解析代码 → {:code :preview :attempts :fixed :logs}")
+  (parse-run! [this req] "沙箱运行解析代码: {:code :text} → {:columns :rows :logs}")
+  (parse-load! [this req] "解析结果落库: {:datasource :table :columns :rows :create} → {:total_rows}"))
 
 (defn- decode [s] (json/read-value s json/keyword-keys-object-mapper))
 
@@ -72,6 +76,10 @@
   (kb-search! [_ req] (call (assoc opts :timeout-ms 30000) "/internal/v1/kb/search" req nil))
   (kb-answer! [_ req] (call opts "/internal/v1/kb/answer" req nil))
   (kb-extract! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/kb/extract" req nil))
+  (parse-detect! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/parse/detect" req nil))
+  (parse-codegen! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/parse/codegen" req nil))
+  (parse-run! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/parse/run" req nil))
+  (parse-load! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/parse/load" req nil))
   (health! [_]
     (let [{:keys [base-url http]} opts
           resp (hc/get (str base-url "/internal/v1/health") {:http-client http :timeout 5000 :throw-exceptions? false})]

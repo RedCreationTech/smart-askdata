@@ -313,6 +313,40 @@
                                                      :readback_ok (get-in out [:readback :ok])})
     out))
 
+;; ---------------------------------------------------------------- 多模态解析 (06 §5, 指标 2)
+(defn- parse-input
+  "解析输入: 文本或附件, 加上生成/执行参数。"
+  [body]
+  (select-keys body [:text :file_name :content_base64 :instruction :columns :max_attempts :timeout_ms :limit]))
+
+(defn parse-detect
+  "识别文本格式并做内置解析, 不落库; requires_llm 为真时前端提示改用大模型生成。"
+  [{:keys [ai]} _user body]
+  (ai/parse-detect! ai (parse-input body)))
+
+(defn parse-codegen
+  "大模型生成解析代码并在沙箱试跑, 返回代码、预览和尝试记录 (前端展示代码与日志)。"
+  [{:keys [ai]} _user body]
+  (ai/parse-codegen! ai (parse-input body)))
+
+(defn parse-run
+  "用给定 (可手改) 的代码重新解析, 不落库。"
+  [{:keys [ai]} _user body]
+  (ai/parse-run! ai (assoc (parse-input body) :code (:code body))))
+
+(defn parse-load
+  "把解析结果写入指定数据源; create=true 时按数据样本自动建表 (走 DDL Guard 与回读)。"
+  [{:keys [ai query-fn] :as deps} user id body]
+  (let [d (get-one deps id)
+        _ (when-not (= "active" (:status d))
+            (fail 409 "datasource.inactive" "数据源未启用, 不能写入解析结果"))
+        out (ai/parse-load! ai {:datasource (:code d) :table (:table body) :schema_name (:schema_name body)
+                                :columns (vec (:columns body)) :rows (vec (:rows body))
+                                :create (true? (:create body))})]
+    (audit! query-fn user "datasource.parse_load" id {:table (:table body) :inserted (:inserted out)
+                                                      :total_rows (:total_rows out) :create (true? (:create body))})
+    out))
+
 ;; ---------------------------------------------------------------- 定时重新扫描
 (defn rescan-all!
   "对所有状态可用、扫描过的数据源各发起一次后台扫描 (发起人记为系统); 正在扫描的跳过。返回发起的数据源编码。"
