@@ -13,11 +13,11 @@ OWNER = "SYS_CONTEXT('USERENV','CURRENT_SCHEMA')"
 DM_TABLES = f"""
 SELECT t.OWNER, t.TABLE_NAME, 'table', c.COMMENTS, NULL
 FROM ALL_TABLES t LEFT JOIN ALL_TAB_COMMENTS c ON c.OWNER = t.OWNER AND c.TABLE_NAME = t.TABLE_NAME
-WHERE t.OWNER = :owner
+WHERE t.OWNER = :owner AND t.TABLE_NAME NOT LIKE '##%'
 UNION ALL
 SELECT v.OWNER, v.VIEW_NAME, 'view', c.COMMENTS, NULL
 FROM ALL_VIEWS v LEFT JOIN ALL_TAB_COMMENTS c ON c.OWNER = v.OWNER AND c.TABLE_NAME = v.VIEW_NAME
-WHERE v.OWNER = :owner
+WHERE v.OWNER = :owner AND v.VIEW_NAME NOT LIKE '##%'
 ORDER BY 1, 2"""
 
 DM_COLUMNS = """
@@ -43,7 +43,7 @@ JOIN ALL_CONS_COLUMNS rcc ON rcc.OWNER = rk.OWNER AND rcc.CONSTRAINT_NAME = rk.C
 WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'R'"""
 
 
-def open(cfg: dict, timeout_ms: int):
+def open(cfg: dict, timeout_ms: int, writable: bool = False):
     try:
         import dmPython
     except ImportError:
@@ -63,6 +63,7 @@ def _owner(cur) -> str:
 
 
 def probe(conn, cfg: dict):
+    risky: list[str] = []
     with conn.cursor() as cur:
         version = None
         for sql in ("SELECT BANNER FROM V$VERSION", "SELECT VERSION() FROM DUAL"):
@@ -74,12 +75,29 @@ def probe(conn, cfg: dict):
                     break
             except Exception:  # noqa: BLE001
                 continue
+        risky = _write_privileges(cur)
+    return (version, not risky,
+            "账号只有读权限" if not risky else "账号有 " + "/".join(risky) + " 权限")
+
+
+WRITE_PRIVS = ("INSERT", "UPDATE", "DELETE", "TRUNCATE")
+
+
+def _write_privileges(cur) -> list[str]:
+    """达梦/Oracle 风格: 高权限角色 + 表级写权限 + 系统级 ANY TABLE 权限。"""
+    risky: list[str] = []
+    for sql, hits in (
+        ("SELECT ROLE FROM SESSION_ROLES", ("DBA", "RESOURCE", "SYS_ADMIN", "SYSDBA")),
+        ("SELECT DISTINCT PRIVILEGE FROM USER_TAB_PRIVS", WRITE_PRIVS),
+        ("SELECT DISTINCT PRIVILEGE FROM USER_SYS_PRIVS", ("CREATE TABLE", "DROP ANY TABLE", "ALTER ANY TABLE")),
+    ):
         try:
-            cur.execute("SELECT 1 FROM DUAL")
-            cur.fetchone()
-        except Exception as e:  # noqa: BLE001
-            raise e from None
-    return version, False, "达梦账号权限未自动核验, 建议使用只读账号 (系统查询侧仍按只读约束执行)"
+            cur.execute(sql)
+            rows = [str(r[0]).upper() for r in cur.fetchall() if r[0]]
+        except Exception:  # noqa: BLE001  老版本/受限账号可能没有这些视图, 视作未检出
+            continue
+        risky += [p for p in rows if p in hits or p.endswith("ANY TABLE")]
+    return sorted(set(risky))
 
 
 def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
@@ -93,8 +111,9 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
         cur.execute(DM_COLUMNS, {"owner": owner})
         for s, t, col, ordinal, typ, nullable, comment in cur.fetchall():
             if (s, t) in tables:
-                tables[(s, t)]["columns"].append({"name": col, "ordinal": ordinal, "data_type": typ, "nullable": bool(nullable),
-                                                  "comment": comment or None, "is_pk": False, "fk_ref": None})
+                tables[(s, t)]["columns"].append({"name": col, "ordinal": int(ordinal), "data_type": typ,
+                                                  "nullable": bool(nullable), "comment": comment or None,
+                                                  "is_pk": False, "fk_ref": None})
         cur.execute(DM_KEYS, {"owner": owner})
         apply_fk_keys(tables, [(str(k), s, t, c, fs, ft, fc) for k, s, t, c, fs, ft, fc in cur.fetchall()])
     infer_fks(tables)

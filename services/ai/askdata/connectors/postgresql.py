@@ -17,7 +17,7 @@ PG_COLUMNS = """
 SELECT n.nspname, c.relname, a.attname, a.attnum, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull,
        col_description(c.oid, a.attnum)
 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE a.attnum > 0 AND NOT a.attnisdropped AND c.relkind IN ('r','v','m','p')
+WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','v','m','p')
   AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%%'
 ORDER BY 1, 2, 4"""
 PG_KEYS = """
@@ -31,13 +31,16 @@ LEFT JOIN pg_attribute fa ON fa.attrelid = fc.oid AND fa.attnum = k.confkey[u.i]
 WHERE k.contype IN ('p','f') AND n.nspname NOT IN ('pg_catalog','information_schema')"""
 
 
-def open(cfg: dict, timeout_ms: int):
+def open(cfg: dict, timeout_ms: int, writable: bool = False):
     import psycopg2
+    opts = f"-c statement_timeout={int(timeout_ms)}"
+    if not writable:
+        opts += " -c default_transaction_read_only=on"
     conn = psycopg2.connect(host=cfg.get("host", "localhost"), port=cfg.get("port", 5432), dbname=cfg["database"],
                             user=cfg.get("user"), password=cfg.get("password"),
-                            options=f"-c statement_timeout={int(timeout_ms)} -c default_transaction_read_only=on",
-                            connect_timeout=10)
-    conn.set_session(readonly=True, autocommit=False)
+                            options=opts, connect_timeout=10)
+    if not writable:
+        conn.set_session(readonly=True, autocommit=False)
     return conn
 
 

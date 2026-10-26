@@ -1,0 +1,211 @@
+"""逻辑建表 IR (方言无关) + 校验 + 从数据样本推断。
+
+LLM 只负责产出这一层的 JSON (理解意图), 由 askdata.ddl.compile 确定性翻译成各库 DDL (程序负责执行)。
+这样模型不需要"记住"五种方言, 生成不可靠的问题被隔离在结构层。
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+LOGICAL_TYPES = ("integer", "bigint", "smallint", "decimal", "varchar", "text",
+                 "boolean", "date", "timestamp", "json", "blob", "uuid")
+
+NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+SAFE_DEFAULT_RE = re.compile(r"^[A-Za-z0-9_\.'\-+ :()]+$")
+
+
+class DdlError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+@dataclass
+class Column:
+    name: str
+    type: str
+    length: Optional[int] = None
+    precision: Optional[int] = None
+    scale: Optional[int] = None
+    nullable: bool = True
+    pk: bool = False
+    unique: bool = False
+    autoincrement: bool = False
+    default: Optional[str] = None
+    comment: Optional[str] = None
+
+
+@dataclass
+class Index:
+    columns: list[str]
+    name: Optional[str] = None
+    unique: bool = False
+
+
+@dataclass
+class DdlSpec:
+    table: str
+    schema: Optional[str] = None
+    comment: Optional[str] = None
+    columns: list[Column] = field(default_factory=list)
+    indexes: list[Index] = field(default_factory=list)
+
+    @property
+    def pk(self) -> list[str]:
+        return [c.name for c in self.columns if c.pk]
+
+
+def _check_name(kind: str, v: Any) -> str:
+    if not isinstance(v, str) or not NAME_RE.match(v):
+        raise DdlError("ddl.invalid_ir", f"{kind} 名不合法: {v!r} (字母/下划线开头, 最长 63, 仅字母数字下划线)")
+    return v
+
+
+def _int_opt(v: Any, field_name: str, lo: int, hi: int) -> Optional[int]:
+    if v is None:
+        return None
+    if not isinstance(v, int) or not lo <= v <= hi:
+        raise DdlError("ddl.invalid_ir", f"{field_name} 必须是 {lo}-{hi} 的整数, 收到 {v!r}")
+    return v
+
+
+def parse(obj: dict) -> DdlSpec:
+    """严格校验 LLM/用户给出的 IR; 不合法立刻报错 (供 author 的自动修正循环使用)。"""
+    if not isinstance(obj, dict):
+        raise DdlError("ddl.invalid_ir", "IR 必须是 JSON 对象")
+    table = _check_name("表", obj.get("table"))
+    schema = obj.get("schema")
+    if schema is not None:
+        _check_name("schema", schema)
+    comment = obj.get("comment")
+    if comment is not None and (not isinstance(comment, str) or len(comment) > 500):
+        raise DdlError("ddl.invalid_ir", "表注释必须是不超过 500 字的字符串")
+    cols_in = obj.get("columns")
+    if not isinstance(cols_in, list) or not cols_in:
+        raise DdlError("ddl.invalid_ir", "columns 必须是非空数组")
+    if len(cols_in) > 200:
+        raise DdlError("ddl.invalid_ir", "单表最多 200 列")
+    cols: list[Column] = []
+    seen = set()
+    for raw in cols_in:
+        if not isinstance(raw, dict):
+            raise DdlError("ddl.invalid_ir", "columns 的每一项必须是对象")
+        name = _check_name("列", raw.get("name"))
+        if name.lower() in seen:
+            raise DdlError("ddl.invalid_ir", f"列名重复: {name}")
+        seen.add(name.lower())
+        t = str(raw.get("type", "")).lower()
+        if t not in LOGICAL_TYPES:
+            raise DdlError("ddl.invalid_ir", f"列 {name} 的类型 {raw.get('type')!r} 不在允许集合: {', '.join(LOGICAL_TYPES)}")
+        length = _int_opt(raw.get("length"), f"列 {name} 的 length", 1, 65535)
+        precision = _int_opt(raw.get("precision"), f"列 {name} 的 precision", 1, 65)
+        scale = _int_opt(raw.get("scale"), f"列 {name} 的 scale", 0, 30)
+        if t == "varchar" and length is None:
+            raise DdlError("ddl.invalid_ir", f"列 {name} 是 varchar, 必须给 length")
+        if t == "decimal" and precision is None:
+            raise DdlError("ddl.invalid_ir", f"列 {name} 是 decimal, 必须给 precision")
+        if scale is not None and precision is not None and scale > precision:
+            raise DdlError("ddl.invalid_ir", f"列 {name} 的 scale 不能大于 precision")
+        default = raw.get("default")
+        if default is not None:
+            if not isinstance(default, str) or not SAFE_DEFAULT_RE.match(default):
+                raise DdlError("ddl.invalid_ir", f"列 {name} 的默认值不合法: {default!r}")
+        comment_c = raw.get("comment")
+        if comment_c is not None and (not isinstance(comment_c, str) or len(comment_c) > 500):
+            raise DdlError("ddl.invalid_ir", f"列 {name} 的注释不合法")
+        cols.append(Column(name=name, type=t, length=length, precision=precision, scale=scale,
+                           nullable=bool(raw.get("nullable", True)), pk=bool(raw.get("pk", False)),
+                           unique=bool(raw.get("unique", False)),
+                           autoincrement=bool(raw.get("autoincrement", False)),
+                           default=default, comment=comment_c))
+    names = {c.name for c in cols}
+    idxs: list[Index] = []
+    for raw in obj.get("indexes") or []:
+        if not isinstance(raw, dict) or not isinstance(raw.get("columns"), list) or not raw["columns"]:
+            raise DdlError("ddl.invalid_ir", "indexes 的每一项必须含非空 columns 数组")
+        missing = [c for c in raw["columns"] if c not in names]
+        if missing:
+            raise DdlError("ddl.invalid_ir", f"索引引用了不存在的列: {', '.join(missing)}")
+        iname = raw.get("name")
+        if iname is not None:
+            _check_name("索引", iname)
+        idxs.append(Index(columns=list(raw["columns"]), name=iname, unique=bool(raw.get("unique", False))))
+    pk_cols = [c for c in cols if c.pk]
+    if len(pk_cols) > 1:
+        for c in pk_cols:
+            c.nullable = False
+    for c in cols:
+        if c.pk:
+            c.nullable = False
+        if c.autoincrement and not c.pk:
+            raise DdlError("ddl.invalid_ir", f"自增列 {c.name} 必须是主键")
+    return DdlSpec(table=table, schema=schema, comment=comment, columns=cols, indexes=idxs)
+
+
+def to_dict(spec: DdlSpec) -> dict:
+    return {"table": spec.table, "schema": spec.schema, "comment": spec.comment,
+            "columns": [{k: v for k, v in c.__dict__.items() if v is not None and v is not False}
+                        for c in spec.columns],
+            "indexes": [{"columns": i.columns, "name": i.name, "unique": i.unique} for i in spec.indexes]}
+
+
+# ============================================================================ 从数据样本推断 (不依赖模型)
+def _infer_type(values: list) -> tuple[str, Optional[int], Optional[int], Optional[int]]:
+    import datetime as dt
+
+    vals = [v for v in values if v is not None and v != ""]
+    if not vals:
+        return "text", None, None, None
+
+    def all_of(t):
+        return all(isinstance(v, t) and not isinstance(v, bool) for v in vals)
+
+    if all(isinstance(v, bool) for v in vals):
+        return "boolean", None, None, None
+    if all_of(int):
+        return ("bigint" if any(abs(v) > 2_147_483_647 for v in vals) else "integer"), None, None, None
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+        return "decimal", None, 18, 4
+    date_like = [v for v in vals if isinstance(v, str) and len(v) >= 10 and v[4] == "-" and v[7] == "-"]
+    if len(date_like) == len(vals):
+        if all(len(v) <= 10 or v[10] in " T" for v in vals):
+            return ("timestamp" if any(len(v) > 10 for v in vals) else "date"), None, None, None
+    try:
+        parsed = [dt.date.fromisoformat(v) if isinstance(v, str) else v for v in vals]
+        if all(isinstance(v, dt.date) and not isinstance(v, dt.datetime) for v in parsed):
+            return "date", None, None, None
+    except (ValueError, TypeError):
+        pass
+    maxlen = max((len(str(v)) for v in vals), default=0)
+    if maxlen > 255:
+        return "text", None, None, None
+    return "varchar", max(1, min(255, max(maxlen * 2, 16))), None, None
+
+
+def from_sample(columns: list[str], rows: list[list], table: str, schema: Optional[str] = None,
+                pk: Optional[str] = None) -> DdlSpec:
+    """按样本列值与列名推断 IR。列名 *_id 且值全为整数的列默认为主键候选 (首个)。"""
+    if not columns:
+        raise DdlError("ddl.invalid_sample", "样本没有列")
+    cols = []
+    for i, name in enumerate(columns):
+        t, ln, p, s = _infer_type([r[i] if i < len(r) else None for r in rows])
+        safe = re.sub(r"[^A-Za-z0-9_]", "_", str(name)).strip("_") or f"col_{i + 1}"
+        if not NAME_RE.match(safe):
+            safe = f"col_{i + 1}"
+        cols.append({"name": safe, "type": t, "nullable": any((r[i] if i < len(r) else None) is None for r in rows),
+                     **({"length": ln} if ln else {}), **({"precision": p, "scale": s} if p else {})})
+    pk_name = None
+    if pk and any(c["name"] == pk for c in cols):
+        pk_name = pk
+    else:
+        for c in cols:
+            if c["name"].lower().endswith("_id") and c["type"] in ("integer", "bigint"):
+                pk_name = c["name"]
+                break
+    for c in cols:
+        c["pk"] = c["name"] == pk_name
+    return parse({"table": re.sub(r"[^A-Za-z0-9_]", "_", table).strip("_") or "t_sample",
+                  "schema": schema, "columns": cols})

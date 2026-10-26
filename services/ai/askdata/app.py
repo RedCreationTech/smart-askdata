@@ -37,6 +37,11 @@ from askdata import masking
 from askdata import narrate as narr
 from askdata.compiler import guard
 from askdata.compiler.compile import CompileError, compile_plan
+from askdata.ddl import apply as ddl_apply
+from askdata.ddl import author as ddl_author
+from askdata.ddl import compile as ddl_compile
+from askdata.ddl import guard as ddl_guard
+from askdata.ddl import ir as ddl_ir
 from askdata.compiler.execute import Connections, ExecutionError, execute
 from askdata.plan.models import Filter
 from askdata.plan.validate import PlanInvalid, parse_plan, validate
@@ -453,6 +458,90 @@ def sample(req: SampleRequest):
         raise ApiError(502, e.code, e.message)
     except Exception as e:  # noqa: BLE001
         raise ApiError(502, "datasource.error", ds_mod._err(e))
+
+
+# ============================================================================ 智能建库建表 (06 §4)
+class DdlDraftRequest(BaseModel):
+    datasource: Optional[str] = None    # 用于确定目标方言; 与 sample 二选一
+    target: Optional[str] = None        # 显式指定方言, 优先于 datasource
+    intent: Optional[str] = None        # 自然语言建表意图, 走大模型
+    sample: Optional[dict] = None       # {columns: [...], rows: [[...]]}, 按样本推断
+    table: Optional[str] = None
+    schema_name: Optional[str] = None
+
+
+def _ddl_target(req_datasource: Optional[str], req_target: Optional[str]) -> Optional[str]:
+    if req_target:
+        if connectors.get(req_target) is None:
+            raise ApiError(422, "ddl.unknown_target", f"未知目标方言 {req_target}")
+        return req_target
+    if req_datasource:
+        cfg = get_store().conns.resolve(req_datasource)
+        if cfg is None:
+            raise ApiError(404, "datasource.not_configured", f"数据源 {req_datasource} 未配置")
+        return cfg.get("type", "postgresql")
+    return None
+
+
+@app.post("/internal/v1/ddl/draft", dependencies=[Depends(auth)])
+def ddl_draft(req: DdlDraftRequest):
+    target = _ddl_target(req.datasource, req.target)
+    try:
+        if req.intent:
+            st = get_store()
+            if st.llm is None:
+                raise ApiError(409, "llm.unavailable", "没有配置大模型, 无法按意图生成建表语句 (可以改用 sample 推断)")
+            spec, meta = ddl_author.draft(st.llm, req.intent, req.sample, req.table, req.schema_name)
+        elif req.sample:
+            spec = ddl_ir.from_sample(req.sample.get("columns") or [], req.sample.get("rows") or [],
+                                      req.table or "t_sample", req.schema_name)
+            meta = {"source": "sample"}
+        else:
+            raise ApiError(422, "ddl.input_required", "需要 intent (自然语言) 或 sample (数据样本) 之一")
+        out = {"ir": ddl_ir.to_dict(spec), "meta": meta}
+        if target:
+            out["target"] = target
+            out["ddl"] = ddl_compile.compile_ddl(spec, target)
+        return out
+    except ddl_ir.DdlError as e:
+        raise ApiError(422, e.code, e.message)
+    except ddl_guard.DdlViolation as e:
+        raise ApiError(422, "ddl.guard_violation", e.message, rule=e.rule)
+
+
+class DdlPlanRequest(BaseModel):
+    ir: dict
+    target: str
+
+
+@app.post("/internal/v1/ddl/plan", dependencies=[Depends(auth)])
+def ddl_plan(req: DdlPlanRequest):
+    if connectors.get(req.target) is None:
+        raise ApiError(422, "ddl.unknown_target", f"未知目标方言 {req.target}")
+    try:
+        return ddl_apply.plan(ddl_ir.parse(req.ir), req.target)
+    except ddl_ir.DdlError as e:
+        raise ApiError(422, e.code, e.message)
+
+
+class DdlApplyRequest(BaseModel):
+    datasource: str
+    ir: dict
+    dry_run: bool = True
+    confirm: bool = False
+
+
+@app.post("/internal/v1/ddl/apply", dependencies=[Depends(auth)])
+def ddl_apply_ep(req: DdlApplyRequest):
+    try:
+        return ddl_apply.run(get_store().conns, req.datasource, ddl_ir.parse(req.ir),
+                             confirm=req.confirm, dry_run=req.dry_run)
+    except ddl_ir.DdlError as e:
+        raise ApiError(422, e.code, e.message)
+    except ExecutionError as e:
+        raise ApiError(502, e.code, e.message)
+    except Exception as e:  # noqa: BLE001
+        raise ApiError(502, "ddl.error", ds_mod._err(e))
 
 
 # ============================================================================ 知识库 (05 §3.6, 由 Core 调用)

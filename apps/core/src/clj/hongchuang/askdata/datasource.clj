@@ -286,6 +286,33 @@
     (ai/sample! ai {:code (:datasource_code t) :schema_name (:schema_name t) :table (:table_name t)
                     :limit (min 100 (max 1 (or limit 20)))})))
 
+;; ---------------------------------------------------------------- 智能建表 (06 §4)
+(defn ddl-draft
+  "自然语言或数据样本 → 方言无关 IR → 目标库 DDL; 不落库, 供确认与预览。"
+  [{:keys [ai query-fn] :as deps} user id body]
+  (let [d (get-one deps id)
+        req (-> (select-keys body [:intent :sample :table :schema_name])
+                (assoc :datasource (:code d)))
+        out (ai/ddl-draft! ai req)]
+    (audit! query-fn user "datasource.ddl_draft" id {:table (get-in out [:ir :table]) :intent (:intent body)
+                                                     :source (:source (:meta out))})
+    out))
+
+(defn ddl-apply
+  "执行建表 (AI Plane 侧仍有 Guard + 回读校验); 默认 dry-run, confirm=true 才真正落库。"
+  [{:keys [ai query-fn] :as deps} user id body]
+  (let [d (get-one deps id)
+        _ (when-not (= "active" (:status d))
+            (fail 409 "datasource.inactive" "数据源未启用, 不能执行建表"))
+        out (ai/ddl-apply! ai {:datasource (:code d) :ir (:ir body)
+                               :dry_run (if (contains? body :dry_run) (boolean (:dry_run body)) true)
+                               :confirm (true? (:confirm body))})]
+    (audit! query-fn user "datasource.ddl_apply" id {:table (get-in body [:ir :table])
+                                                     :statements (count (:statements out))
+                                                     :dry_run (:dry_run out) :executed (:executed out)
+                                                     :readback_ok (get-in out [:readback :ok])})
+    out))
+
 ;; ---------------------------------------------------------------- 定时重新扫描
 (defn rescan-all!
   "对所有状态可用、扫描过的数据源各发起一次后台扫描 (发起人记为系统); 正在扫描的跳过。返回发起的数据源编码。"

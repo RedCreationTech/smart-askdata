@@ -56,6 +56,9 @@ class Neo4jConn:
     def cursor(self):
         return _Cursor(self._session)
 
+    def commit(self):
+        pass                                  # auto-commit session, 保留 DB-API 接口一致性
+
     def rollback(self):
         pass
 
@@ -66,7 +69,7 @@ class Neo4jConn:
             self._driver.close()
 
 
-def open(cfg: dict, timeout_ms: int) -> Neo4jConn:
+def open(cfg: dict, timeout_ms: int, writable: bool = False) -> Neo4jConn:
     try:
         from neo4j import GraphDatabase
     except ImportError:

@@ -12,7 +12,7 @@ MY_FKS = """SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEM
        FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL"""
 
 
-def open(cfg: dict, timeout_ms: int):
+def open(cfg: dict, timeout_ms: int, writable: bool = False):
     import pymysql
     conn = pymysql.connect(host=cfg.get("host", "localhost"), port=int(cfg.get("port", 3306)), database=cfg["database"],
                            user=cfg.get("user"), password=cfg.get("password", ""), charset="utf8mb4",
@@ -22,7 +22,8 @@ def open(cfg: dict, timeout_ms: int):
             cur.execute(f"SET SESSION MAX_EXECUTION_TIME={int(timeout_ms)}")        # MySQL
         except Exception:  # noqa: BLE001
             cur.execute(f"SET SESSION max_statement_time={timeout_ms / 1000:.3f}")  # MariaDB
-        cur.execute("START TRANSACTION READ ONLY")
+        if not writable:
+            cur.execute("START TRANSACTION READ ONLY")
     return conn
 
 

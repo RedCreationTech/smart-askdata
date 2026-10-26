@@ -214,7 +214,21 @@
       ["/datasources/:id/scans/:scan-id" {:get {:handler (h #'dsc/scan)}}]
       ["/datasources/:id/tables" {:get {:handler (h #'dsc/tables)}}]
       ["/tables/:id" {:get {:handler (h #'dsc/table)}}]
-      ["/tables/:id/sample" {:get {:handler (h #'dsc/sample)}}]]]))
+      ["/tables/:id/sample" {:get {:handler (h #'dsc/sample)}}]
+      ;; 智能建表 (06 §4)
+      ["/datasources/:id/ddl/draft"
+       {:post {:parameters {:body [:map
+                                  [:intent {:optional true} [:maybe :string]]
+                                  [:sample {:optional true} [:maybe AnyMap]]
+                                  [:table {:optional true} [:maybe :string]]
+                                  [:schema_name {:optional true} [:maybe :string]]]}
+               :handler (h #'dsc/ddl-draft)}}]
+      ["/datasources/:id/ddl/apply"
+       {:post {:parameters {:body [:map
+                                  [:ir AnyMap]
+                                  [:dry_run {:optional true} [:maybe :boolean]]
+                                  [:confirm {:optional true} [:maybe :boolean]]]}
+               :handler (h #'dsc/ddl-apply)}}]]]))
 
 (derive :reitit.routes/api :reitit/routes)
 

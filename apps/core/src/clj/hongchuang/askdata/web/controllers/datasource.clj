@@ -78,3 +78,15 @@
 (defn sample [deps req]
   (guarded deps req "model.edit"
     (fn [_] (http/ok (ds/sample deps (id-param req :id) (some-> (get-in req [:query-params "limit"]) parse-long))))))
+
+(defn ddl-draft
+  "建表草案 (不落库): 自然语言意图或样本 → IR 与各库 DDL。"
+  [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ds/ddl-draft deps u (id-param req :id) (get-in req [:parameters :body]))))))
+
+(defn ddl-apply
+  "执行建表: 需要 datasource.manage 权限; 默认 dry-run, confirm=true 才落库。"
+  [deps req]
+  (guarded deps req "datasource.manage"
+    (fn [u] (http/ok (ds/ddl-apply deps u (id-param req :id) (get-in req [:parameters :body]))))))
