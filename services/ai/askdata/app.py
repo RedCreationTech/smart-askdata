@@ -26,6 +26,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from askdata import connectors
 from askdata import datasource as ds_mod
 from askdata import labeling
 from askdata.kb import answer as kb_answer
@@ -392,12 +393,15 @@ def labels_suggest(req: LabelSuggest):
 
 
 # ============================================================================ 数据源 (05 §2.4, 由 Core 代理调用)
-DIALECTS = {"postgresql": "postgres", "mysql": "mysql"}
-
-
 class DatasourceTest(BaseModel):
     code: Optional[str] = None
     config: Optional[dict] = None          # 保存前测试: {type, host, port, database, user, password}
+
+
+@app.get("/internal/v1/datasource/types", dependencies=[Depends(auth)])
+def datasource_types():
+    """连接器能力清单 (智治引擎 M1): 类型/默认端口/是否可问数。"""
+    return {"types": connectors.catalog()}
 
 
 @app.post("/internal/v1/datasource/test", dependencies=[Depends(auth)])
@@ -406,7 +410,7 @@ def datasource_test(req: DatasourceTest):
     cfg = req.config or (st.conns.resolve(req.code) if req.code else None)
     if cfg is None:
         raise ApiError(404, "datasource.not_found", f"数据源 {req.code} 未配置")
-    if cfg.get("type", "postgresql") not in DIALECTS:
+    if connectors.get(cfg.get("type", "postgresql")) is None:
         raise ApiError(422, "datasource.unsupported", f"暂不支持 {cfg.get('type')}")
     return ds_mod.test_connection(st.conns, cfg)
 
@@ -422,18 +426,10 @@ class IntrospectRequest(BaseModel):
     profile: bool = True
 
 
-def _dialect_of(code: str) -> str:
-    cfg = get_store().conns.resolve(code)
-    if cfg is None:
-        raise ApiError(404, "datasource.not_found", f"数据源 {code} 未配置")
-    return DIALECTS.get(cfg.get("type", "postgresql"), "postgres")
-
-
 @app.post("/internal/v1/introspect", dependencies=[Depends(auth)])
 def introspect(req: IntrospectRequest):
-    dialect = _dialect_of(req.code)
     try:
-        return ds_mod.introspect(get_store().conns, req.code, dialect, profile=req.profile)
+        return ds_mod.introspect(get_store().conns, req.code, profile=req.profile)
     except ExecutionError as e:
         raise ApiError(502, e.code, e.message)
     except Exception as e:  # noqa: BLE001
@@ -449,9 +445,8 @@ class SampleRequest(BaseModel):
 
 @app.post("/internal/v1/sample", dependencies=[Depends(auth)])
 def sample(req: SampleRequest):
-    dialect = _dialect_of(req.code)
     try:
-        return ds_mod.sample(get_store().conns, req.code, dialect, req.schema_name, req.table, req.limit)
+        return ds_mod.sample(get_store().conns, req.code, schema=req.schema_name, table=req.table, limit=req.limit)
     except guard.GuardViolation as e:
         raise ApiError(422, "guard.violation", e.message, rule=e.rule)
     except ExecutionError as e:

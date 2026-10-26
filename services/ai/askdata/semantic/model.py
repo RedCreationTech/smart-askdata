@@ -67,7 +67,11 @@ class SemanticModel:
 
     def dialect_of(self, datasource_code: str) -> str:
         t = self.datasources.get(datasource_code, {}).get("type", "postgresql")
-        return {"postgresql": "postgres", "mysql": "mysql"}.get(t, t)
+        dialect = {"postgresql": "postgres", "mysql": "mysql"}.get(t)
+        if dialect is None:
+            raise SemanticError("model.unsupported_dialect",
+                                f"数据源类型 {t} 暂不支持问数查询 (当前仅 PostgreSQL/MySQL, 达梦/金仓待 M2 方言验证)")
+        return dialect
 
     # ------------------------------------------------------------------ 图
     def path(self, src: str, dst: str) -> Optional[list[Edge]]:

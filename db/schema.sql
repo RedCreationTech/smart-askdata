@@ -62,7 +62,7 @@ CREATE TABLE datasource (
   tenant_id          bigint NOT NULL REFERENCES tenant(id),
   code               text NOT NULL,                      -- erp / mes, 语义层中引用
   name               text NOT NULL,
-  type               text NOT NULL CHECK (type IN ('postgresql','mysql','oracle','sqlserver','clickhouse','duckdb_file')),
+  type               text NOT NULL CHECK (type IN ('postgresql','mysql','dameng','kingbase','neo4j','oracle','sqlserver','clickhouse','duckdb_file')),
   conn               jsonb NOT NULL,                     -- host/port/database/user/options, 不含密码
   secret_ciphertext  bytea,                              -- 密码, 主密钥加密
   readonly_verified  boolean NOT NULL DEFAULT false,

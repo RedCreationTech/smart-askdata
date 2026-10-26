@@ -8,7 +8,9 @@
                        (when (:humanized e) "请求参数不正确")
                        "请求失败"))
 
-(def types [["postgresql" "PostgreSQL" 5432] ["mysql" "MySQL" 3306]])
+(def types [["postgresql" "PostgreSQL" 5432] ["mysql" "MySQL" 3306]
+            ["dameng" "达梦 DM8" 5236] ["kingbase" "金仓 KingbaseES" 54321]
+            ["neo4j" "Neo4j 图数据库" 7687]])
 (def default-port (into {} (map (juxt first last)) types))
 (def type-label (into {} (map (juxt first second)) types))
 (def code-re #"^[a-z][a-z0-9_]{1,30}$")
@@ -17,14 +19,14 @@
   {:type "postgresql" :name "" :code "" :host "" :port 5432 :database "" :user "" :password ""})
 
 (defn form-errors
-  "向导第一步的本地校验; 编辑时编码与类型不可改, 密码可留空。"
-  [{:keys [name code host port database user password]} edit?]
+  "向导第一步的本地校验; 编辑时编码与类型不可改, 密码可留空。Neo4j 无需数据库名。"
+  [{:keys [name code host port database user password type]} edit?]
   (cond-> {}
     (str/blank? name) (assoc :name "请填写名称")
     (and (not edit?) (not (re-matches code-re (str code)))) (assoc :code "小写字母开头, 2–31 位小写字母、数字或下划线")
     (str/blank? host) (assoc :host "请填写主机")
     (not (pos-int? port)) (assoc :port "请填写端口")
-    (str/blank? database) (assoc :database "请填写数据库名")
+    (and (not= "neo4j" type) (str/blank? database)) (assoc :database "请填写数据库名")
     (str/blank? user) (assoc :user "请填写用户名")
     (and (not edit?) (str/blank? password)) (assoc :password "请填写密码")))
 

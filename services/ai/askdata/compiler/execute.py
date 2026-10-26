@@ -69,29 +69,14 @@ class Connections:
 
     @staticmethod
     def open(c: dict, timeout_ms: int):
-        """按配置打开只读连接 (PostgreSQL 会话级只读 + 语句超时; MySQL 只读事务 + 执行时限)。"""
+        """按配置打开连接, 分发到 askdata.connectors 注册表 (SQL 类均为只读连接)。"""
+        from askdata import connectors
+
         t = c.get("type", "postgresql")
-        if t == "postgresql":
-            import psycopg2
-            conn = psycopg2.connect(host=c.get("host", "localhost"), port=c.get("port", 5432), dbname=c["database"],
-                                    user=c.get("user"), password=c.get("password"),
-                                    options=f"-c statement_timeout={int(timeout_ms)} -c default_transaction_read_only=on",
-                                    connect_timeout=10)
-            conn.set_session(readonly=True, autocommit=False)
-            return conn
-        if t == "mysql":
-            import pymysql
-            conn = pymysql.connect(host=c.get("host", "localhost"), port=int(c.get("port", 3306)), database=c["database"],
-                                   user=c.get("user"), password=c.get("password", ""), charset="utf8mb4",
-                                   connect_timeout=10, read_timeout=max(1, timeout_ms // 1000 + 5))
-            with conn.cursor() as cur:
-                try:
-                    cur.execute(f"SET SESSION MAX_EXECUTION_TIME={int(timeout_ms)}")     # MySQL
-                except Exception:  # noqa: BLE001
-                    cur.execute(f"SET SESSION max_statement_time={timeout_ms / 1000:.3f}")  # MariaDB
-                cur.execute("START TRANSACTION READ ONLY")
-            return conn
-        raise ExecutionError("datasource.unsupported", f"不支持的数据源类型 {t}")
+        spec = connectors.get(t)
+        if spec is None or spec.opener is None:
+            raise ExecutionError("datasource.unsupported", f"不支持的数据源类型 {t}")
+        return spec.opener(c, timeout_ms)
 
 
 def _norm(v: Any) -> Any:
