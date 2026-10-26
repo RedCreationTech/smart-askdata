@@ -42,6 +42,12 @@ from askdata.ddl import author as ddl_author
 from askdata.ddl import compile as ddl_compile
 from askdata.ddl import guard as ddl_guard
 from askdata.ddl import ir as ddl_ir
+from askdata.parse import author as parse_author
+from askdata.parse import builtin as parse_builtin
+from askdata.parse import detect as parse_detect_mod
+from askdata.parse import files as parse_files
+from askdata.parse import load as parse_load
+from askdata.parse import sandbox as parse_sandbox
 from askdata.compiler.execute import Connections, ExecutionError, execute
 from askdata.plan.models import Filter
 from askdata.plan.validate import PlanInvalid, parse_plan, validate
@@ -542,6 +548,108 @@ def ddl_apply_ep(req: DdlApplyRequest):
         raise ApiError(502, e.code, e.message)
     except Exception as e:  # noqa: BLE001
         raise ApiError(502, "ddl.error", ds_mod._err(e))
+
+
+# ============================================================================ 多模态/半结构化解析 (指标 2)
+class ParseInput(BaseModel):
+    text: Optional[str] = None
+    file_name: Optional[str] = None
+    content_base64: Optional[str] = None
+
+
+class ParseDetectRequest(ParseInput):
+    limit: int = 100
+
+
+def _parse_input(req: ParseInput) -> dict:
+    return parse_files.to_text(req.text, req.file_name, req.content_base64)
+
+
+def _trim_frame(out: dict, limit: int) -> dict:
+    lim = max(1, min(int(limit), 1000))
+    return {**out, "rows": out.get("rows", [])[:lim], "previewed": min(lim, len(out.get("rows", [])))}
+
+
+@app.post("/internal/v1/parse/detect", dependencies=[Depends(auth)])
+def parse_detect(req: ParseDetectRequest):
+    try:
+        src = _parse_input(req)
+        det = parse_detect_mod.detect(src["text"], src["meta"].get("encoding", "utf-8"))
+        out = parse_builtin.parse(det["format"], src["text"], det["meta"])
+        return {"file_name": src["file_name"], "source": src["meta"], "detect": det,
+                "parse": _trim_frame(out, req.limit), "requires_llm": out.get("requires_llm", False)}
+    except parse_detect_mod.DetectError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_builtin.ParseError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_files.InputError as e:
+        raise ApiError(422, e.code, e.message)
+
+
+class ParseCodegenRequest(ParseInput):
+    instruction: Optional[str] = None
+    columns: Optional[list[str]] = None
+    max_attempts: int = 3
+    timeout_ms: int = 8000
+    limit: int = 100
+
+
+@app.post("/internal/v1/parse/codegen", dependencies=[Depends(auth)])
+def parse_codegen(req: ParseCodegenRequest):
+    st = get_store()
+    if st.llm is None:
+        raise ApiError(409, "llm.unavailable", "没有配置大模型, 无法生成解析代码")
+    try:
+        src = _parse_input(req)
+        out = parse_author.generate(st.llm, src["text"], req.instruction, req.columns,
+                                    max_attempts=max(1, min(req.max_attempts, 5)),
+                                    timeout_ms=max(1000, min(req.timeout_ms, 30000)))
+        return {"file_name": src["file_name"], "source": src["meta"], **out,
+                "preview": _trim_frame(out["preview"], req.limit)}
+    except parse_files.InputError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_sandbox.SandboxError as e:
+        raise ApiError(422, e.code, e.message, logs=e.logs)
+
+
+class ParseRunRequest(ParseInput):
+    code: str
+    timeout_ms: int = 8000
+    limit: int = 100
+
+
+@app.post("/internal/v1/parse/run", dependencies=[Depends(auth)])
+def parse_run(req: ParseRunRequest):
+    try:
+        src = _parse_input(req)
+        out = parse_sandbox.run(req.code, src["text"], timeout_ms=max(1000, min(req.timeout_ms, 30000)))
+        return {"file_name": src["file_name"], **_trim_frame(out, req.limit)}
+    except parse_files.InputError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_sandbox.SandboxError as e:
+        raise ApiError(422, e.code, e.message, logs=e.logs)
+
+
+class ParseLoadRequest(BaseModel):
+    datasource: str
+    table: str
+    schema_name: Optional[str] = None
+    columns: list[str]
+    rows: list[list[Any]]
+    create: bool = False
+
+
+@app.post("/internal/v1/parse/load", dependencies=[Depends(auth)])
+def parse_load_ep(req: ParseLoadRequest):
+    try:
+        return parse_load.load(get_store().conns, req.datasource, req.table, req.columns, req.rows,
+                               schema=req.schema_name, create=req.create)
+    except parse_load.LoadError as e:
+        raise ApiError(502 if e.code.startswith("datasource.") else 422, e.code, e.message)
+    except ExecutionError as e:
+        raise ApiError(502, e.code, e.message)
+    except Exception as e:  # noqa: BLE001
+        raise ApiError(502, "parse.load_error", ds_mod._err(e))
 
 
 # ============================================================================ 知识库 (05 §3.6, 由 Core 调用)
