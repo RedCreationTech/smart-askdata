@@ -325,3 +325,20 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 @media (max-width: 1200px) { .parse-fields { grid-template-columns: 1fr; } }
 .parse-codegen-bar { display: flex; gap: 8px; align-items: center; }
 .parse-codegen-bar .ant-input { flex: 1; }
+
+/* ---------------------------------------------------------------- 跨源联邦视图 (智治引擎 M4, 指标 4) */
+.fed-editor { margin-top: 16px; }
+.fed-editor .ant-card-body { display: flex; flex-direction: column; gap: 12px; }
+.fed-form { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; }
+.fed-field { display: flex; flex-direction: column; gap: 6px; }
+.fed-wide { grid-column: 1 / -1; }
+.fed-sql textarea { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; }
+.fed-actions { display: flex; justify-content: flex-end; }
+.fed-name { font-weight: 500; }
+.fed-param { margin-right: 2px; }
+.fed-result { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.fed-result-meta { margin-top: 2px; }
+.fed-validation { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.fed-validation-row { display: flex; align-items: center; gap: 8px; }
+.fed-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .fed-form { grid-template-columns: 1fr; } }

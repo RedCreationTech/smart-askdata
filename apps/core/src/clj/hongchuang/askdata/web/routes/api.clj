@@ -2,6 +2,7 @@
   (:require
     [hongchuang.askdata.web.controllers.askdata :as c]
     [hongchuang.askdata.web.controllers.datasource :as dsc]
+    [hongchuang.askdata.web.controllers.federation :as fedc]
     [hongchuang.askdata.web.controllers.health :as health]
     [hongchuang.askdata.web.controllers.semantic :as sm]
     [hongchuang.askdata.web.controllers.eval :as evc]
@@ -72,6 +73,31 @@
 (def ParseLoad [:map [:table :string] [:schema_name {:optional true} [:maybe :string]]
                       [:columns [:vector :string]] [:rows [:vector [:vector :any]]]
                       [:create {:optional true} [:maybe :boolean]]])
+(def FederationIn [:map
+                   [:code :string] [:name :string]
+                   [:description {:optional true} [:maybe :string]]
+                   [:sql :string] [:sources [:vector :string]]
+                   [:max_rows {:optional true} [:maybe :int]]
+                   [:timeout_ms {:optional true} [:maybe :int]]
+                   [:status {:optional true} [:maybe [:enum "active" "disabled"]]]])
+(def FederationPatch [:map
+                      [:code {:optional true} [:maybe :string]]
+                      [:name {:optional true} [:maybe :string]]
+                      [:description {:optional true} [:maybe :string]]
+                      [:sql {:optional true} [:maybe :string]]
+                      [:sources {:optional true} [:maybe [:vector :string]]]
+                      [:max_rows {:optional true} [:maybe :int]]
+                      [:timeout_ms {:optional true} [:maybe :int]]
+                      [:status {:optional true} [:maybe [:enum "active" "disabled"]]]])
+(def FederationValidate [:map [:sql :string] [:sources [:vector :string]]])
+(def FederationQuery [:map
+                      [:sql :string] [:sources [:vector :string]]
+                      [:params {:optional true} [:maybe AnyMap]]
+                      [:limit {:optional true} [:maybe :int]]
+                      [:timeout_ms {:optional true} [:maybe :int]]])
+(def FederationViewQuery [:map
+                          [:params {:optional true} [:maybe AnyMap]]
+                          [:limit {:optional true} [:maybe :int]]])
 
 (defn api-routes [opts]
   (let [h (fn [f] (fn [req] (f opts req)))]
@@ -219,6 +245,15 @@
                                  :handler (h #'kbc/suggestions)}}]
       ["/kb/suggestions/apply" {:post {:parameters {:body [:map [:items [:vector {:min 1 :max 500} AnyMap]]]}
                                        :handler (h #'kbc/apply-suggestions)}}]
+      ;; 跨源逻辑视图 (智治引擎 M4, 指标4)
+      ["/federation/views" {:get {:handler (h #'fedc/list-views)}
+                            :post {:parameters {:body FederationIn} :handler (h #'fedc/create-view)}}]
+      ["/federation/views/:id" {:get {:handler (h #'fedc/get-view)}
+                                :patch {:parameters {:body FederationPatch} :handler (h #'fedc/update-view)}
+                                :delete {:handler (h #'fedc/delete-view)}}]
+      ["/federation/views/:id/query" {:post {:parameters {:body FederationViewQuery} :handler (h #'fedc/query-view)}}]
+      ["/federation/validate" {:post {:parameters {:body FederationValidate} :handler (h #'fedc/validate-sql)}}]
+      ["/federation/preview" {:post {:parameters {:body FederationQuery} :handler (h #'fedc/preview)}}]
       ;; 数据源 (05 §2.4)
       ["/datasources" {:get {:handler (h #'dsc/list-datasources)}
                        :post {:parameters {:body DatasourceIn} :handler (h #'dsc/create-datasource)}}]

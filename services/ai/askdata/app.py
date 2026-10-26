@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from askdata import connectors
 from askdata import datasource as ds_mod
+from askdata import federation as fed
 from askdata import labeling
 from askdata.kb import answer as kb_answer
 from askdata.kb import extract as kb_extract
@@ -650,6 +651,41 @@ def parse_load_ep(req: ParseLoadRequest):
         raise ApiError(502, e.code, e.message)
     except Exception as e:  # noqa: BLE001
         raise ApiError(502, "parse.load_error", ds_mod._err(e))
+
+
+# ============================================================================ 跨源逻辑视图 (指标 4)
+class FederationRequest(BaseModel):
+    sql: str
+    sources: list[str] = []
+    params: dict[str, Any] = {}
+    limit: int = 200
+    timeout_ms: int = 30000
+    mode: Optional[str] = None              # auto | attach | materialize (测试用)
+
+
+def _federation_status(code: str) -> int:
+    if code == "federation.timeout":
+        return 504
+    if code.startswith(("federation.source_", "federation.attach_failed", "federation.materialize_failed")):
+        return 502
+    return 422
+
+
+@app.post("/internal/v1/federation/validate", dependencies=[Depends(auth)])
+def federation_validate(req: FederationRequest):
+    try:
+        return fed.validate(get_store().conns, req.sql, req.sources)
+    except fed.FederationError as e:
+        raise ApiError(_federation_status(e.code), e.code, e.message)
+
+
+@app.post("/internal/v1/federation/query", dependencies=[Depends(auth)])
+def federation_query(req: FederationRequest):
+    try:
+        return fed.query(get_store().conns, req.sql, req.sources, req.params,
+                         limit=req.limit, timeout_ms=req.timeout_ms, mode=req.mode)
+    except fed.FederationError as e:
+        raise ApiError(_federation_status(e.code), e.code, e.message)
 
 
 # ============================================================================ 知识库 (05 §3.6, 由 Core 调用)

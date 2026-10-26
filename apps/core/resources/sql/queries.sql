@@ -649,3 +649,44 @@ ORDER BY id
 -- :name kb-titles :? :*
 SELECT id, title, file_name FROM kb_document WHERE tenant_id = :tenant_id AND id IN (:v*:ids)
 
+-- ================================================================ 跨源逻辑视图 (智治引擎 M4, 指标4)
+-- :name list-logical-views :? :*
+SELECT v.id, v.code, v.name, v.description, v.sql_text, array_to_string(v.sources, ',') AS sources,
+       array_to_string(v.params, ',') AS params, v.max_rows, v.timeout_ms, v.status, v.revision,
+       v.created_by, cu.display_name AS created_by_name, v.updated_by, uu.display_name AS updated_by_name,
+       v.created_at, v.updated_at
+FROM logical_view v
+LEFT JOIN app_user cu ON cu.id = v.created_by
+LEFT JOIN app_user uu ON uu.id = v.updated_by
+WHERE v.tenant_id = :tenant_id ORDER BY v.id DESC
+
+-- :name get-logical-view :? :1
+SELECT v.id, v.code, v.name, v.description, v.sql_text, array_to_string(v.sources, ',') AS sources,
+       array_to_string(v.params, ',') AS params, v.max_rows, v.timeout_ms, v.status, v.revision,
+       v.created_by, cu.display_name AS created_by_name, v.updated_by, uu.display_name AS updated_by_name,
+       v.created_at, v.updated_at
+FROM logical_view v
+LEFT JOIN app_user cu ON cu.id = v.created_by
+LEFT JOIN app_user uu ON uu.id = v.updated_by
+WHERE v.tenant_id = :tenant_id AND v.id = :id
+
+-- :name get-logical-view-by-code :? :1
+SELECT id, code FROM logical_view WHERE tenant_id = :tenant_id AND code = :code
+
+-- :name insert-logical-view! :<! :1
+INSERT INTO logical_view (tenant_id, code, name, description, sql_text, sources, params, max_rows, timeout_ms,
+                          status, created_by, updated_by)
+VALUES (:tenant_id, :code, :name, :description, :sql, CAST(:sources AS text[]), CAST(:params AS text[]),
+        :max_rows, :timeout_ms, :status, :user_id, :user_id)
+RETURNING id
+
+-- :name update-logical-view! :! :n
+UPDATE logical_view
+SET name = :name, description = :description, sql_text = :sql, sources = CAST(:sources AS text[]),
+    params = CAST(:params AS text[]), max_rows = :max_rows, timeout_ms = :timeout_ms, status = :status,
+    revision = revision + 1, updated_by = :user_id, updated_at = now()
+WHERE tenant_id = :tenant_id AND id = :id
+
+-- :name delete-logical-view! :! :n
+DELETE FROM logical_view WHERE tenant_id = :tenant_id AND id = :id
+

@@ -229,6 +229,28 @@ CREATE TABLE datasource_grant (
   PRIMARY KEY (role_id, datasource_id)
 );
 
+-- 跨源逻辑视图 (智治引擎 M4): SQL 由 AI Plane 的 DuckDB 联邦引擎执行, sources/params 保存校验结果
+CREATE TABLE logical_view (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tenant_id   bigint NOT NULL REFERENCES tenant(id),
+  code        text NOT NULL,
+  name        text NOT NULL,
+  description text,
+  sql_text    text NOT NULL,
+  sources     text[] NOT NULL DEFAULT '{}',
+  params      text[] NOT NULL DEFAULT '{}',
+  max_rows    int NOT NULL DEFAULT 1000,
+  timeout_ms  int NOT NULL DEFAULT 30000,
+  status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  revision    int NOT NULL DEFAULT 1,
+  created_by  bigint REFERENCES app_user(id),
+  updated_by  bigint REFERENCES app_user(id),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, code)
+);
+CREATE INDEX logical_view_tenant_idx ON logical_view (tenant_id, id DESC);
+
 CREATE TABLE metric_grant (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   role_id    bigint NOT NULL REFERENCES role(id) ON DELETE CASCADE,

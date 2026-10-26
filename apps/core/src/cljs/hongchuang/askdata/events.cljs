@@ -91,6 +91,9 @@
          :sources {:fx [[:dispatch [:hongchuang.askdata.sources/load-list]]]}
          :parse {:fx [[:dispatch [:hongchuang.askdata.parse/init]]
                        [:dispatch [:hongchuang.askdata.sources/load-list]]]}
+         :federation {:fx (cond-> [[:dispatch [:hongchuang.askdata.federation/load]]]
+                            (some #{"model.edit"} (get-in db [:user :permissions]))
+                            (conj [:dispatch [:hongchuang.askdata.sources/load-list]]))}
          :kb {:fx [[:dispatch [:hongchuang.askdata.kb/load]]]}
          :source {:fx [[:dispatch [:hongchuang.askdata.sources/load-detail (parse-long (str (:id params)))]]]}
          :datasets {:fx [[:dispatch [:hongchuang.askdata.datasets/load]]]}

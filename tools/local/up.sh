@@ -95,7 +95,7 @@ for p in "$CORE_PORT:CORE_PORT" "$AI_PORT:AI_PORT" "$APP_NREPL_PORT:APP_NREPL_PO
 done
 
 # ---------------------------------------------------------------- 1. 数据库
-if [ ! -s demo/out/erp_data.sql ] || [ ! -s demo/out/mes_data.sql ]; then
+if [ ! -s demo/out/erp_data.sql ] || [ ! -s demo/out/mes_data.sql ] || [ ! -s demo/out/qms_data.sql ]; then
   say "生成 Demo 数据 (demo/generate.py)"
   "$PYTHON" demo/generate.py
 fi
@@ -128,6 +128,8 @@ SQL
   || echo "CREATE DATABASE \"$ASKDATA_DB\" OWNER askdata" | pg postgres
 [ "$(pg_val postgres "SELECT count(*) FROM pg_database WHERE datname = '$ERP_DB'")" = 1 ] \
   || echo "CREATE DATABASE \"$ERP_DB\"" | pg postgres
+[ "$(pg_val postgres "SELECT count(*) FROM pg_database WHERE datname = '$QMS_DB'")" = 1 ] \
+  || echo "CREATE DATABASE \"$QMS_DB\"" | pg postgres
 pg "$ASKDATA_DB" <<'SQL'
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -146,6 +148,15 @@ GRANT CONNECT ON DATABASE "$ERP_DB" TO askdata_ro;
 GRANT USAGE ON SCHEMA public TO askdata_ro;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO askdata_ro;
 SQL
+if [ "$(pg_val "$QMS_DB" "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" = 0 ]; then
+  say "  导入 Demo QMS 数据 ($QMS_DB)"
+  cat demo/qms_schema.sql demo/out/qms_data.sql | pg "$QMS_DB"
+fi
+pg "$QMS_DB" <<SQL
+GRANT CONNECT ON DATABASE "$QMS_DB" TO askdata_ro;
+GRANT USAGE ON SCHEMA public TO askdata_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO askdata_ro;
+SQL
 my <<SQL
 CREATE DATABASE IF NOT EXISTS \`$MES_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS 'askdata_ro'@'%' IDENTIFIED BY 'askdata_ro';
@@ -156,7 +167,7 @@ if [ "$(my_val "SELECT count(*) FROM information_schema.tables WHERE table_schem
   say "  导入 Demo MES 数据 ($MES_DB)"
   cat demo/mes_schema.sql demo/out/mes_data.sql | my "$MES_DB"
 fi
-ok "元数据库 $ASKDATA_DB · Demo ERP $ERP_DB · Demo MES $MES_DB"
+ok "元数据库 $ASKDATA_DB · Demo ERP $ERP_DB · Demo MES $MES_DB · Demo QMS $QMS_DB"
 
 # ---------------------------------------------------------------- 2. AI Plane (Python)
 say "准备 AI Plane 的 Python 环境 (services/ai/.venv)"
@@ -194,7 +205,7 @@ export AI_PLANE_TOKEN="${AI_PLANE_TOKEN:-dev-ai-plane-token}"
 export PLAN_SIGNING_KEY="${PLAN_SIGNING_KEY:-dev-plan-signing-key-change-me}"
 export ASKDATA_AS_OF
 export ASKDATA_META_DSN="host=127.0.0.1 port=$PG_PORT dbname=$ASKDATA_DB user=askdata password=askdata"
-export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"mes\":{\"type\":\"mysql\",\"host\":\"127.0.0.1\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"}}"
+export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"mes\":{\"type\":\"mysql\",\"host\":\"127.0.0.1\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"}}"
 if [ -n "${DEEPSEEK_API_KEY:-}" ] && [ -z "${ASKDATA_LLM_PROVIDER:-}" ]; then
   export ASKDATA_LLM_PROVIDER=openai ASKDATA_LLM_BASE_URL=https://api.deepseek.com/v1 ASKDATA_LLM_MODEL=deepseek-chat
   export ASKDATA_LLM_API_KEY="$DEEPSEEK_API_KEY"
@@ -247,6 +258,8 @@ UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0
 WHERE code = 'erp';
 UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0.1', 'port', $MYSQL_PORT, 'database', '$MES_DB')
 WHERE code = 'mes';
+UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0.1', 'port', $PG_PORT, 'database', '$QMS_DB')
+WHERE code = 'qms';
 SQL
 ok "Core 已启动, Demo 语义模型与账号已就绪"
 

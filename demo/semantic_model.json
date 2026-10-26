@@ -3,7 +3,8 @@
 
   "datasources": [
     {"code": "erp", "name": "ERP/CRM 销售库", "type": "postgresql", "conn": {"host": "localhost", "port": 5432, "database": "demo_erp", "user": "askdata_ro"}, "max_rows": 10000, "timeout_ms": 30000},
-    {"code": "mes", "name": "MES/LIMS 生产质量库", "type": "mysql", "conn": {"host": "localhost", "port": 3306, "database": "demo_mes", "user": "askdata_ro"}, "max_rows": 10000, "timeout_ms": 30000}
+    {"code": "mes", "name": "MES/LIMS 生产质量库", "type": "mysql", "conn": {"host": "localhost", "port": 3306, "database": "demo_mes", "user": "askdata_ro"}, "max_rows": 10000, "timeout_ms": 30000},
+    {"code": "qms", "name": "QMS 质量反馈库", "type": "postgresql", "conn": {"host": "localhost", "port": 5432, "database": "demo_qms", "user": "askdata_ro"}, "max_rows": 10000, "timeout_ms": 30000}
   ],
 
   "datasets": [
@@ -264,7 +265,7 @@
       {"username": "zhangwei", "display_name": "张伟 (华东销售代表)", "roles": ["analyst"], "attributes": {"regions": ["华东大区"]}},
       {"username": "qa_wang",  "display_name": "王质量 (QA)", "roles": ["analyst"], "attributes": {"regions": ["*"]}}
     ],
-    "datasource_grants": {"admin": ["erp", "mes"], "modeler": ["erp", "mes"], "analyst": ["erp", "mes"]},
+    "datasource_grants": {"admin": ["erp", "mes", "qms"], "modeler": ["erp", "mes", "qms"], "analyst": ["erp", "mes", "qms"]},
     "metric_grants": [
       {"role": "analyst", "selector": "*", "effect": "allow"},
       {"role": "analyst", "selector": "tag:财务口径", "effect": "deny", "note": "销售代表不可见毛利/财务口径指标"}

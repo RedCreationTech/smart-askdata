@@ -1,0 +1,392 @@
+"""跨源逻辑视图执行引擎 (指标 4)。
+
+在进程内 DuckDB 上执行用户 SQL:
+  * PostgreSQL / MySQL / 金仓: 优先 ATTACH 直连 (READ_ONLY), 谓词/聚合尽量下推;
+  * 达梦及直连失败的数据源: 按引用表抽取到 DuckDB 内存表后参与计算 (行数有上限, 会给出告警)。
+
+无论哪种方式, 用户 SQL 里的 `erp.public.sales_order` 都会重写为内存库里的本地视图/表,
+避免依赖 DuckDB 的 catalog 解析, 也让错误信息只暴露用户自己写的名字。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import decimal
+import json
+import os
+import threading
+import time
+from typing import Any, Optional
+
+import duckdb
+
+from askdata import connectors
+from askdata.compiler.execute import ExecutionError
+from askdata.federation import sql as fsql
+from askdata.federation.sql import FederationError
+
+ROW_CAP = max(1000, int(os.environ.get("ASKDATA_FEDERATION_ROW_CAP", "200000")))
+ATTACH_TYPES = {"postgresql", "mysql", "kingbase"}
+SYSTEM_SCHEMAS = {"information_schema", "pg_catalog", "sys_catalog", "sysaudit", "sysmac", "syslogical", "sys"}
+
+
+def _bad(code: str, message: str):
+    raise FederationError(code, message)
+
+
+def _q(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _source_codes(conns, parsed: fsql.Parsed, sources: Optional[list[str]]) -> dict[str, dict]:
+    declared = {str(c).strip().lower() for c in (sources or []) if str(c).strip()}
+    if not declared:
+        _bad("federation.sources_required", "请选择视图涉及的数据源")
+    extra = parsed.sources - declared
+    if extra:
+        _bad("federation.source_not_declared",
+             "SQL 引用了未选择的数据源: " + ", ".join(sorted(extra)))
+    out = {}
+    for code in sorted(parsed.sources):
+        cfg = conns.resolve(code)
+        if cfg is None:
+            _bad("federation.source_missing", f"数据源 {code} 未配置或已停用")
+        spec = connectors.get(cfg.get("type"))
+        if spec is None or spec.kind != "sql":
+            _bad("federation.source_unsupported", f"数据源 {code} ({cfg.get('type')}) 不支持 SQL 联邦")
+        out[code] = {"cfg": cfg, "spec": spec}
+    return out
+
+
+def _type_info(cfg: dict) -> str:
+    return cfg.get("type", "postgresql")
+
+
+# ---------------------------------------------------------------- 直连
+def _load_ext(con, ext: str):
+    try:
+        con.execute(f"LOAD {ext}")
+    except Exception:  # noqa: BLE001  首次使用时才下载/安装扩展
+        con.execute(f"INSTALL {ext}")
+        con.execute(f"LOAD {ext}")
+
+
+def _attach(con, alias: str, cfg: dict):
+    typ = _type_info(cfg)
+    if typ in ("postgresql", "kingbase"):
+        _load_ext(con, "postgres_scanner")
+        parts = {
+            "host": cfg.get("host", "localhost"),
+            "port": cfg.get("port", 5432),
+            "dbname": cfg.get("database"),
+            "user": cfg.get("user"),
+            "password": cfg.get("password", ""),
+            "connect_timeout": 10,
+        }
+        opts = " ".join(f"{k}='{str(v).replace(chr(39), chr(39) * 2)}'" for k, v in parts.items())
+        con.execute(f"ATTACH '{opts.replace(chr(39), chr(39) * 2)}' AS {_q(alias)} (TYPE POSTGRES, READ_ONLY)")
+    elif typ == "mysql":
+        _load_ext(con, "mysql_scanner")
+        parts = {
+            "host": cfg.get("host", "localhost"),
+            "port": cfg.get("port", 3306),
+            "user": cfg.get("user"),
+            "password": cfg.get("password", ""),
+            "database": cfg.get("database"),
+        }
+        # mysql_scanner 的 conninfo 不接受引号包裹的值; 含空格等特殊字符时直连会失败, 由 auto 模式回退到抽取
+        opts = " ".join(f"{k}={v}" for k, v in parts.items() if v is not None)
+        con.execute(f"ATTACH '{opts.replace(chr(39), chr(39) * 2)}' AS {_q(alias)} (TYPE MYSQL, READ_ONLY)")
+    else:
+        _bad("federation.attach_unsupported", f"{typ} 不支持直连联邦")
+
+
+def _pick(rows: list[tuple], preferred: Optional[str], source: str, table: str, schema: Optional[str]):
+    if not rows:
+        where = f"{schema}.{table}" if schema else table
+        _bad("federation.table_missing", f"数据源 {source} 中找不到表 {where} (或所选账号无权访问)")
+    if schema:
+        wanted = schema.lower()
+        exact = [r for r in rows if str(r[0]).lower() == wanted]
+        if exact:
+            return exact[0]
+        _bad("federation.table_missing", f"数据源 {source} 中找不到 schema {schema}")
+    distinct = {(str(r[0]).lower(), str(r[1])) for r in rows}
+    if len({s for s, _ in distinct}) == 1:
+        return rows[0]
+    if preferred:
+        hit = [r for r in rows if str(r[0]).lower() == str(preferred).lower()]
+        if hit:
+            return hit[0]
+    schemas = ", ".join(sorted({str(r[0]) for r in rows}))
+    _bad("federation.table_ambiguous",
+         f"数据源 {source} 有多个 schema 存在表 {table} ({schemas}), 请在 SQL 中写成 数据源.schema.表名")
+
+
+def _resolve_attached(con, alias: str, cfg: dict, schema: Optional[str], table: str):
+    sql = ("SELECT table_schema, table_name FROM information_schema.tables "
+           "WHERE lower(table_catalog) = lower(?) AND lower(table_name) = lower(?)")
+    args: list[Any] = [alias, table]
+    if schema:
+        sql += " AND lower(table_schema) = lower(?)"
+        args.append(schema)
+    sql += " ORDER BY 1, 2"
+    rows = con.execute(sql, args).fetchall()
+    rows = [r for r in rows if str(r[0]).lower() not in SYSTEM_SCHEMAS]
+    preferred = cfg.get("database") if _type_info(cfg) == "mysql" else "public"
+    return _pick(rows, preferred, alias, table, schema)
+
+
+# ---------------------------------------------------------------- 抽取
+def _resolve_source_table(conn, cfg: dict, schema: Optional[str], table: str):
+    typ = _type_info(cfg)
+    with conn.cursor() as cur:
+        if typ in ("postgresql", "kingbase"):
+            sql = ("SELECT table_schema, table_name FROM information_schema.tables "
+                   "WHERE lower(table_name) = lower(%s)")
+            args: list[Any] = [table]
+            if schema:
+                sql += " AND lower(table_schema) = lower(%s)"
+                args.append(schema)
+            sql += " ORDER BY 1"
+            cur.execute(sql, args)
+            rows = [r for r in cur.fetchall() if str(r[0]).lower() not in SYSTEM_SCHEMAS]
+        elif typ == "mysql":
+            sql = ("SELECT table_schema, table_name FROM information_schema.tables "
+                   "WHERE lower(table_name) = lower(%s) AND table_schema = DATABASE()")
+            cur.execute(sql, [table])
+            rows = list(cur.fetchall())
+        elif typ == "dameng":
+            lit = table.replace("'", "''")
+            sql = (f"SELECT OWNER, TABLE_NAME FROM ALL_TABLES WHERE UPPER(TABLE_NAME) = UPPER('{lit}')"
+                   f" UNION ALL SELECT OWNER, VIEW_NAME FROM ALL_VIEWS WHERE UPPER(VIEW_NAME) = UPPER('{lit}')")
+            if schema:
+                lit_s = schema.replace("'", "''")
+                sql = f"SELECT * FROM ({sql}) WHERE UPPER(OWNER) = UPPER('{lit_s}')"
+            cur.execute(sql)
+            rows = list(cur.fetchall())
+        else:
+            _bad("federation.source_unsupported", f"{typ} 不支持抽取")
+    preferred = cfg.get("database") if typ == "mysql" else ("public" if typ in ("postgresql", "kingbase") else None)
+    return _pick(rows, preferred, cfg.get("_code", typ), table, schema)
+
+
+def _duck_type(values: list[Any]) -> str:
+    vals = [v for v in values if v is not None]
+    if not vals:
+        return "VARCHAR"
+    if all(isinstance(v, bool) for v in vals):
+        return "BOOLEAN"
+    if all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
+        return "BIGINT"
+    if all(isinstance(v, decimal.Decimal) for v in vals):
+        return "DECIMAL(38,12)"
+    if all(isinstance(v, (int, float, decimal.Decimal)) and not isinstance(v, bool) for v in vals):
+        return "DOUBLE"
+    if all(isinstance(v, dt.datetime) for v in vals):
+        return "TIMESTAMP"
+    if all(isinstance(v, dt.date) and not isinstance(v, dt.datetime) for v in vals):
+        return "DATE"
+    if all(isinstance(v, dt.time) for v in vals):
+        return "TIME"
+    if all(isinstance(v, (bytes, bytearray, memoryview)) for v in vals):
+        return "BLOB"
+    return "VARCHAR"
+
+
+def _cell(v: Any) -> Any:
+    if v is None or isinstance(v, (str, int, float, bool, bytes, bytearray, decimal.Decimal,
+                                   dt.date, dt.datetime, dt.time)):
+        return v
+    if isinstance(v, (dict, list, tuple)):
+        return json.dumps(v, ensure_ascii=False, default=str)
+    return str(v)
+
+
+def _materialize(con, conns, code: str, cfg: dict, refs: list[tuple[Optional[str], str]],
+                 timeout_ms: int) -> tuple[dict, list[str], list[dict]]:
+    typ = _type_info(cfg)
+    dialect = "mysql" if typ == "mysql" else "postgres"
+    conn = conns.open(cfg, timeout_ms)
+    mapping: dict[tuple[str, Optional[str], str], str] = {}
+    warnings: list[str] = []
+    tables: list[dict] = []
+    try:
+        for schema, table in refs:
+            actual_schema, actual_table = _resolve_source_table(conn, {**cfg, "_code": code}, schema, table)
+            from sqlglot import exp
+            select_sql = exp.select("*").from_(
+                exp.table_(actual_table, db=actual_schema, quoted=True)).limit(ROW_CAP + 1).sql(dialect)
+            with conn.cursor() as cur:
+                cur.execute(select_sql)
+                cols = [d[0] for d in cur.description]
+                rows = cur.fetchmany(ROW_CAP + 1)
+            truncated = len(rows) > ROW_CAP
+            rows = rows[:ROW_CAP]
+            local = fsql.local_name(code, str(actual_schema), str(actual_table))
+            mapping[(code, schema.lower() if schema else None, table.lower())] = local
+            types = [_duck_type([r[i] for r in rows]) for i in range(len(cols))]
+            cols_sql = ", ".join(f"{_q(c)} {t}" for c, t in zip(cols, types))
+            con.execute(f"CREATE OR REPLACE TABLE {_q(local)} ({cols_sql})")
+            if rows:
+                insert = f"INSERT INTO {_q(local)} VALUES ({', '.join(['?'] * len(cols))})"
+                for i in range(0, len(rows), 2000):
+                    con.executemany(insert, [[_cell(v) for v in r] for r in rows[i:i + 2000]])
+            tables.append({"schema": actual_schema, "table": actual_table, "rows": len(rows), "truncated": truncated})
+            if truncated:
+                warnings.append(f"表 {code}.{actual_schema}.{actual_table} 超过 {ROW_CAP} 行, 已截断, 联邦结果可能不完整")
+    finally:
+        conn.close()
+    return mapping, warnings, tables
+
+
+# ---------------------------------------------------------------- 结果
+def _norm(v: Any) -> Any:
+    if isinstance(v, decimal.Decimal):
+        return float(v)
+    if isinstance(v, dt.datetime):
+        return v.isoformat(sep=" ")
+    if isinstance(v, dt.date):
+        return v.isoformat()
+    if isinstance(v, dt.time):
+        return v.isoformat()
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return bytes(v).decode("utf-8", "replace")
+    if isinstance(v, (dt.timedelta,)):
+        return str(v)
+    return v
+
+
+def _timeout(con, timeout_ms: int):
+    timer = threading.Timer(max(0.2, timeout_ms / 1000.0), con.interrupt)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def _drop_local_views(con, code: str):
+    try:
+        views = con.execute("SELECT view_name FROM duckdb_views() WHERE database_name = 'memory'").fetchall()
+    except Exception:  # noqa: BLE001
+        return
+    prefix = code.lower() + "__"
+    for (name,) in views:
+        if str(name).lower().startswith(prefix):
+            try:
+                con.execute(f"DROP VIEW {_q(name)}")
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def validate(conns, sql_text: str, sources: Optional[list[str]]) -> dict:
+    parsed = fsql.parse(sql_text)
+    resolved = _source_codes(conns, parsed, sources)
+    return {
+        **fsql.describe(parsed),
+        "sources": [
+            {"code": code,
+             "type": resolved[code]["cfg"].get("type"),
+             "label": resolved[code]["spec"].label,
+             "tables": [{"schema": s, "table": t}
+                        for s, t in sorted(parsed.refs[code], key=lambda x: (x[0] or "", x[1]))]}
+            for code in sorted(resolved)
+        ],
+    }
+
+
+def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[dict] = None,
+          limit: int = 200, timeout_ms: int = 30000, mode: Optional[str] = None) -> dict:
+    t0 = time.monotonic()
+    parsed = fsql.parse(sql_text)
+    resolved = _source_codes(conns, parsed, sources)
+    bind = fsql.check_params(parsed, params)
+    lim = max(1, min(int(limit), 5000))
+    timeout = max(500, min(int(timeout_ms), 120000))
+    mode = (mode or os.environ.get("ASKDATA_FEDERATION_MODE") or "auto").lower()
+    if mode not in ("auto", "attach", "materialize"):
+        _bad("federation.mode", f"未知联邦模式 {mode}")
+
+    con = duckdb.connect(database=":memory:")
+    sources_info: list[dict] = []
+    warnings: list[str] = []
+    mapping: dict[tuple[str, Optional[str], str], str] = {}
+    try:
+        for setting in ("SET threads=2", "SET memory_limit='1GB'", "SET preserve_insertion_order=false"):
+            try:
+                con.execute(setting)
+            except Exception:  # noqa: BLE001
+                pass
+
+        for code in sorted(parsed.sources):
+            cfg = resolved[code]["cfg"]
+            typ = _type_info(cfg)
+            refs = sorted(parsed.refs[code], key=lambda x: (x[0] or "", x[1]))
+            used_mode = "materialize"
+            src_tables: list[dict] = []
+            if mode != "materialize" and typ in ATTACH_TYPES:
+                try:
+                    _attach(con, code, cfg)
+                    defs = []
+                    for schema, table in refs:
+                        actual_schema, actual_table = _resolve_attached(con, code, cfg, schema, table)
+                        local = fsql.local_name(code, str(actual_schema), str(actual_table))
+                        defs.append((schema, table, actual_schema, actual_table, local))
+                    for schema, table, actual_schema, actual_table, local in defs:
+                        con.execute(f"CREATE OR REPLACE VIEW {_q(local)} AS SELECT * FROM "
+                                    f"{_q(code)}.{_q(str(actual_schema))}.{_q(str(actual_table))}")
+                        mapping[(code, schema.lower() if schema else None, table.lower())] = local
+                        src_tables.append({"schema": actual_schema, "table": actual_table})
+                    used_mode = "attach"
+                except FederationError:
+                    raise
+                except Exception as e:  # noqa: BLE001  直连失败 (驱动/协议/权限) → 抽取
+                    _drop_local_views(con, code)
+                    try:
+                        con.execute(f"DETACH {_q(code)}")
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if mode == "attach":
+                        _bad("federation.attach_failed", f"数据源 {code} 无法直连: {str(e).splitlines()[0]}")
+                    warnings.append(f"数据源 {code} 无法直连联邦 ({str(e).splitlines()[0][:160]}), 已改为抽取参与计算")
+            if used_mode == "materialize":
+                try:
+                    m, w, tables = _materialize(con, conns, code, cfg, refs, timeout)
+                except FederationError:
+                    raise
+                except ExecutionError as e:
+                    _bad(e.code, f"数据源 {code} 抽取失败: {e.message}")
+                except Exception as e:  # noqa: BLE001
+                    _bad("federation.materialize_failed",
+                         f"数据源 {code} 抽取失败: {str(e).splitlines()[0] if str(e).strip() else type(e).__name__}")
+                mapping.update(m)
+                warnings.extend(w)
+                src_tables = tables
+            sources_info.append({"code": code, "type": typ, "mode": used_mode, "tables": src_tables})
+
+        final_sql = fsql.wrap_limit(fsql.rewrite(parsed, mapping), lim)
+        timer = _timeout(con, timeout)
+        try:
+            cur = con.execute(final_sql, bind)
+            description = [(d[0], str(d[1])) for d in cur.description]
+            raw = cur.fetchmany(lim + 1)
+        except duckdb.InterruptException:
+            _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
+        except duckdb.Error as e:
+            _bad("federation.sql_failed", str(e).splitlines()[0] if str(e).strip() else type(e).__name__)
+        finally:
+            timer.cancel()
+
+        truncated = len(raw) > lim
+        raw = raw[:lim]
+        return {
+            "columns": [{"name": n, "type": t} for n, t in description],
+            "rows": [[_norm(v) for v in r] for r in raw],
+            "row_count": len(raw),
+            "truncated": truncated,
+            "elapsed_ms": int((time.monotonic() - t0) * 1000),
+            "sources": sources_info,
+            "params": sorted(parsed.params),
+            "sql": final_sql,
+            "warnings": warnings,
+        }
+    finally:
+        con.close()

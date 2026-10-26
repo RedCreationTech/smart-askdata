@@ -31,7 +31,9 @@
   (parse-detect! [this req] "格式识别 + 内置解析: {:text} 或 {:file_name :content_base64} → {:detect :parse :requires_llm}")
   (parse-codegen! [this req] "LLM 生成并试跑解析代码 → {:code :preview :attempts :fixed :logs}")
   (parse-run! [this req] "沙箱运行解析代码: {:code :text} → {:columns :rows :logs}")
-  (parse-load! [this req] "解析结果落库: {:datasource :table :columns :rows :create} → {:total_rows}"))
+  (parse-load! [this req] "解析结果落库: {:datasource :table :columns :rows :create} → {:total_rows}")
+  (federation-validate! [this req] "联邦视图 SQL 校验: {:sql :sources} → {:sql :params :sources [{:code :type :label :tables}]}")
+  (federation-query! [this req] "跨源联邦查询: {:sql :sources :params :limit :timeout_ms} → {:columns :rows :row_count :truncated :sources :warnings}"))
 
 (defn- decode [s] (json/read-value s json/keyword-keys-object-mapper))
 
@@ -80,6 +82,8 @@
   (parse-codegen! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/parse/codegen" req nil))
   (parse-run! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/parse/run" req nil))
   (parse-load! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/parse/load" req nil))
+  (federation-validate! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/federation/validate" req nil))
+  (federation-query! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/federation/query" req nil))
   (health! [_]
     (let [{:keys [base-url http]} opts
           resp (hc/get (str base-url "/internal/v1/health") {:http-client http :timeout 5000 :throw-exceptions? false})]

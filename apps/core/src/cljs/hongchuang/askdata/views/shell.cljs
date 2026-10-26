@@ -11,6 +11,7 @@
    [hongchuang.askdata.views.ask :as ask]
    [hongchuang.askdata.views.datasets :as datasets]
    [hongchuang.askdata.views.evaluation :as evaluation]
+   [hongchuang.askdata.views.federation :as federation]
    [hongchuang.askdata.views.graph :as graph]
    [hongchuang.askdata.views.kb :as kb]
    [hongchuang.askdata.views.labels :as labels]
@@ -60,6 +61,7 @@
   {:ask {:label "智能问数" :icon :ask}
    :sources {:label "数据源" :icon :source :group "数据接入"}
    :parse {:label "多模态解析" :icon :file :group "数据接入"}
+   :federation {:label "联邦视图" :icon :link :group "数据接入"}
    :kb {:label "知识库" :icon :book :group "数据接入"}
    :datasets {:label "数据集与关系" :icon :dataset :group "语义模型"}
    :metrics {:label "指标" :icon :metric :group "语义模型"}
@@ -74,7 +76,7 @@
 
 (defn- menu-items [perms]
   (let [item (fn [k] {:key (name k) :icon (ui/i (get-in pages [k :icon])) :label (get-in pages [k :label])})
-        data-pages (filter #(router/allowed? perms %) [:sources :parse :kb])
+        data-pages (filter #(router/allowed? perms %) [:sources :parse :federation :kb])
         model-pages (filter #(router/allowed? perms %) [:datasets :metrics :terms :graph :releases])
         admin-pages (filter #(router/allowed? perms %) [:eval :runs :users :policies :audit])]
     (cond-> [(item :ask)]
@@ -146,6 +148,7 @@
          (= name :sources) [sources/sources-page]
          (= name :source) [sources/source-page (:id params)]
          (= name :parse) [parse/page]
+         (= name :federation) [federation/page]
          (= name :kb) [kb/kb-page]
          (= name :datasets) [datasets/datasets-page]
          (= name :metrics) [model/metrics-page]

@@ -24,6 +24,7 @@ COMPOSE_FILE="$LOCAL/compose.yml"
 : "${ASKDATA_DB:=askdata_dev}"
 : "${ERP_DB:=demo_erp}"
 : "${MES_DB:=demo_mes}"
+: "${QMS_DB:=demo_qms}"
 
 # ---- 应用
 : "${ASKDATA_AS_OF:=2026-09-23}"        # Demo 数据的验收基准日 (“今年”“上个月”按这一天计算)
