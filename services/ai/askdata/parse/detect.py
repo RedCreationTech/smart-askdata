@@ -16,7 +16,7 @@ FORMATS = ("csv", "json", "jsonl", "log", "markdown", "kv", "text")
 LOG_LINE = re.compile(
     r"^\s*(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?|\d{2}:\d{2}:\d{2})"
     r"\s*[\[\(]?(?P<level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|致命|错误|警告|信息)")
-KV_LINE = re.compile(r"^\s*[\w\u4e00-\u9fa5][\w\u4e00-\u9fa5 .\-/]{0,40}?\s*[:=：]\s*\S")
+KV_LINE = re.compile(r"^\s*(?:[-*•]\s+)?[\w\u4e00-\u9fa5][\w\u4e00-\u9fa5 .\-/]{0,40}?\s*[:=：]\s*\S")
 MD_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
 
 
