@@ -18,7 +18,7 @@
    [hongchuang.askdata.views.labels :as labels]
    [hongchuang.askdata.views.model :as model]
    [hongchuang.askdata.views.parse :as parse]
-   [hongchuang.askdata.views.sources :as sources]
+   [hongchuang.askdata.views.pipelines :as pipelines]   [hongchuang.askdata.views.sources :as sources]
    [hongchuang.askdata.views.terms :as terms]
    [hongchuang.askdata.views.trace :as trace]
    [re-frame.core :as rf]
@@ -63,7 +63,7 @@
    :sources {:label "数据源" :icon :source :group "数据接入"}
    :parse {:label "多模态解析" :icon :file :group "数据接入"}
    :federation {:label "联邦视图" :icon :link :group "数据接入"}
-   :graphmine {:label "图关系挖掘" :icon :cluster :group "语义模型"}
+   :pipelines {:label "编排与 API" :icon :flow :group "数据接入"}   :graphmine {:label "图关系挖掘" :icon :cluster :group "语义模型"}
    :kb {:label "知识库" :icon :book :group "数据接入"}
    :datasets {:label "数据集与关系" :icon :dataset :group "语义模型"}
    :metrics {:label "指标" :icon :metric :group "语义模型"}
@@ -78,7 +78,7 @@
 
 (defn- menu-items [perms]
   (let [item (fn [k] {:key (name k) :icon (ui/i (get-in pages [k :icon])) :label (get-in pages [k :label])})
-        data-pages (filter #(router/allowed? perms %) [:sources :parse :federation :kb])
+        data-pages (filter #(router/allowed? perms %) [:sources :parse :federation :pipelines :kb])
         model-pages (filter #(router/allowed? perms %) [:datasets :metrics :terms :graph :graphmine :releases])
         admin-pages (filter #(router/allowed? perms %) [:eval :runs :users :policies :audit])]
     (cond-> [(item :ask)]
@@ -151,7 +151,7 @@
          (= name :source) [sources/source-page (:id params)]
          (= name :parse) [parse/page]
          (= name :federation) [federation/page]
-         (= name :graphmine) [graphmine/page]
+         (= name :pipelines) [pipelines/page]         (= name :graphmine) [graphmine/page]
          (= name :kb) [kb/kb-page]
          (= name :datasets) [datasets/datasets-page]
          (= name :metrics) [model/metrics-page]

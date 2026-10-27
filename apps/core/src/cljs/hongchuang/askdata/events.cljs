@@ -91,8 +91,9 @@
          :sources {:fx [[:dispatch [:hongchuang.askdata.sources/load-list]]]}
          :parse {:fx [[:dispatch [:hongchuang.askdata.parse/init]]
                        [:dispatch [:hongchuang.askdata.sources/load-list]]]}
- [[:dispatch [:hongchuang.askdata.federation/load]]]>         :graphmine {:fx [[:dispatch [:hongchuang.askdata.graphmine/load]]]}
-         :federation {:fx (cond-> [[:dispatch [:hongchuang.askdata.federation/load]]]> [[:dispatch [:hongchuang.askdata.federation/load]]]
+         :graphmine {:fx [[:dispatch [:hongchuang.askdata.graphmine/load]]]}
+         :pipelines {:fx [[:dispatch [:hongchuang.askdata.pipelines/load]]]}
+         :federation {:fx (cond-> [[:dispatch [:hongchuang.askdata.federation/load]]]
                             (some #{"model.edit"} (get-in db [:user :permissions]))
                             (conj [:dispatch [:hongchuang.askdata.sources/load-list]]))}
          :kb {:fx [[:dispatch [:hongchuang.askdata.kb/load]]]}

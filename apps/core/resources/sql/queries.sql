@@ -690,3 +690,101 @@ WHERE tenant_id = :tenant_id AND id = :id
 -- :name delete-logical-view! :! :n
 DELETE FROM logical_view WHERE tenant_id = :tenant_id AND id = :id
 
+
+-- ================================================================ 编排与数据 API (智治引擎 M6, 指标6)
+-- :name list-data-pipelines :? :*
+SELECT p.id, p.code, p.name, p.description, array_to_string(p.sources, ',') AS sources, p.status, p.revision,
+       p.created_by, cu.display_name AS created_by_name, p.updated_by, uu.display_name AS updated_by_name,
+       p.created_at, p.updated_at,
+       (SELECT count(*) FROM data_api a WHERE a.pipeline_id = p.id) AS api_count
+FROM data_pipeline p
+LEFT JOIN app_user cu ON cu.id = p.created_by
+LEFT JOIN app_user uu ON uu.id = p.updated_by
+WHERE p.tenant_id = :tenant_id ORDER BY p.id DESC
+
+-- :name get-data-pipeline :? :1
+SELECT p.id, p.code, p.name, p.description, CAST(p.graph AS text) AS graph,
+       array_to_string(p.sources, ',') AS sources, p.status, p.revision,
+       p.created_by, cu.display_name AS created_by_name, p.updated_by, uu.display_name AS updated_by_name,
+       p.created_at, p.updated_at
+FROM data_pipeline p
+LEFT JOIN app_user cu ON cu.id = p.created_by
+LEFT JOIN app_user uu ON uu.id = p.updated_by
+WHERE p.tenant_id = :tenant_id AND p.id = :id
+
+-- :name get-data-pipeline-by-code :? :1
+SELECT id, code FROM data_pipeline WHERE tenant_id = :tenant_id AND code = :code
+
+-- :name insert-data-pipeline! :<! :1
+INSERT INTO data_pipeline (tenant_id, code, name, description, graph, sources, status, created_by, updated_by)
+VALUES (:tenant_id, :code, :name, :description, CAST(:graph AS jsonb), CAST(:sources AS text[]), :status,
+        :user_id, :user_id)
+RETURNING id
+
+-- :name update-data-pipeline! :! :n
+UPDATE data_pipeline
+SET code = :code, name = :name, description = :description, graph = CAST(:graph AS jsonb),
+    sources = CAST(:sources AS text[]), status = :status, revision = revision + 1,
+    updated_by = :user_id, updated_at = now()
+WHERE tenant_id = :tenant_id AND id = :id
+
+-- :name delete-data-pipeline! :! :n
+DELETE FROM data_pipeline WHERE tenant_id = :tenant_id AND id = :id
+
+-- :name list-data-apis :? :*
+SELECT a.id, a.pipeline_id, p.code AS pipeline_code, a.slug, a.name, a.description, a.version,
+       array_to_string(p.sources, ',') AS sources,
+       CAST(a.params AS text) AS params, a.max_rows, a.timeout_ms, a.token_prefix, a.status,
+       a.call_count, a.last_called_at, a.published_by, u.display_name AS published_by_name,
+       a.published_at, a.updated_at
+FROM data_api a
+JOIN data_pipeline p ON p.id = a.pipeline_id
+LEFT JOIN app_user u ON u.id = a.published_by
+WHERE a.tenant_id = :tenant_id ORDER BY a.id DESC
+
+-- :name get-data-api :? :1
+SELECT a.id, a.pipeline_id, p.code AS pipeline_code, a.slug, a.name, a.description, a.version,
+       CAST(a.graph AS text) AS graph, a.sql_text, array_to_string(a.sources, ',') AS sources,
+       CAST(a.params AS text) AS params, a.max_rows, a.timeout_ms, a.token_prefix, a.status,
+       a.call_count, a.last_called_at, a.published_by, u.display_name AS published_by_name,
+       a.published_at, a.updated_at
+FROM data_api a
+JOIN data_pipeline p ON p.id = a.pipeline_id
+LEFT JOIN app_user u ON u.id = a.published_by
+WHERE a.tenant_id = :tenant_id AND a.id = :id
+
+-- :name get-data-api-by-slug :? :1
+-- 内部调用: 需要 token_hash 与执行快照
+SELECT a.id, a.pipeline_id, a.slug, a.name, a.description, a.version, a.sql_text,
+       array_to_string(a.sources, ',') AS sources, CAST(a.params AS text) AS params,
+       a.max_rows, a.timeout_ms, a.token_hash, a.token_prefix, a.status, a.call_count,
+       a.published_by, a.published_at
+FROM data_api a WHERE a.tenant_id = :tenant_id AND a.slug = :slug
+
+-- :name get-data-api-by-pipeline :? :1
+SELECT id, slug, token_hash, token_prefix, version, status FROM data_api
+WHERE tenant_id = :tenant_id AND pipeline_id = :pipeline_id
+
+-- :name upsert-data-api! :<! :1
+INSERT INTO data_api (tenant_id, pipeline_id, slug, name, description, version, graph, sql_text, sources,
+                      params, max_rows, timeout_ms, token_hash, token_prefix, status, published_by)
+VALUES (:tenant_id, :pipeline_id, :slug, :name, :description, 1, CAST(:graph AS jsonb), :sql_text,
+        CAST(:sources AS text[]), CAST(:params AS jsonb), :max_rows, :timeout_ms, :token_hash, :token_prefix,
+        'published', :user_id)
+ON CONFLICT (tenant_id, pipeline_id) DO UPDATE
+SET slug = EXCLUDED.slug, name = EXCLUDED.name, description = EXCLUDED.description,
+    version = data_api.version + 1, graph = EXCLUDED.graph, sql_text = EXCLUDED.sql_text,
+    sources = EXCLUDED.sources, params = EXCLUDED.params, max_rows = EXCLUDED.max_rows,
+    timeout_ms = EXCLUDED.timeout_ms, status = 'published', published_by = EXCLUDED.published_by,
+    published_at = now(), updated_at = now()
+RETURNING id, version
+
+-- :name update-data-api-token! :! :n
+UPDATE data_api SET token_hash = :token_hash, token_prefix = :token_prefix, updated_at = now()
+WHERE tenant_id = :tenant_id AND id = :id
+
+-- :name set-data-api-status! :! :n
+UPDATE data_api SET status = :status, updated_at = now() WHERE tenant_id = :tenant_id AND id = :id
+
+-- :name touch-data-api! :! :n
+UPDATE data_api SET call_count = call_count + 1, last_called_at = now() WHERE id = :id

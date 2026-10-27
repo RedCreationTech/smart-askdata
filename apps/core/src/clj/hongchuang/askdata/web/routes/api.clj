@@ -9,6 +9,7 @@
     [hongchuang.askdata.web.controllers.eval :as evc]
     [hongchuang.askdata.web.controllers.admin :as adc]
     [hongchuang.askdata.web.controllers.kb :as kbc]
+    [hongchuang.askdata.web.controllers.pipeline :as plc]
     [hongchuang.askdata.web.middleware.auth :as auth]
     [hongchuang.askdata.web.middleware.exception :as exception]
     [hongchuang.askdata.web.middleware.formats :as formats]
@@ -126,6 +127,32 @@
                   [:cypher :string]
                   [:params {:optional true} [:maybe AnyMap]]
                   [:limit {:optional true} [:maybe :int]]])
+
+;; 编排与数据 API (M6)
+(def PipelineIn [:map
+                 [:code :string] [:name :string]
+                 [:description {:optional true} [:maybe :string]]
+                 [:graph AnyMap]
+                 [:status {:optional true} [:maybe [:enum "draft" "active" "disabled"]]]])
+(def PipelinePatch [:map
+                    [:code {:optional true} [:maybe :string]]
+                    [:name {:optional true} [:maybe :string]]
+                    [:description {:optional true} [:maybe :string]]
+                    [:graph {:optional true} [:maybe AnyMap]]
+                    [:status {:optional true} [:maybe [:enum "draft" "active" "disabled"]]]])
+(def PipelinePreview [:map
+                      [:graph AnyMap]
+                      [:params {:optional true} [:maybe AnyMap]]
+                      [:limit {:optional true} [:maybe :int]]])
+(def PipelineRun [:map
+                  [:params {:optional true} [:maybe AnyMap]]
+                  [:limit {:optional true} [:maybe :int]]])
+(def PublishIn [:map
+                [:slug {:optional true} [:maybe :string]]
+                [:name {:optional true} [:maybe :string]]
+                [:description {:optional true} [:maybe :string]]
+                [:max_rows {:optional true} [:maybe :int]]
+                [:timeout_ms {:optional true} [:maybe :int]]])
 
 (defn api-routes [opts]
   (let [h (fn [f] (fn [req] (f opts req)))]
@@ -324,7 +351,26 @@
                                   [:ir AnyMap]
                                   [:dry_run {:optional true} [:maybe :boolean]]
                                   [:confirm {:optional true} [:maybe :boolean]]]}
-               :handler (h #'dsc/ddl-apply)}}]]]))
+               :handler (h #'dsc/ddl-apply)}}]
+      ;; 编排与数据 API (智治引擎 M6, 指标6)
+      ["/pipelines" {:get {:handler (h #'plc/list-pipelines)}
+                     :post {:parameters {:body PipelineIn} :handler (h #'plc/create-pipeline)}}]
+      ["/pipelines/:id" {:get {:handler (h #'plc/get-pipeline)}
+                         :patch {:parameters {:body PipelinePatch} :handler (h #'plc/update-pipeline)}
+                         :delete {:handler (h #'plc/delete-pipeline)}}]
+      ["/pipelines/:id/preview" {:post {:parameters {:body PipelinePreview} :handler (h #'plc/preview)}}]
+      ["/pipelines/:id/run" {:post {:parameters {:body PipelineRun} :handler (h #'plc/run-saved)}}]
+      ["/pipelines/:id/publish" {:post {:parameters {:body PublishIn} :handler (h #'plc/publish)}}]
+      ["/data-apis" {:get {:handler (h #'plc/list-apis)}}]
+      ["/data-apis/:id" {:get {:handler (h #'plc/get-api)}
+                         :patch {:parameters {:body [:map [:status [:enum "published" "disabled"]]]}
+                                 :handler (h #'plc/set-api-status)}}]
+      ["/data-apis/:id/token" {:post {:handler (h #'plc/rotate-token)}}]]
+     ;; 对外数据 API: Bearer 令牌鉴权, 不带会话
+     ["/open/v1/:slug" {:get {:handler (h #'plc/open-api)}
+                        :post {:parameters {:body [:maybe AnyMap]} :handler (h #'plc/open-api)}}]
+     ["/open/docs" {:get {:handler (h #'plc/open-docs)}}]
+     ["/open/openapi.json" {:get {:handler (h #'plc/open-openapi)}}]]))
 
 (derive :reitit.routes/api :reitit/routes)
 

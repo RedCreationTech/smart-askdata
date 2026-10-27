@@ -1,0 +1,818 @@
+(ns hongchuang.askdata.pipeline
+  "拖拽编排与数据 API 自动发布 (智治引擎 M6, 指标6)。
+
+  前端把画布上的节点/连线保存为 DAG (source → filter/select/join/aggregate/sort → output),
+  Core 负责结构校验、编译成一条带 CTE 的跨源 SQL, 再交给 AI Plane 的 DuckDB 联邦引擎执行。
+  发布时把编译结果与编排图冻结为快照, 对外暴露 /api/open/v1/<slug>; 编辑编排不会影响已发布版本。
+
+  安全边界:
+  * 编排只能引用当前用户角色已授权的数据源;
+  * 筛选条件是受白名单约束的表达式, 节点配置经过结构化校验后才会拼进 SQL;
+  * 对外 API 使用 Bearer 令牌 (库里只存 SHA-256), 调用按发布者权限执行并写审计。"
+  (:require
+   [clojure.string :as str]
+   [clojure.walk :as walk]
+   [hongchuang.askdata.ai.client :as ai]
+   [hongchuang.askdata.ask :as ask]
+   [jsonista.core :as json])
+  (:import
+   (java.nio.charset StandardCharsets)
+   (java.security MessageDigest SecureRandom)))
+
+(def tenant-id 1)
+(def code-re #"^[a-z][a-z0-9_]{1,30}$")
+(def slug-re #"^[a-z][a-z0-9_-]{1,48}$")
+(def pipeline-statuses #{"draft" "active" "disabled"})
+(def api-statuses #{"published" "disabled"})
+(def node-types #{"source" "filter" "select" "join" "aggregate" "sort" "output"})
+(def param-types #{"string" "integer" "number" "boolean"})
+(def max-rows-limit 5000)
+(def reserved-slugs #{"docs" "openapi.json" "openapi"})
+
+(def ^:private mapper (json/object-mapper {:encode-key-fn true}))
+(def ^:private rng (SecureRandom.))
+
+(defn- ->json [x] (json/write-value-as-string x mapper))
+(defn- <-json [s] (when (some? s) (json/read-value s json/keyword-keys-object-mapper)))
+(defn- fail [status code message]
+  (throw (ex-info message {:status status :code code})))
+(defn- text [x] (some-> x str str/trim not-empty))
+(defn- clamp [x lo hi default]
+  (let [n (try (long (or x default)) (catch Exception _ default))]
+    (max lo (min hi n))))
+(defn- split-csv [s]
+  (cond
+    (nil? s) []
+    (coll? s) (vec s)
+    :else (vec (remove str/blank? (str/split s #",")))))
+(defn- pg-array [xs]
+  (str "{" (str/join "," (map #(str "\"" (str/replace (str %) "\"" "\\\"") "\"") xs)) "}"))
+
+(defn- audit! [query-fn user action id detail]
+  (query-fn :audit! {:tenant_id tenant-id :actor_id (:id user) :action action :object_type "data_pipeline"
+                     :object_id (some-> id str) :detail (->json detail) :trace_id nil}))
+
+;; ---------------------------------------------------------------- 令牌
+(defn- hex [^bytes bs]
+  (apply str (map #(format "%02x" (bit-and % 0xff)) bs)))
+
+(defn- token-hash [^String token]
+  (hex (.digest (MessageDigest/getInstance "SHA-256")
+                (.getBytes token StandardCharsets/UTF_8))))
+
+(defn- new-token []
+  (let [bs (byte-array 24)]
+    (.nextBytes ^SecureRandom rng bs)
+    (str "ask_" (hex bs))))
+
+(defn- token-prefix [^String token]
+  (subs token 0 (min 12 (count token))))
+
+(defn- token-valid? [token stored]
+  (and (string? token) (string? stored)
+       (MessageDigest/isEqual (.getBytes (token-hash token) StandardCharsets/UTF_8)
+                              (.getBytes ^String stored StandardCharsets/UTF_8))))
+
+;; ---------------------------------------------------------------- 图结构
+(defn- graph-error! [msg] (fail 422 "pipeline.graph" msg))
+
+(defn normalize-graph
+  "把 HTTP/DB 中的图规范为 {:nodes [{:id :type :x :y :config}] :edges [...]}。"
+  [g]
+  (let [g (cond
+            (string? g) (<-json g)
+            (nil? g) {}
+            :else g)
+        g (walk/keywordize-keys g)]
+    (-> g
+        (update :nodes #(vec (or % [])))
+        (update :edges #(vec (or % [])))
+        (update :nodes
+                (fn [nodes]
+                  (mapv (fn [n]
+                          (-> n
+                              (update :id str)
+                              (update :type str)
+                              (update :config #(or % {}))
+                              (update :x #(double (or % 40)))
+                              (update :y #(double (or % 40)))))
+                        nodes)))
+        (update :edges
+                (fn [edges]
+                  (mapv (fn [i e]
+                          (let [e (update e :id str)]
+                            (cond-> e
+                              (str/blank? (str (:id e))) (assoc :id (str "e" i)))))
+                        (range) edges))))))
+
+(defn- validate-graph! [graph]
+  (let [nodes (vec (:nodes graph))
+        edges (vec (:edges graph))
+        by-id (into {} (map (juxt :id identity)) nodes)
+        ins (group-by :target edges)
+        outs (group-by :source edges)]
+    (when (empty? nodes) (graph-error! "请至少拖入一个数据源节点"))
+    (when-not (= (count nodes) (count by-id)) (graph-error! "节点 ID 重复"))
+    (doseq [n nodes]
+      (when-not (contains? node-types (:type n))
+        (graph-error! (str "未知节点类型: " (:type n)))))
+    (doseq [e edges]
+      (when-not (and (by-id (:source e)) (by-id (:target e)))
+        (graph-error! "连线引用了不存在的节点"))
+      (when (= (:source e) (:target e))
+        (graph-error! "节点不能连接到自己")))
+    (let [outputs (filter #(= "output" (:type %)) nodes)]
+      (when-not (= 1 (count outputs))
+        (graph-error! "编排必须且只能有一个「输出」节点"))
+      (doseq [n nodes]
+        (let [i (count (get ins (:id n)))
+              o (count (get outs (:id n)))
+              t (:type n)]
+          (case t
+            "source" (when (pos? i) (graph-error! (str "数据源节点不能有输入: " (:id n))))
+            "join" (when-not (= 2 i) (graph-error! (str "关联节点需要两个输入: " (:id n))))
+            ("filter" "select" "aggregate" "sort" "output")
+            (when-not (= 1 i) (graph-error! (str t " 节点需要一个输入: " (:id n))))
+            nil)
+          (if (= "output" t)
+            (when (pos? o) (graph-error! "输出节点不能有输出"))
+            (when-not (= 1 o) (graph-error! (str "节点 " (:id n) " 只能有一条输出连线"))))))
+      (let [join (first (filter #(= "join" (:type %)) nodes))]
+        (when join
+          (let [hs (keep :target_handle (get ins (:id join)))
+                hs (remove str/blank? hs)]
+            (when (and (seq hs) (not= #{"left" "right"} (set hs)))
+              (graph-error! "关联节点的两个输入需分别标记 left / right")))))
+      (let [output (first outputs)
+            seen (volatile! #{})
+            walk! (fn walk! [id]
+                    (when-not (contains? @seen id)
+                      (vswap! seen conj id)
+                      (doseq [e (get ins id)] (walk! (:source e)))))]
+        (walk! (:id output))
+        (when-not (= (count @seen) (count nodes))
+          (graph-error! "存在未连接到输出节点的节点, 或图中存在环路"))))
+    graph))
+
+;; ---------------------------------------------------------------- SQL 编译
+(defn- valid-ident? [s]
+  (boolean (and (string? s) (re-matches #"[A-Za-z_][A-Za-z0-9_$]*" s))))
+
+(defn- quote-ident [s]
+  (str "\"" (str/replace (str s) "\"" "\"\"") "\""))
+
+(defn- column-ref! [x what]
+  (let [s (str/trim (str x))
+        parts (str/split s #"\.")]
+    (when (or (empty? parts) (> (count parts) 2) (str/blank? s))
+      (fail 422 "pipeline.column" (str what "不合法: " s)))
+    (str/join "." (map (fn [p]
+                         (cond
+                           (= p "*") "*"
+                           (valid-ident? p) (quote-ident p)
+                           :else (fail 422 "pipeline.column" (str what "不合法: " s))))
+                       parts))))
+
+(defn- alias! [x what]
+  (let [s (str/trim (str x))]
+    (when (or (str/blank? s) (> (count s) 80) (re-find #"[\";\n\r\t]" s))
+      (fail 422 "pipeline.alias" (str what "不合法: " s)))
+    s))
+
+(defn- split-lines [s]
+  (->> (str/split (or s "") #"[\n,]")
+       (map str/trim)
+       (remove str/blank?)))
+
+(defn- parse-columns! [text what]
+  (let [items (split-lines text)]
+    (when (empty? items) (fail 422 "pipeline.columns" (str "请填写" what)))
+    (mapv (fn [line]
+            (let [[expr as] (str/split line #"(?i)\s+as\s+" 2)]
+              (cond
+                (str/blank? (str expr)) (fail 422 "pipeline.columns" (str what "存在空列"))
+                (= "*" (str/trim (str expr))) "*"
+                :else (str (column-ref! expr what)
+                           (when-not (str/blank? (str as))
+                             (str " AS " (quote-ident (alias! as (str what "别名")))))))))
+          items)))
+
+(defn- check-condition! [cond]
+  (let [s (str/trim (str cond))]
+    (when (str/blank? s) (fail 422 "pipeline.condition" "请填写筛选条件"))
+    (when (re-find #";|--|/\*|\*/" s)
+      (fail 422 "pipeline.condition" "筛选条件不允许分号或注释"))
+    (when (re-find #"(?i)\b(select|insert|update|delete|drop|create|alter|union|attach|copy|pragma|call|execute|into|from)\b" s)
+      (fail 422 "pipeline.condition" "筛选条件只能包含列、常量与比较/逻辑运算"))
+    (when-not (even? (count (filter #{\'} s)))
+      (fail 422 "pipeline.condition" "筛选条件中的单引号未闭合"))
+    (let [allowed? (fn [^Character ch]
+                     (or (Character/isLetterOrDigit ch)
+                         (contains? #{\space \_ \$ \. \, \( \) \= \< \> \! \+ \- \* \/ \% \' \:} ch)))]
+      (when-not (every? allowed? s)
+        (fail 422 "pipeline.condition" "筛选条件包含不支持的字符 (不允许双引号与分号)")))
+    (let [depth (reduce (fn [d ch] (case ch \( (inc d) \) (dec d) d)) 0 s)]
+      (when-not (zero? depth)
+        (fail 422 "pipeline.condition" "筛选条件括号不匹配")))
+    s))
+
+(defn- parse-metrics! [text]
+  (let [items (split-lines text)
+        re #"(?i)^(sum|avg|min|max|count)\s*\(\s*(\*|[A-Za-z_][A-Za-z0-9_$]*)\s*\)\s*(?:as\s+(.+))?$"]
+    (when (empty? items) (fail 422 "pipeline.metrics" "请至少填写一个聚合指标, 如 sum(amount) AS 销售额"))
+    (mapv (fn [line]
+            (let [[_ fn-name col as] (re-matches re line)]
+              (when-not fn-name
+                (fail 422 "pipeline.metrics"
+                      (str "指标格式应为 sum(amount) AS 销售额: " line)))
+              (let [as (or (when-not (str/blank? (str as)) (str/trim (str as)))
+                           (str (str/lower-case fn-name) "_" (if (= col "*") "rows" col)))]
+                (str (str/lower-case fn-name) "(" (if (= col "*") "*" (quote-ident col)) ")"
+                     " AS " (quote-ident (alias! as "指标别名"))))))
+          items)))
+
+(defn- sort-ref! [x]
+  (let [s (str/trim (str x))]
+    (cond
+      (= s "*") (fail 422 "pipeline.sort" "排序字段不能是 *")
+      (re-matches #"[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)?" s) (column-ref! s "排序字段")
+      :else (quote-ident (alias! s "排序字段")))))
+
+(defn- parse-sort! [text]
+  (let [items (split-lines text)]
+    (when (empty? items) (fail 422 "pipeline.sort" "请填写排序字段, 如 销售额 DESC"))
+    (mapv (fn [line]
+            (let [[_ col dir] (re-matches #"(?i)^(.+?)(?:\s+(asc|desc))?$" line)
+                  dir (if (= "desc" (str/lower-case (or dir "asc"))) "DESC" "ASC")]
+              (str (sort-ref! col) " " dir)))
+          items)))
+
+(defn- source-sql [config]
+  (let [ds (text (:datasource config))
+        schema (text (:schema_name config))
+        table (text (:table config))]
+    (when-not (valid-ident? ds) (fail 422 "pipeline.source" "请选择数据源"))
+    (when (and schema (not (valid-ident? schema)))
+      (fail 422 "pipeline.source" (str "schema 不合法: " schema)))
+    (when-not (valid-ident? table)
+      (fail 422 "pipeline.source" "请填写表名 (只允许字母、数字、下划线)"))
+    (str "SELECT * FROM " (str/join "." (remove nil? [ds schema table])))))
+
+(defn- join-sql [config inputs]
+  (let [how (case (str/lower-case (str (or (:how config) "inner")))
+              "left" "LEFT JOIN" "right" "RIGHT JOIN" "inner" "JOIN"
+              (fail 422 "pipeline.join" "关联方式只能是 inner / left / right"))
+        lk (text (:left_key config)) rk (text (:right_key config))]
+    (when-not (valid-ident? lk) (fail 422 "pipeline.join" "请填写左输入的关联键"))
+    (when-not (valid-ident? rk) (fail 422 "pipeline.join" "请填写右输入的关联键"))
+    (let [cols (if (str/blank? (str (:columns config)))
+                 "*"
+                 (str/join ", " (parse-columns! (:columns config) "关联输出列")))]
+      (str "SELECT " cols " FROM " (:left inputs) " lft " how " " (:right inputs)
+           " rgt ON lft." (quote-ident lk) " = rgt." (quote-ident rk)))))
+
+(defn- aggregate-sql [config input]
+  (let [groups (when-not (str/blank? (str (:group_by config)))
+                 (mapv #(column-ref! % "分组字段") (split-lines (:group_by config))))
+        metrics (parse-metrics! (:metrics config))]
+    (str "SELECT " (str/join ", " (concat groups metrics)) " FROM " input
+         (when (seq groups) (str " GROUP BY " (str/join ", " groups))))))
+
+(defn- sort-sql [config input]
+  (let [by (parse-sort! (:by config))
+        limit (clamp (:limit config) 1 max-rows-limit 1000)]
+    (str "SELECT * FROM " input " ORDER BY " (str/join ", " by) " LIMIT " limit)))
+
+(defn- node-sql [node inputs]
+  (let [c (:config node)]
+    (case (:type node)
+      "source" (source-sql c)
+      "filter" (str "SELECT * FROM " (:in inputs) " WHERE " (check-condition! (:condition c)))
+      "select" (str "SELECT " (str/join ", " (parse-columns! (:columns c) "选择列"))
+                    " FROM " (:in inputs))
+      "join" (join-sql c inputs)
+      "aggregate" (aggregate-sql c (:in inputs))
+      "sort" (sort-sql c (:in inputs))
+      "output" (str "SELECT * FROM " (:in inputs))
+      (fail 422 "pipeline.graph" (str "未知节点类型: " (:type node))))))
+
+(defn- declared-params [output]
+  (let [items (vec (or (get-in output [:config :params]) []))
+        params (mapv (fn [p]
+                       (let [nm (text (:name p))
+                             type (str/lower-case (str (or (text (:type p)) "string")))
+                             default (:default p)]
+                         (when-not (valid-ident? nm)
+                           (fail 422 "pipeline.param" "参数名只能包含字母、数字、下划线"))
+                         (when-not (contains? param-types type)
+                           (fail 422 "pipeline.param" (str "参数 " nm " 的类型只能是 string/integer/number/boolean")))
+                         {:name nm
+                          :type type
+                          :required (nil? default)
+                          :default default
+                          :description (or (text (:description p)) "")}))
+                     items)]
+    (when-not (= (count params) (count (distinct (map :name params))))
+      (fail 422 "pipeline.param" "参数名重复"))
+    params))
+
+(defn- sql-params [sql]
+  (set (map second (re-seq #"[:$]([A-Za-z_][A-Za-z0-9_]*)" sql))))
+
+(defn compile-graph
+  "把 DAG 编译成一条 CTE SQL; 返回 {:sql :sources :params}。"
+  [graph]
+  (validate-graph! graph)
+  (let [nodes (:nodes graph)
+        edges (:edges graph)
+        by-id (into {} (map (juxt :id identity)) nodes)
+        ins (group-by :target edges)
+        output (first (filter #(= "output" (:type %)) nodes))
+        ctes (volatile! [])
+        seen (volatile! {})
+        visiting (volatile! #{})]
+    (letfn [(emit! [node inputs]
+              (if-let [nm (get @seen (:id node))]
+                nm
+                (let [nm (str "n" (inc (count @ctes)))]
+                  (vswap! ctes conj [nm (node-sql node inputs)])
+                  (vswap! seen assoc (:id node) nm)
+                  nm)))
+            (visit [node]
+              (let [id (:id node)]
+                (when (contains? @visiting id)
+                  (graph-error! "编排图中存在环路"))
+                (if-let [nm (get @seen id)]
+                  nm
+                  (do
+                    (vswap! visiting conj id)
+                    (let [nm (case (:type node)
+                               "source" (emit! node {})
+                               "join" (let [es (vec (get ins id))
+                                            [l r] (sort-by #(case (:target_handle %) "left" 0 "right" 2 1) es)
+                                            ln (visit (by-id (:source l)))
+                                            rn (visit (by-id (:source r)))]
+                                        (emit! node {:left ln :right rn}))
+                               (let [in (first (get ins id))]
+                                 (emit! node {:in (visit (by-id (:source in)))})))]
+                      (vswap! visiting disj id)
+                      nm)))))]
+      (let [last-name (visit output)
+            sql (str "WITH " (str/join ",\n     " (map (fn [[nm s]] (str nm " AS (" s ")")) @ctes))
+                     "\nSELECT * FROM " last-name)
+            params (declared-params output)
+            declared (set (map :name params))
+            used (sql-params sql)]
+        (when-let [missing (seq (remove declared used))]
+          (fail 422 "pipeline.param" (str "SQL 参数 " (str/join ", " (sort missing)) " 未在输出节点声明")))
+        (when-let [unused (seq (remove used declared))]
+          (fail 422 "pipeline.param" (str "输出节点声明的参数 " (str/join ", " (sort unused)) " 未在编排中使用")))
+        {:sql sql
+         :sources (vec (sort (distinct (keep #(text (get-in % [:config :datasource])) nodes))))
+         :params params}))))
+
+;; ---------------------------------------------------------------- 权限 / 执行
+(defn- allowed-sources [query-fn user]
+  (let [grants (:datasource-grants (ask/load-policies query-fn tenant-id))]
+    (set (mapcat #(get grants %) (:roles user)))))
+
+(defn- check-sources! [query-fn user sources]
+  (let [known (into {} (map (juxt :code identity)) (query-fn :list-datasource-cards {:tenant_id tenant-id}))
+        allowed (allowed-sources query-fn user)]
+    (doseq [code sources]
+      (let [d (get known code)]
+        (when-not d (fail 422 "pipeline.source_unknown" (str "数据源不存在: " code)))
+        (when (= "disabled" (:status d)) (fail 422 "pipeline.source_disabled" (str "数据源已停用: " code)))
+        (when-not (contains? allowed code)
+          (fail 403 "pipeline.source_forbidden" (str "没有数据源 " code " 的访问权限")))))
+    (vec (distinct sources))))
+
+(defn- compile-and-validate [{:keys [ai query-fn]} user graph]
+  (let [{:keys [sql sources params]} (compile-graph graph)]
+    (when (empty? sources)
+      (fail 422 "pipeline.sources" "编排中没有可用的数据源节点"))
+    (let [sources (check-sources! query-fn user sources)
+          out (ai/federation-validate! ai {:sql sql :sources sources})
+          checked (vec (keep :code (:sources out)))]
+      {:sql sql
+       :sources (if (seq checked) checked sources)
+       :params params})))
+
+(defn- coerce-value [type v]
+  (cond
+    (nil? v) nil
+    (= type "integer") (try
+                         (long (if (number? v) v (parse-long (str v))))
+                         (catch Exception _ (fail 422 "pipeline.param" (str "参数应为整数: " v))))
+    (= type "number") (try
+                        (double (if (number? v) v (parse-double (str v))))
+                        (catch Exception _ (fail 422 "pipeline.param" (str "参数应为数字: " v))))
+    (= type "boolean") (case (str/lower-case (str v))
+                         ("true" "1") true
+                         ("false" "0") false
+                         (fail 422 "pipeline.param" (str "参数应为布尔值: " v)))
+    :else (str v)))
+
+(defn- typed-params [declared provided]
+  (let [provided (into {} (map (fn [[k v]] [(keyword (name k)) v]) (or provided {})))]
+    (into {}
+          (keep (fn [{:keys [name type default required]}]
+                  (let [k (keyword name)
+                        present? (contains? provided k)
+                        v (if present? (get provided k) default)]
+                    (when (and required (nil? v))
+                      (fail 422 "pipeline.param_missing" (str "缺少参数: " name)))
+                    (when (some? v) [k (coerce-value type v)]))))
+          declared)))
+
+(defn- execute! [{:keys [ai]} compiled params limit timeout]
+  (ai/federation-query! ai {:sql (:sql compiled)
+                            :sources (:sources compiled)
+                            :params (typed-params (:params compiled) params)
+                            :limit (clamp limit 1 max-rows-limit 200)
+                            :timeout_ms (clamp timeout 1000 120000 30000)}))
+
+;; ---------------------------------------------------------------- 管线 CRUD
+(defn- pipeline-view [row]
+  (-> row
+      (update :sources split-csv)
+      (update :description #(or % ""))
+      (update :status #(or % "draft"))))
+
+(defn- detail-view [row]
+  (let [v (pipeline-view row)]
+    (-> v
+        (assoc :graph (normalize-graph (:graph v)))
+        (dissoc :graph-frozen))))
+
+(defn- row! [query-fn id]
+  (or (query-fn :get-data-pipeline {:tenant_id tenant-id :id id})
+      (fail 404 "pipeline.not_found" "编排不存在")))
+
+(defn- ensure-visible! [query-fn user row]
+  (let [allowed (allowed-sources query-fn user)
+        missing (remove allowed (:sources (pipeline-view row)))]
+    (when (seq missing)
+      (fail 403 "pipeline.forbidden" (str "没有数据源访问权限: " (str/join "、" missing)))))
+  row)
+
+(defn list-all [{:keys [query-fn] :as deps} user]
+  (let [allowed (allowed-sources query-fn user)]
+    (->> (query-fn :list-data-pipelines {:tenant_id tenant-id})
+         (map pipeline-view)
+         (filter #(every? allowed (:sources %)))
+         vec)))
+
+(defn get-one [{:keys [query-fn] :as deps} user id]
+  (let [row (row! query-fn id)]
+    (ensure-visible! query-fn user row)
+    (detail-view row)))
+
+(defn- read-graph! [graph]
+  (let [g (normalize-graph graph)]
+    (validate-graph! g)
+    g))
+
+(defn create! [{:keys [query-fn] :as deps} user {:keys [code name description graph status]}]
+  (let [code (text code)
+        name (text name)]
+    (when-not (and code (re-matches code-re code))
+      (fail 422 "pipeline.code" "编码须为小写字母开头的 2–31 位字母、数字或下划线"))
+    (when-not name (fail 422 "pipeline.name" "请填写编排名称"))
+    (when-not (contains? pipeline-statuses (or status "draft"))
+      (fail 422 "pipeline.status" "状态只能是 draft / active / disabled"))
+    (when (query-fn :get-data-pipeline-by-code {:tenant_id tenant-id :code code})
+      (fail 409 "pipeline.conflict" (str "编排编码已存在: " code)))
+    (let [graph (read-graph! graph)
+          compiled (compile-and-validate deps user graph)
+          {:keys [id]} (query-fn :insert-data-pipeline!
+                                 {:tenant_id tenant-id :code code :name name
+                                  :description (or (text description) "")
+                                  :graph (->json graph) :sources (pg-array (:sources compiled))
+                                  :status (or status "draft") :user_id (:id user)})]
+      (audit! query-fn user "pipeline.create" id {:code code :sources (:sources compiled)})
+      (get-one deps user id))))
+
+(defn update! [{:keys [query-fn] :as deps} user id {:keys [code name description graph status]}]
+  (let [row (row! query-fn id)
+        _ (ensure-visible! query-fn user row)
+        code (or (text code) (:code row))]
+    (when-not (= code (:code row))
+      (fail 422 "pipeline.code_immutable" "编排编码不可修改"))
+    (let [graph (read-graph! graph)
+          compiled (compile-and-validate deps user graph)
+          status (or status (:status row))]
+      (when-not (contains? pipeline-statuses status)
+        (fail 422 "pipeline.status" "状态只能是 draft / active / disabled"))
+      (query-fn :update-data-pipeline!
+                {:tenant_id tenant-id :id id :code code
+                 :name (or (text name) (:name row))
+                 :description (if (nil? description) (:description row) (or (text description) ""))
+                 :graph (->json graph) :sources (pg-array (:sources compiled))
+                 :status status :user_id (:id user)})
+      (audit! query-fn user "pipeline.update" id {:code code :sources (:sources compiled)})
+      (get-one deps user id))))
+
+(defn delete! [{:keys [query-fn] :as deps} user id]
+  (let [p (get-one deps user id)]
+    (query-fn :delete-data-pipeline! {:tenant_id tenant-id :id id})
+    (audit! query-fn user "pipeline.delete" id {:code (:code p)})
+    {:id id :code (:code p)}))
+
+;; ---------------------------------------------------------------- 预览 / 运行
+(defn preview
+  "试算未保存的画布: 编译 + 校验 + 联邦执行 (最多 100 行)。"
+  [{:keys [query-fn] :as deps} user {:keys [graph params limit]}]
+  (let [compiled (compile-and-validate deps user (read-graph! graph))
+        out (execute! deps compiled params (clamp limit 1 1000 100) 30000)]
+    (audit! query-fn user "pipeline.preview" nil
+            {:sources (:sources compiled) :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)})
+    (assoc out :sql (:sql compiled) :sql_params (:params compiled) :sources (:sources compiled))))
+
+(defn run-saved
+  "按已保存的编排执行 (内部使用/测试接口)。"
+  [{:keys [query-fn] :as deps} user id {:keys [params limit]}]
+  (let [p (get-one deps user id)
+        compiled (compile-and-validate deps user (:graph p))
+        out (execute! deps compiled params (clamp limit 1 max-rows-limit 200) 30000)]
+    (audit! query-fn user "pipeline.run" id
+            {:code (:code p) :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)})
+    (assoc out :sql (:sql compiled) :sources (:sources compiled))))
+
+;; ---------------------------------------------------------------- 发布 / 令牌
+(defn- api-view [row]
+  (-> row
+      (update :sources split-csv)
+      (update :description #(or % ""))
+      (update :params <-json)
+      (update :token_prefix #(or % ""))
+      (update :call_count #(or % 0))))
+
+(defn- published-apis [query-fn]
+  (->> (query-fn :list-data-apis {:tenant_id tenant-id})
+       (map api-view)
+       (filter #(= "published" (:status %)))
+       vec))
+
+(defn list-apis [{:keys [query-fn] :as deps} user]
+  (let [allowed (allowed-sources query-fn user)]
+    (->> (query-fn :list-data-apis {:tenant_id tenant-id})
+         (map api-view)
+         (filter #(every? allowed (:sources %)))
+         vec)))
+
+(defn get-api [{:keys [query-fn] :as deps} user id]
+  (let [row (or (query-fn :get-data-api {:tenant_id tenant-id :id id})
+                (fail 404 "api.not_found" "数据 API 不存在"))]
+    (ensure-visible! query-fn user {:sources (:sources (api-view row))})
+    (api-view row)))
+
+(defn publish! [{:keys [query-fn] :as deps} user id {:keys [slug name description max_rows timeout_ms]}]
+  (let [p (get-one deps user id)
+        compiled (compile-and-validate deps user (:graph p))
+        _ (when (empty? (:sources compiled))
+            (fail 422 "pipeline.sources" "编排中没有可用的数据源节点"))
+        slug (or (text slug) (:code p))]
+    (when-not (re-matches slug-re slug)
+      (fail 422 "api.slug" "API 路径须为小写字母开头的 2–49 位字母、数字、下划线或短横线"))
+    (when (contains? reserved-slugs slug)
+      (fail 422 "api.slug_reserved" (str "API 路径 " slug " 为系统保留字")))
+    (let [existing (query-fn :get-data-api-by-pipeline {:tenant_id tenant-id :pipeline_id id})
+          token (when-not existing (new-token))
+          token-hash (if token (token-hash token) (:token_hash existing))
+          token-prefix (if token (token-prefix token) (:token_prefix existing))
+          name (or (text name) (:name p))
+          api-id (try
+                   (:id (query-fn :upsert-data-api!
+                                  {:tenant_id tenant-id :pipeline_id id :slug slug :name name
+                                   :description (or (text description) (:description p) "")
+                                   :graph (->json (:graph p)) :sql_text (:sql compiled)
+                                   :sources (pg-array (:sources compiled))
+                                   :params (->json (:params compiled))
+                                   :max_rows (clamp max_rows 1 max-rows-limit 1000)
+                                   :timeout_ms (clamp timeout_ms 1000 120000 30000)
+                                   :token_hash token-hash :token_prefix token-prefix
+                                   :user_id (:id user)}))
+                   (catch org.postgresql.util.PSQLException e
+                     (if (= "23505" (.getSQLState e))
+                       (fail 409 "api.conflict" (str "API 路径已被占用: " slug))
+                       (throw e))))
+          api (api-view (query-fn :get-data-api {:tenant_id tenant-id :id api-id}))]
+      (audit! query-fn user "pipeline.publish" id
+              {:code (:code p) :slug slug :version (:version api)})
+      (cond-> api
+        token (assoc :token token)))))
+
+(defn rotate-token! [{:keys [query-fn] :as deps} user id]
+  (let [api (get-api deps user id)
+        token (new-token)]
+    (query-fn :update-data-api-token! {:tenant_id tenant-id :id id
+                                      :token_hash (token-hash token) :token_prefix (token-prefix token)})
+    (audit! query-fn user "pipeline.token_rotate" (:pipeline_id api) {:slug (:slug api)})
+    {:api (assoc api :token_prefix (token-prefix token)) :token token}))
+
+(defn set-api-status! [{:keys [query-fn] :as deps} user id status]
+  (let [api (get-api deps user id)]
+    (when-not (contains? api-statuses status)
+      (fail 422 "api.status" "API 状态只能是 published / disabled"))
+    (query-fn :set-data-api-status! {:tenant_id tenant-id :id id :status status})
+    (audit! query-fn user "pipeline.api_status" (:pipeline_id api) {:slug (:slug api) :status status})
+    (assoc api :status status)))
+
+;; ---------------------------------------------------------------- 对外调用
+(defn- rows->csv [columns rows]
+  (let [cell (fn [v]
+               (let [s (cond
+                         (nil? v) ""
+                         (double? v) (str (bigdec v))
+                         :else (str v))]
+                 (if (re-find #"[\",\n\r]" s)
+                   (str "\"" (str/replace s "\"" "\"\"") "\"")
+                   s)))]
+    (str "\uFEFF"
+         (str/join "\n" (cons (str/join "," (map #(cell (or (:name %) %)) columns))
+                              (map #(str/join "," (map cell %)) rows)))
+         "\n")))
+
+(defn call-published!
+  "按发布快照执行; 返回查询结果 (format=csv 时附带 :csv)。"
+  [{:keys [query-fn ai] :as deps} {:keys [slug token params limit format]}]
+  (let [row (query-fn :get-data-api-by-slug {:tenant_id tenant-id :slug slug})]
+    (when-not row
+      (fail 401 "api.not_found" "API 不存在或令牌无效"))
+    (when-not (= "published" (:status row))
+      (fail 403 "api.disabled" "API 已停用"))
+    (when-not (token-valid? token (:token_hash row))
+      (fail 401 "api.unauthorized" "令牌无效"))
+    (let [declared (<-json (:params row))
+          p (typed-params declared params)
+          lim (clamp limit 1 (:max_rows row) (:max_rows row))
+          out (ai/federation-query! ai {:sql (:sql_text row)
+                                        :sources (split-csv (:sources row))
+                                        :params p :limit lim :timeout_ms (:timeout_ms row)})]
+      (query-fn :touch-data-api! {:id (:id row)})
+      (query-fn :audit! {:tenant_id tenant-id :actor_id (:published_by row) :action "data_api.call"
+                         :object_type "data_api" :object_id (str (:id row))
+                         :detail (->json {:slug slug :row_count (:row_count out)
+                                          :elapsed_ms (:elapsed_ms out)}) :trace_id nil})
+      (cond-> (assoc out :api {:slug (:slug row) :name (:name row) :version (:version row)
+                               :published_at (:published_at row)})
+        (= "csv" (some-> format str/lower-case)) (assoc :csv (rows->csv (:columns out) (:rows out)))))))
+
+;; ---------------------------------------------------------------- 在线文档
+(defn- esc [x]
+  (str/escape (str (or x "")) {\& "&amp;" \< "&lt;" \> "&gt;" \" "&quot;" \' "&#39;"}))
+
+(defn- param-type-label [t]
+  (case t "integer" "整数" "number" "数字" "boolean" "布尔" "string" "字符串" (or t "字符串")))
+
+(defn- param-table [ps]
+  (when (seq ps)
+    (str "<table class=\"pt\"><thead><tr><th>参数</th><th>类型</th><th>必填</th><th>默认值</th><th>说明</th></tr></thead><tbody>"
+         (apply str
+                (for [p ps]
+                  (str "<tr><td><code>" (esc (:name p)) "</code></td><td>" (esc (param-type-label (:type p)))
+                       "</td><td>" (if (:required p) "是" "否") "</td><td>"
+                       (esc (if (nil? (:default p)) "—" (:default p)))
+                       "</td><td>" (esc (:description p)) "</td></tr>")))
+         "</tbody></table>")))
+
+(defn- try-form [api]
+  (let [ps (:params api)]
+    (str "<div class=\"try\" data-slug=\"" (esc (:slug api)) "\">"
+         "<div class=\"try-title\">在线调试</div>"
+         (apply str
+                (for [p ps]
+                  (str "<label>" (esc (:name p)) " <span class=\"muted\">" (esc (param-type-label (:type p)))
+                       (when (:required p) " · 必填") "</span>"
+                       "<input class=\"try-param\" data-name=\"" (esc (:name p)) "\" value=\""
+                       (esc (if (nil? (:default p)) "" (:default p))) "\" placeholder=\""
+                       (esc (:description p)) "\"></label>")))
+         "<button type=\"button\" class=\"try-run\">调用 API</button>"
+         "<pre class=\"try-out\">等待调用…</pre></div>")))
+
+(defn- api-card [api]
+  (let [url (str "/api/open/v1/" (:slug api))
+        params (:params api)
+        qs (str/join "&" (map (fn [p] (str (:name p) "=…")) (remove #(nil? (:default %)) params)))
+        curl (str "curl -H \"Authorization: Bearer $DATA_API_TOKEN\" \\\n  \""
+                  url (when (seq qs) (str "?" qs)) "\"")]
+    (str "<section class=\"api\" id=\"api-" (esc (:slug api)) "\">"
+         "<div class=\"api-head\"><div><h2>" (esc (:name api)) "</h2>"
+         "<div class=\"slug\"><span class=\"method\">GET</span><code>" (esc url) "</code></div></div>"
+         "<div class=\"meta\">v" (esc (:version api)) " · 版本 " (esc (:version api))
+         " · 最多 " (esc (:max_rows api)) " 行</div></div>"
+         (when (seq (str (:description api)))
+           (str "<p class=\"desc\">" (esc (:description api)) "</p>"))
+         "<div class=\"auth\"><b>认证</b> <code>Authorization: Bearer &lt;令牌&gt;</code> "
+         "（在「编排与 API」页面发布后获取；POST 请求体为 JSON，也可继续用查询参数）</div>"
+         (or (param-table params) "<p class=\"muted\">无参数。</p>")
+         "<pre class=\"curl\">" (esc curl) "</pre>"
+         (try-form api)
+         "</section>")))
+
+(def ^:private docs-css
+  (str "body{margin:0;font:14px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;color:#1f2329;background:#f5f6f8}"
+       "header{background:#0f1b3d;color:#fff;padding:34px 48px}header h1{margin:0 0 6px;font-size:26px}"
+       "header p{margin:0;color:#b9c3dc}.wrap{max-width:980px;margin:0 auto;padding:24px 48px 64px}"
+       ".toolbar{display:flex;gap:16px;align-items:center;margin:18px 0;color:#646a73}"
+       ".toolbar input{flex:1;padding:8px 10px;border:1px solid #d0d5dd;border-radius:6px}"
+       ".toolbar a{color:#1f4fd8;text-decoration:none}"
+       ".api{background:#fff;border:1px solid #e5e6eb;border-radius:10px;padding:22px 24px;margin:18px 0}"
+       ".api-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}"
+       ".api h2{margin:0 0 8px;font-size:19px}.meta{color:#8a94a6;font-size:12px;white-space:nowrap}"
+       ".slug{display:flex;align-items:center;gap:8px}.method{background:#e8f0ff;color:#1f4fd8;font-weight:600;border-radius:4px;padding:1px 7px;font-size:12px}"
+       ".slug code{color:#1f2329}.desc{color:#4e5969}.auth{background:#f7f8fa;border-radius:6px;padding:9px 12px;color:#4e5969;font-size:13px;margin:12px 0}"
+       ".pt{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}.pt th,.pt td{border:1px solid #e5e6eb;padding:7px 10px;text-align:left}"
+       ".pt th{background:#f7f8fa;color:#4e5969;font-weight:500}.curl{background:#0f1b3d;color:#d7e0f7;border-radius:8px;padding:14px 16px;overflow:auto;font-size:12.5px}"
+       ".try{margin-top:16px;border-top:1px dashed #d9dde3;padding-top:14px}.try-title{font-weight:600;margin-bottom:8px}"
+       ".try label{display:block;margin:8px 0;color:#4e5969}.try input{padding:7px 9px;border:1px solid #d0d5dd;border-radius:6px;margin-left:8px;min-width:220px}"
+       ".try-run{margin-top:8px;background:#1f4fd8;color:#fff;border:0;border-radius:6px;padding:8px 18px;cursor:pointer}"
+       ".try-out{background:#f7f8fa;border:1px solid #e5e6eb;border-radius:6px;padding:12px;min-height:40px;overflow:auto;font-size:12.5px}"
+       ".muted{color:#8a94a6}.empty{background:#fff;border:1px dashed #d0d5dd;border-radius:10px;padding:24px;color:#8a94a6}"))
+
+(def ^:private docs-js
+  (str "(function(){"
+       "var token=document.getElementById('token');"
+       "var saved=localStorage.getItem('askdata_api_token');if(saved&&token)token.value=saved;"
+       "if(token)token.addEventListener('change',function(){localStorage.setItem('askdata_api_token',token.value)});"
+       "function render(v){return typeof v==='string'?v:JSON.stringify(v,null,2)}"
+       "document.querySelectorAll('.try').forEach(function(box){"
+       "box.querySelector('.try-run').addEventListener('click',function(){"
+       "var slug=box.getAttribute('data-slug'),out=box.querySelector('.try-out');"
+       "var params={};box.querySelectorAll('.try-param').forEach(function(i){var v=i.value.trim();if(v!=='')params[i.getAttribute('data-name')]=v});"
+       "out.textContent='请求中…';"
+       "fetch('/api/open/v1/'+slug,{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+(token?token.value.trim():'')},body:JSON.stringify({params:params})})"
+       ".then(function(r){return r.text().then(function(t){return {ok:r.ok,status:r.status,body:t}})}).then(function(r){"
+       "try{r.body=JSON.parse(r.body)}catch(e){};out.textContent=(r.ok?'':'HTTP '+r.status+'\\n')+render(r.body)})"
+       ".catch(function(e){out.textContent='请求失败: '+e})});});})();"))
+
+(defn docs-html
+  "自包含的数据 API 在线文档 (无需登录, 只展示已发布的 API 元数据)。"
+  [{:keys [query-fn]}]
+  (let [apis (published-apis query-fn)]
+    (str "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+         "<title>智治引擎 · 数据 API 文档</title><style>" docs-css "</style></head><body>"
+         "<header><h1>智治引擎 · 数据 API</h1>"
+         "<p>由拖拽编排自动发布的只读数据接口。所有请求需携带 Bearer 令牌。</p></header>"
+         "<div class=\"wrap\"><div class=\"toolbar\">"
+         "<input id=\"token\" type=\"password\" placeholder=\"粘贴发布时生成的 API 令牌 (ask_…)，仅保存在本机浏览器\">"
+         "<a href=\"/api/open/openapi.json\" target=\"_blank\">OpenAPI JSON</a>"
+         "<span>" (count apis) " 个已发布接口</span></div>"
+         (if (seq apis)
+           (apply str (map api-card apis))
+           "<div class=\"empty\">还没有发布的数据 API。在「编排与 API」页面完成编排后点击「发布」。</div>")
+         "</div><script>" docs-js "</script></body></html>")))
+
+(defn- param-schema [p]
+  (let [t (case (:type p)
+            "integer" "integer"
+            "number" "number"
+            "boolean" "boolean"
+            "string")]
+    (cond-> {:type t}
+      (some? (:default p)) (assoc :default (:default p)))))
+
+(defn- openapi-param [p]
+  {:name (:name p)
+   :in "query"
+   :required (boolean (:required p))
+   :description (or (:description p) "")
+   :schema (param-schema p)})
+
+(defn- openapi-operation [method api]
+  (let [params (vec (:params api))
+        props (into {} (map (fn [p] [(:name p) (param-schema p)]) params))
+        base {:operationId (str method "_" (str/replace (:slug api) "-" "_"))
+              :summary (:name api)
+              :description (:description api)
+              :tags ["data-api"]
+              :security [{:bearerAuth []}]
+              :responses {"200" {:description "查询结果"
+                                 :content {"application/json" {:schema {:type "object"}}}}
+                          "401" {:description "缺少或无效令牌"}}}]
+    (if (= method "get")
+      (assoc base :parameters (mapv openapi-param params))
+      (assoc base :requestBody
+             {:required false
+              :content {"application/json"
+                        {:schema {:type "object" :properties props}}}}))))
+
+(defn openapi
+  "OpenAPI 3.1 描述 (只包含已发布 API)。"
+  [{:keys [query-fn]} base-url]
+  (let [apis (published-apis query-fn)]
+    {:openapi "3.1.0"
+     :info {:title "智治引擎 数据 API"
+            :version "1.0.0"
+            :description "拖拽编排发布的数据接口; 使用 Bearer 令牌访问。"}
+     :servers [{:url (or base-url "")}]
+     :tags [{:name "data-api" :description "已发布的数据 API"}]
+     :paths (into {}
+                  (map (fn [api]
+                         [(str "/api/open/v1/" (:slug api))
+                          {:get (openapi-operation "get" api)
+                           :post (openapi-operation "post" api)}]))
+                  apis)
+     :components {:securitySchemes {:bearerAuth {:type "http" :scheme "bearer"}}}}))

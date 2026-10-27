@@ -139,8 +139,10 @@
    :eye icons/EyeOutlined
    :bulb icons/BulbOutlined
    :warning icons/ExclamationCircleOutlined
-   :file icons/FileTextOutlined
-   :file-pdf icons/FilePdfOutlined
+   :flow icons/NodeIndexOutlined
+   :api icons/ApiOutlined
+   :copy icons/CopyOutlined
+   :file icons/FileTextOutlined   :file-pdf icons/FilePdfOutlined
    :file-word icons/FileWordOutlined
    :file-excel icons/FileExcelOutlined
    :file-ppt icons/FilePptOutlined
