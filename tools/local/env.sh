@@ -9,6 +9,9 @@ COMPOSE_FILE="$LOCAL/compose.yml"
 # ---- 端口 (数据库只绑定 127.0.0.1; 用不常见的端口, 避免和本机已有的 PostgreSQL / MySQL 冲突)
 : "${PG_PORT:=55432}"
 : "${MYSQL_PORT:=53306}"
+: "${NEO4J_PORT:=57687}"
+: "${NEO4J_HTTP_PORT:=57474}"
+: "${NEO4J_PASSWORD:=askdata-local}"
 : "${CORE_PORT:=3000}"
 : "${AI_PORT:=8100}"
 : "${APP_NREPL_PORT:=7001}"             # Core 进程内的 nREPL, 编辑器可以连接
@@ -32,6 +35,7 @@ COMPOSE_FILE="$LOCAL/compose.yml"
 VENV="$ROOT/services/ai/.venv"
 
 export PG_PORT MYSQL_PORT PG_SUPER_PASSWORD MYSQL_ROOT_PASSWORD
+export NEO4J_PORT NEO4J_HTTP_PORT NEO4J_PASSWORD
 
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✓ \033[0m %s\n' "$*"; }

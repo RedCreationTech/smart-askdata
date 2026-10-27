@@ -33,7 +33,13 @@
   (parse-run! [this req] "沙箱运行解析代码: {:code :text} → {:columns :rows :logs}")
   (parse-load! [this req] "解析结果落库: {:datasource :table :columns :rows :create} → {:total_rows}")
   (federation-validate! [this req] "联邦视图 SQL 校验: {:sql :sources} → {:sql :params :sources [{:code :type :label :tables}]}")
-  (federation-query! [this req] "跨源联邦查询: {:sql :sources :params :limit :timeout_ms} → {:columns :rows :row_count :truncated :sources :warnings}"))
+  (federation-query! [this req] "跨源联邦查询: {:sql :sources :params :limit :timeout_ms} → {:columns :rows :row_count :truncated :sources :warnings}")
+  (graph-overview! [this req] "图概览: {:datasource} → {:nodes :relationships :labels :relationship_types}")
+  (graph-search! [this req] "实体检索: {:datasource :label :keyword :limit} → {:items [node]}")
+  (graph-neighbors! [this req] "邻居展开: {:datasource :node_id :depth :limit} → {:root :nodes :edges}")
+  (graph-path! [this req] "最短路径: {:datasource :from_id :to_id :max_depth} → {:found :nodes :edges :length}")
+  (graph-communities! [this req] "社区发现: {:datasource :label :limit :min_size} → {:algorithm :modularity :communities :assignment :nodes :edges}")
+  (graph-cypher! [this req] "只读 Cypher: {:datasource :cypher :params :limit} → {:columns :rows :row_count :truncated}"))
 
 (defn- decode [s] (json/read-value s json/keyword-keys-object-mapper))
 
@@ -84,6 +90,12 @@
   (parse-load! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/parse/load" req nil))
   (federation-validate! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/federation/validate" req nil))
   (federation-query! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/federation/query" req nil))
+  (graph-overview! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/overview" req nil))
+  (graph-search! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/search" req nil))
+  (graph-neighbors! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/neighbors" req nil))
+  (graph-path! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/shortest-path" req nil))
+  (graph-communities! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/graph/communities" req nil))
+  (graph-cypher! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/cypher" req nil))
   (health! [_]
     (let [{:keys [base-url http]} opts
           resp (hc/get (str base-url "/internal/v1/health") {:http-client http :timeout 5000 :throw-exceptions? false})]

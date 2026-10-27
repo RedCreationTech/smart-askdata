@@ -3,6 +3,7 @@
     [hongchuang.askdata.web.controllers.askdata :as c]
     [hongchuang.askdata.web.controllers.datasource :as dsc]
     [hongchuang.askdata.web.controllers.federation :as fedc]
+    [hongchuang.askdata.web.controllers.graphmine :as gmc]
     [hongchuang.askdata.web.controllers.health :as health]
     [hongchuang.askdata.web.controllers.semantic :as sm]
     [hongchuang.askdata.web.controllers.eval :as evc]
@@ -98,6 +99,33 @@
 (def FederationViewQuery [:map
                           [:params {:optional true} [:maybe AnyMap]]
                           [:limit {:optional true} [:maybe :int]]])
+
+(def GraphOverview [:map [:datasource :string]])
+(def GraphSearch [:map
+                  [:datasource :string]
+                  [:label {:optional true} [:maybe :string]]
+                  [:keyword {:optional true} [:maybe :string]]
+                  [:limit {:optional true} [:maybe :int]]])
+(def GraphNeighbors [:map
+                     [:datasource :string]
+                     [:node_id :string]
+                     [:depth {:optional true} [:maybe :int]]
+                     [:limit {:optional true} [:maybe :int]]])
+(def GraphPath [:map
+                [:datasource :string]
+                [:from_id :string]
+                [:to_id :string]
+                [:max_depth {:optional true} [:maybe :int]]])
+(def GraphCommunities [:map
+                       [:datasource :string]
+                       [:label {:optional true} [:maybe :string]]
+                       [:limit {:optional true} [:maybe :int]]
+                       [:min_size {:optional true} [:maybe :int]]])
+(def GraphCypher [:map
+                  [:datasource :string]
+                  [:cypher :string]
+                  [:params {:optional true} [:maybe AnyMap]]
+                  [:limit {:optional true} [:maybe :int]]])
 
 (defn api-routes [opts]
   (let [h (fn [f] (fn [req] (f opts req)))]
@@ -254,6 +282,14 @@
       ["/federation/views/:id/query" {:post {:parameters {:body FederationViewQuery} :handler (h #'fedc/query-view)}}]
       ["/federation/validate" {:post {:parameters {:body FederationValidate} :handler (h #'fedc/validate-sql)}}]
       ["/federation/preview" {:post {:parameters {:body FederationQuery} :handler (h #'fedc/preview)}}]
+      ;; 图关系挖掘 (智治引擎 M5, 指标5)
+      ["/graphmine/datasources" {:get {:handler (h #'gmc/datasources)}}]
+      ["/graphmine/overview" {:post {:parameters {:body GraphOverview} :handler (h #'gmc/overview)}}]
+      ["/graphmine/search" {:post {:parameters {:body GraphSearch} :handler (h #'gmc/search)}}]
+      ["/graphmine/neighbors" {:post {:parameters {:body GraphNeighbors} :handler (h #'gmc/neighbors)}}]
+      ["/graphmine/shortest-path" {:post {:parameters {:body GraphPath} :handler (h #'gmc/shortest-path)}}]
+      ["/graphmine/communities" {:post {:parameters {:body GraphCommunities} :handler (h #'gmc/communities)}}]
+      ["/graphmine/cypher" {:post {:parameters {:body GraphCypher} :handler (h #'gmc/run-cypher)}}]
       ;; 数据源 (05 §2.4)
       ["/datasources" {:get {:handler (h #'dsc/list-datasources)}
                        :post {:parameters {:body DatasourceIn} :handler (h #'dsc/create-datasource)}}]

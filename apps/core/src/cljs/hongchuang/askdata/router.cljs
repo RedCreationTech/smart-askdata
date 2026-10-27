@@ -11,6 +11,7 @@
    ["/sources/:id" {:name :source}]
    ["/parse" {:name :parse}]
    ["/federation" {:name :federation}]
+   ["/graph-mine" {:name :graphmine}]
    ["/kb" {:name :kb}]
    ["/model/datasets" {:name :datasets}]
    ["/model/metrics" {:name :metrics}]
@@ -27,7 +28,7 @@
 (def page-perms {:sources "model.edit" :source "model.edit" :parse "model.edit" :kb "kb.manage" :datasets "model.edit" :terms "model.edit" :eval "eval.run"
                  :runs "eval.run" :users "policy.manage" :policies "policy.manage" :audit "audit.read"
                  :metrics "model.edit" :metric "model.edit" :graph "model.edit" :releases "model.edit"
-                 :federation "ask"})
+                 :federation "ask" :graphmine "ask"})
 
 (def section
   "菜单高亮用的页面分组"

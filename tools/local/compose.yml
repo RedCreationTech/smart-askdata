@@ -1,6 +1,7 @@
 # 本地运行用的数据库 (tools/local/up.sh 启动, down.sh 停止):
 #   pg      PostgreSQL 16 + pgvector: 元数据库 askdata_dev 与 Demo ERP 库 demo_erp
 #   mariadb MariaDB 11.4: Demo MES 库 demo_mes
+#   neo4j   Neo4j 5 Community: Demo 质量追溯知识图谱 (智治引擎 M5)
 # 端口只绑定 127.0.0.1; 数据保存在 Docker 卷里, down.sh --purge 才会删除。
 name: askdata-local
 
@@ -34,6 +35,24 @@ services:
       timeout: 5s
       retries: 90
 
+  neo4j:
+    image: neo4j:5-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-askdata-local}
+      DEMO_PASSWORD: ${NEO4J_PASSWORD:-askdata-local}
+      NEO4J_server_memory_heap_max__size: 512m
+    ports:
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-57474}:7474"
+      - "127.0.0.1:${NEO4J_PORT:-57687}:7687"
+    volumes:
+      - neo4jdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$$DEMO_PASSWORD\" 'RETURN 1' >/dev/null 2>&1 || exit 1"]
+      interval: 3s
+      timeout: 10s
+      retries: 60
+
 volumes:
   pgdata:
   mysqldata:
+  neo4jdata:

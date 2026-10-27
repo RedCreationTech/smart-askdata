@@ -201,11 +201,19 @@ elif [ -z "${HF_ENDPOINT:-}" ] && ! curl -s -m 5 -o /dev/null https://huggingfac
 fi
 ok "Python 依赖已安装"
 
+say "初始化 Demo 图数据 (Neo4j :$NEO4J_PORT)"
+if NEO4J_URI="bolt://127.0.0.1:$NEO4J_PORT" NEO4J_USER=neo4j NEO4J_PASSWORD="$NEO4J_PASSWORD" \
+   "$VENV/bin/python" demo/generate_graph.py > "$RUN/graph.log" 2>&1; then
+  ok "$(tail -n 1 "$RUN/graph.log")"
+else
+  warn "图数据初始化失败 (Neo4j 未就绪?), 详见 $RUN/graph.log"
+fi
+
 export AI_PLANE_TOKEN="${AI_PLANE_TOKEN:-dev-ai-plane-token}"
 export PLAN_SIGNING_KEY="${PLAN_SIGNING_KEY:-dev-plan-signing-key-change-me}"
 export ASKDATA_AS_OF
 export ASKDATA_META_DSN="host=127.0.0.1 port=$PG_PORT dbname=$ASKDATA_DB user=askdata password=askdata"
-export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"mes\":{\"type\":\"mysql\",\"host\":\"127.0.0.1\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"}}"
+export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"mes\":{\"type\":\"mysql\",\"host\":\"127.0.0.1\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"kg\":{\"type\":\"neo4j\",\"uri\":\"bolt://127.0.0.1:$NEO4J_PORT\",\"user\":\"neo4j\",\"password\":\"$NEO4J_PASSWORD\"}}"
 if [ -n "${DEEPSEEK_API_KEY:-}" ] && [ -z "${ASKDATA_LLM_PROVIDER:-}" ]; then
   export ASKDATA_LLM_PROVIDER=openai ASKDATA_LLM_BASE_URL=https://api.deepseek.com/v1 ASKDATA_LLM_MODEL=deepseek-chat
   export ASKDATA_LLM_API_KEY="$DEEPSEEK_API_KEY"
@@ -260,6 +268,8 @@ UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0
 WHERE code = 'mes';
 UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0.1', 'port', $PG_PORT, 'database', '$QMS_DB')
 WHERE code = 'qms';
+UPDATE askdata.datasource SET conn = conn || jsonb_build_object('uri', concat('bolt://127.0.0.1:', $NEO4J_PORT))
+WHERE code = 'kg';
 SQL
 ok "Core 已启动, Demo 语义模型与账号已就绪"
 

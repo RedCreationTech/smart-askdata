@@ -14,6 +14,7 @@ dependencies = [
   "pymysql>=1.1",
   "neo4j>=5.14",      # 智治引擎 M1: Neo4j 图数据源
   "duckdb>=1.1",      # 智治引擎 M4: 跨源联邦查询引擎 (postgres_scanner / mysql_scanner)
+  "networkx>=3.3",    # 智治引擎 M5: 社区发现 (Louvain)
   "pyyaml>=6",
   "numpy>=1.26",
   "fastembed>=0.4",   # 本地向量模型 (BAAI/bge-small-zh-v1.5, ONNX); 可用 ASKDATA_EMBED=off 关闭

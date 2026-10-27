@@ -93,6 +93,7 @@
   {:ask icons/MessageOutlined
    :metric icons/BarChartOutlined
    :graph icons/ApartmentOutlined
+   :cluster icons/ClusterOutlined
    :release icons/BranchesOutlined
    :plus icons/PlusOutlined
    :send icons/SendOutlined

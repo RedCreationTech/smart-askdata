@@ -29,6 +29,7 @@ from pydantic import BaseModel
 from askdata import connectors
 from askdata import datasource as ds_mod
 from askdata import federation as fed
+from askdata import graphmine as gm
 from askdata import labeling
 from askdata.kb import answer as kb_answer
 from askdata.kb import extract as kb_extract
@@ -686,6 +687,93 @@ def federation_query(req: FederationRequest):
                          limit=req.limit, timeout_ms=req.timeout_ms, mode=req.mode)
     except fed.FederationError as e:
         raise ApiError(_federation_status(e.code), e.code, e.message)
+
+
+# ============================================================================ 图关系挖掘 (指标 5)
+class GraphSource(BaseModel):
+    datasource: str
+
+
+class GraphSearch(BaseModel):
+    datasource: str
+    label: str = ""
+    keyword: str = ""
+    limit: int = 20
+
+
+class GraphNeighbors(BaseModel):
+    datasource: str
+    node_id: str
+    depth: int = 1
+    limit: int = 300
+
+
+class GraphPath(BaseModel):
+    datasource: str
+    from_id: str
+    to_id: str
+    max_depth: int = 10
+
+
+class GraphCommunities(BaseModel):
+    datasource: str
+    label: str = ""
+    limit: int = 600
+    min_size: int = 2
+
+
+class GraphCypher(BaseModel):
+    datasource: str
+    cypher: str
+    params: dict[str, Any] = {}
+    limit: int = 200
+
+
+def _graph_status(code: str) -> int:
+    if code == "graph.datasource_not_found" or code == "graph.node_not_found":
+        return 404
+    if code in ("graph.connect_failed", "graph.driver_missing", "graph.networkx_missing"):
+        return 502
+    return 422
+
+
+def _graph_call(fn, *args, **kwargs):
+    try:
+        return fn(get_store().conns, *args, **kwargs)
+    except gm.GraphMineError as e:
+        raise ApiError(_graph_status(e.code), e.code, e.message, **e.details)
+    except Exception as e:  # noqa: BLE001
+        raise ApiError(502, "graph.error", ds_mod._err(e))
+
+
+@app.post("/internal/v1/graph/overview", dependencies=[Depends(auth)])
+def graph_overview(req: GraphSource):
+    return _graph_call(gm.overview, req.datasource)
+
+
+@app.post("/internal/v1/graph/search", dependencies=[Depends(auth)])
+def graph_search(req: GraphSearch):
+    return _graph_call(gm.search, req.datasource, label=req.label, keyword=req.keyword, limit=req.limit)
+
+
+@app.post("/internal/v1/graph/neighbors", dependencies=[Depends(auth)])
+def graph_neighbors(req: GraphNeighbors):
+    return _graph_call(gm.neighbors, req.datasource, req.node_id, depth=req.depth, limit=req.limit)
+
+
+@app.post("/internal/v1/graph/shortest-path", dependencies=[Depends(auth)])
+def graph_shortest_path(req: GraphPath):
+    return _graph_call(gm.shortest_path, req.datasource, req.from_id, req.to_id, max_depth=req.max_depth)
+
+
+@app.post("/internal/v1/graph/communities", dependencies=[Depends(auth)])
+def graph_communities(req: GraphCommunities):
+    return _graph_call(gm.communities, req.datasource, label=req.label, limit=req.limit, min_size=req.min_size)
+
+
+@app.post("/internal/v1/graph/cypher", dependencies=[Depends(auth)])
+def graph_cypher(req: GraphCypher):
+    return _graph_call(gm.run_cypher, req.datasource, req.cypher, params=req.params, limit=req.limit)
 
 
 # ============================================================================ 知识库 (05 §3.6, 由 Core 调用)
