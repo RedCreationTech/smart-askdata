@@ -5,6 +5,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 LOCAL="$ROOT/tools/local"
 RUN="$LOCAL/.run"                       # pid 与日志
 COMPOSE_FILE="$LOCAL/compose.yml"
+ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方言)
 
 # ---- 端口 (数据库只绑定 127.0.0.1; 用不常见的端口, 避免和本机已有的 PostgreSQL / MySQL 冲突)
 : "${PG_PORT:=55432}"
@@ -15,6 +16,17 @@ COMPOSE_FILE="$LOCAL/compose.yml"
 : "${CORE_PORT:=3000}"
 : "${AI_PORT:=8100}"
 : "${APP_NREPL_PORT:=7001}"             # Core 进程内的 nREPL, 编辑器可以连接
+
+# ---- 待对接数据源靶实例 (zz-test.yml): 模拟客户现场的异构库, 供 指标1 (接入/采集/预览)、指标3 (方言建表)、指标4 (跨源整合) 验收
+: "${ZZ_PG_PORT:=15432}"
+: "${ZZ_MYSQL_PORT:=13306}"
+: "${ZZ_NEO4J_PORT:=17687}"
+: "${ZZ_NEO4J_HTTP_PORT:=17474}"
+: "${ZZ_KES_PORT:=25432}"
+: "${ZZ_DM_PORT:=15236}"
+: "${ZZ_PASSWORD:=zztest1234}"
+: "${ZZ_KES_PASSWORD:=$ZZ_PASSWORD}"
+: "${ZZ_DB:=zz}"                        # 五个 SQL 库共用的库名/用户名 (达梦为 SYSDBA 模式, 金仓为 SYSTEM)
 
 # ---- 数据库
 : "${USE_DOCKER:=1}"                    # 0 = 使用已有的 PostgreSQL / MySQL (见下面的 PG_* / MYSQL_*)
@@ -36,6 +48,12 @@ VENV="$ROOT/services/ai/.venv"
 
 export PG_PORT MYSQL_PORT PG_SUPER_PASSWORD MYSQL_ROOT_PASSWORD
 export NEO4J_PORT NEO4J_HTTP_PORT NEO4J_PASSWORD
+export ZZ_PG_PORT ZZ_MYSQL_PORT ZZ_NEO4J_PORT ZZ_NEO4J_HTTP_PORT ZZ_KES_PORT ZZ_DM_PORT
+export ZZ_PASSWORD ZZ_KES_PASSWORD ZZ_DB
+
+# SQLite 靶实例 (1-D2 新增数据源验证): 只是一个文件, 不需要容器
+: "${ZZ_SQLITE_FILE:=$RUN/zz-sqlite.db}"
+export ZZ_SQLITE_FILE
 
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✓ \033[0m %s\n' "$*"; }
@@ -47,6 +65,15 @@ compose() {
     docker compose -f "$COMPOSE_FILE" "$@"
   else
     docker-compose -f "$COMPOSE_FILE" "$@"
+  fi
+}
+
+# 数据源靶实例 (zz-test.yml) 的同一套 compose 包装
+zz_compose() {
+  if docker compose version >/dev/null 2>&1; then
+    docker compose -f "$ZZ_COMPOSE_FILE" "$@"
+  else
+    docker-compose -f "$ZZ_COMPOSE_FILE" "$@"
   fi
 }
 

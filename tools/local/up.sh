@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 一键在本机运行红创智能问数 (macOS / Linux):
-#   数据库 (Docker: PostgreSQL + pgvector, MariaDB) → Demo 数据 → AI Plane (Python) → 前端编译 → Core (Clojure) → 打开浏览器
+#   数据库 (Docker: PostgreSQL + pgvector, MariaDB) + 数据源靶实例 (Docker: PG/MySQL/金仓/达梦/Neo4j) → Demo 数据 → AI Plane (Python) → 前端编译 → Core (Clojure) → 打开浏览器
 #
 #   tools/local/up.sh                 # 首次运行会下载依赖 (Maven / npm / pip / Docker 镜像 / 向量模型), 约 10–20 分钟
 #   DEEPSEEK_API_KEY=sk-... tools/local/up.sh    # 可选: 启用大模型 (key 只放在进程环境变量里, 不写入任何文件)
@@ -109,6 +109,21 @@ if [ "$USE_DOCKER" = 1 ]; then
     port_busy "$MYSQL_PORT" && die "端口 $MYSQL_PORT 已被占用 (可以换一个: MYSQL_PORT=其他端口 tools/local/up.sh)"
   fi
   compose up -d --wait >/dev/null || die "数据库容器没有启动。若是拉取镜像失败 (pgvector/pgvector:pg16、mariadb:11.4), 可以在 OrbStack / Docker Desktop 设置里配置镜像加速后重试, 或设置 USE_DOCKER=0 使用本机已有的 PostgreSQL / MySQL"
+
+  # 待对接数据源靶实例 (五种方言): 指标1 接入/采集/预览、指标3 方言建表、指标4 跨源整合都要用到
+  if [ "${SKIP_ZZ:-0}" = 1 ]; then
+    warn "SKIP_ZZ=1: 未启动数据源靶实例 (zz-test), 方言兼容相关功能不可演示"
+  else
+    say "启动数据源靶实例 (zz-test: PG :$ZZ_PG_PORT · MySQL :$ZZ_MYSQL_PORT · 金仓 :$ZZ_KES_PORT · 达梦 :$ZZ_DM_PORT · Neo4j :$ZZ_NEO4J_PORT)"
+    if ! zz_compose ps --status running --services 2>/dev/null | grep -q '^dm$'; then
+      for port in "$ZZ_PG_PORT" "$ZZ_MYSQL_PORT" "$ZZ_KES_PORT" "$ZZ_DM_PORT" "$ZZ_NEO4J_PORT"; do
+        port_busy "$port" && die "端口 $port 已被占用 (这组端口可换: ZZ_PG_PORT / ZZ_MYSQL_PORT / ZZ_KES_PORT / ZZ_DM_PORT / ZZ_NEO4J_PORT)"
+      done
+    fi
+    # 达梦镜像只有 amd64, Apple 芯片上走模拟层, 首次初始化库要一两分钟; 金仓镜像 ~1 GB
+    zz_compose up -d --wait --timeout 420 >/dev/null \
+      || die "数据源靶实例没有全部就绪: 用 docker compose -f $ZZ_COMPOSE_FILE ps 看哪个容器不健康, 再看 docker logs zz-kes-test / zz-dm-test"
+  fi
 else
   say "使用本机数据库 (PostgreSQL $PG_HOST:$PG_PORT, MySQL $MYSQL_HOST:$MYSQL_PORT)"
   pg_val postgres "SELECT 1" >/dev/null || die "连不上 PostgreSQL (检查 PG_HOST / PG_PORT / PG_SUPER / PG_SUPER_PASSWORD)"
