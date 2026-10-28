@@ -1,5 +1,6 @@
 (ns hongchuang.askdata.events
   (:require
+   [clojure.string :as str]
    [hongchuang.askdata.model.form :as form]
    [hongchuang.askdata.router :as router]
    [hongchuang.askdata.run :as run]
@@ -10,6 +11,13 @@
 (def api "/api/v1")
 
 ;; ---------------------------------------------------------------- effects
+(defn- parse-body [t]
+  (when (seq t)
+    (try
+      (js->clj (js/JSON.parse t) :keywordize-keys true)
+      (catch :default e
+        {:error {:code "bad_response" :message (str "服务端返回的不是合法 JSON: " t)}}))))
+
 (rf/reg-fx
  :http
  (fn [{:keys [method url body on-ok on-err]}]
@@ -20,20 +28,46 @@
        (.then (fn [resp]
                 (-> (.text resp)
                     (.then (fn [t]
-                             (let [data (when (seq t) (js->clj (js/JSON.parse t) :keywordize-keys true))]
+                             (let [data (parse-body t)]
                                (if (.-ok resp)
                                  (when on-ok (rf/dispatch (conj on-ok data)))
-                                 (when on-err (rf/dispatch (conj on-err (assoc data :status (.-status resp))))))))))))
-       (.catch (fn [e] (when on-err (rf/dispatch (conj on-err {:error {:code "network" :message (str e)}}))))))))
+                                 (let [err (assoc data :status (.-status resp))]
+                                   (when (= 401 (.-status resp)) (rf/dispatch [::session-expired]))
+                                   (if on-err
+                                     (rf/dispatch (conj on-err err))
+                                     (rf/dispatch [::http-error err]))))))))))
+       (.catch (fn [e]
+                 (let [err {:error {:code "network" :message (str "网络请求失败: " e)}}]
+                   (if on-err
+                     (rf/dispatch (conj on-err err))
+                     (rf/dispatch [::http-error err]))))))))
 
 (rf/reg-fx
  :sse
  (fn [{:keys [url body tmp-id]}]
    (sse/open! {:url (str api url) :body body
                :on-event #(rf/dispatch [::sse-event tmp-id %])
-               :on-error #(rf/dispatch [::sse-event tmp-id {:event :error :data (or (:error %) %)}])})))
+               :on-error #(do (when (= 401 (:status %)) (rf/dispatch [::session-expired]))
+                             (rf/dispatch [::sse-event tmp-id {:event :error :data %}]))})))
 
 (rf/reg-fx :toast (fn [[kind text]] (ui/toast! kind text)))
+
+;; ---------------------------------------------------------------- 失败出口
+;; 后端任何一次失败都必须看得见: 没有 on-err 的请求走 ::http-error, 401 额外回到登录页。
+(rf/reg-event-fx
+ ::http-error
+ (fn [_ [_ {:keys [status error]}]]
+   {:fx [[:toast [:error (or (:message error)
+                             (str "请求失败" (when status (str " (" status ")"))))]]]}))
+
+(rf/reg-event-fx
+ ::session-expired
+ (fn [{:keys [db]} _]
+   ;; 只有"本来登录着"才算失效; 未登录时的 401 (首次 /me) 是正常状态, 不打扰用户。
+   (if (:user db)
+     {:db (assoc db :user nil)
+      :fx [[:toast [:warning "登录已失效, 请重新登录"]]]}
+     {})))
 
 ;; ---------------------------------------------------------------- 启动 / 登录
 (rf/reg-event-fx
@@ -157,21 +191,38 @@
 (rf/reg-event-fx
  ::ask
  (fn [{:keys [db]} [_ question]]
-   (let [q (some-> question .trim)]
+   (let [q (some-> question str/trim)]
      (when (seq q)
-       (if-let [conv (:active-conv db)]
-         (let [tmp (str "tmp_" (random-uuid))]
-           {:db (-> db (assoc :draft "") (add-pending tmp q))
-            :sse {:url (str "/conversations/" conv "/ask") :body {:question q} :tmp-id tmp}})
-         {:db (assoc db :draft "")
-          :http {:method "POST" :url "/conversations" :body {:title q} :on-ok [::conversation-created q]}})))))
+       (let [tmp (str "tmp_" (random-uuid))
+             from-composer? (= q (str/trim (or (:draft db) "")))
+             db (-> db
+                    (cond-> from-composer? (assoc :draft ""))
+                    (add-pending tmp q))]
+         (if-let [conv (:active-conv db)]
+           {:db db
+            :sse {:url (str "/conversations/" conv "/ask") :body {:question q} :tmp-id tmp}}
+           {:db db
+            :http {:method "POST" :url "/conversations" :body {:title q}
+                   :on-ok [::conversation-created tmp q]
+                   :on-err [::ask-failed tmp q from-composer?]}}))))))
 
 (rf/reg-event-fx
  ::conversation-created
- (fn [{:keys [db]} [_ q {:keys [id]}]]
+ (fn [{:keys [db]} [_ tmp q {:keys [id]}]]
    {:db (-> db (assoc :active-conv id)
             (update :conversations #(into [{:id id :title q}] %)))
-    :dispatch [::ask q]}))
+    :sse {:url (str "/conversations/" id "/ask") :body {:question q} :tmp-id tmp}}))
+
+;; 提问没发出去: 卡片上写明原因, 输入框里的文字还给用户。
+(rf/reg-event-fx
+ ::ask-failed
+ (fn [{:keys [db]} [_ tmp q from-composer? {:keys [error status]}]]
+   (let [msg (or (:message error) (str "提问没有发出" (when status (str " (" status ")"))))]
+     {:db (-> db
+              (cond-> from-composer? (assoc :draft q))
+              (assoc-in [:runs :by-id tmp :status] :error)
+              (assoc-in [:runs :by-id tmp :error] {:code (or (:code error) "unknown") :message msg}))
+      :fx [[:toast [:error msg]]]})))
 
 (rf/reg-event-fx
  ::rerun

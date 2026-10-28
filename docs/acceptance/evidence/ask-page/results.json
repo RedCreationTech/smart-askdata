@@ -1,0 +1,111 @@
+{
+ "base": "http://127.0.0.1:3100",
+ "started": "2026-10-27 18:38:59",
+ "finished": "2026-10-27 18:40:12",
+ "steps": [
+  {
+   "code": "A1",
+   "title": "登录后进入问数页",
+   "expected": "问数输入框与 6 个建议按钮可见",
+   "status": "pass",
+   "actual": "输入框可见, 建议按钮 6 个",
+   "notes": [],
+   "data": {},
+   "shot": "shots/A1.png",
+   "shots": [
+    "shots/A1.png"
+   ],
+   "seconds": 16.9
+  },
+  {
+   "code": "A2",
+   "title": "点建议按钮: 请求真的发到后端",
+   "expected": "POST /conversations 201 且 POST .../ask 200, 卡片出现",
+   "status": "pass",
+   "actual": "POST /api/v1/conversations 201; POST /api/v1/conversations/conv_01a17cf1a51144fc36467b72/ask 200",
+   "notes": [],
+   "data": {
+    "calls": [
+     [
+      "POST",
+      "/api/v1/conversations",
+      201
+     ],
+     [
+      "POST",
+      "/api/v1/conversations/conv_01a17cf1a51144fc36467b72/ask",
+      200
+     ]
+    ],
+    "sse_status": 200
+   },
+   "shot": "shots/A2.png",
+   "shots": [
+    "shots/A2.png"
+   ],
+   "seconds": 16.0
+  },
+  {
+   "code": "A3",
+   "title": "打字 + 点发送: 提问真的发出去了",
+   "expected": "POST .../ask 200, 输入框清空, 卡片出现",
+   "status": "pass",
+   "actual": "POST /api/v1/conversations/conv_01a17cf1a51144fc36467b72/ask 200; 发送后输入框: ''",
+   "notes": [],
+   "data": {
+    "calls": [
+     [
+      "POST",
+      "/api/v1/conversations/conv_01a17cf1a51144fc36467b72/ask",
+      200
+     ]
+    ],
+    "input_after": ""
+   },
+   "shot": "shots/A3.png",
+   "shots": [
+    "shots/A3.png"
+   ],
+   "seconds": 7.2
+  },
+  {
+   "code": "A4",
+   "title": "提问发不出去: 失败必须看得见",
+   "expected": "卡片上写明失败原因, 输入框里的文字不丢, 有提示",
+   "status": "pass",
+   "actual": "卡片: 这次没能完成查询 网络请求失败: TypeError: Failed to fetch (network); 提示: 网络请求失败: TypeError: Failed to fetch; 输入框保留: '这句话不该被吞掉'",
+   "notes": [],
+   "data": {
+    "error_card": "这次没能完成查询 网络请求失败: TypeError: Failed to fetch (network)",
+    "toast": "网络请求失败: TypeError: Failed to fetch",
+    "input_after": "这句话不该被吞掉"
+   },
+   "shot": "shots/A4.png",
+   "shots": [
+    "shots/A4.png"
+   ],
+   "seconds": 1.5
+  },
+  {
+   "code": "A5",
+   "title": "会话失效: 回登录页并保留问题",
+   "expected": "401 后回到登录页并提示, 重新登录后问题仍在输入框",
+   "status": "pass",
+   "actual": "回到登录页; 提示: 登录已失效, 请重新登录 | 请先登录; 重新登录后输入框: '会话失效也要看得见'",
+   "notes": [],
+   "data": {
+    "toasts": [
+     "登录已失效, 请重新登录",
+     "请先登录"
+    ],
+    "input_after_relogin": "会话失效也要看得见"
+   },
+   "shot": "shots/A5-relogin.png",
+   "shots": [
+    "shots/A5.png",
+    "shots/A5-relogin.png"
+   ],
+   "seconds": 13.6
+  }
+ ]
+}
