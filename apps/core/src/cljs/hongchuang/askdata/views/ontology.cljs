@@ -155,6 +155,33 @@
    (when (seq missing)
      [:div {:style {:marginTop 8}} (for [x (take 4 missing)] ^{:key x} [:> ui/Tag {} x])])])
 
+(def origin-labels
+  {"graph_mining" "图挖掘发现" "schema_inference" "Schema 推导"
+   "foreign_key_inference" "外键推导" "semantic_relation" "语义关系"})
+
+(def origin-colors
+  {"graph_mining" "geekblue" "schema_inference" "cyan"
+   "foreign_key_inference" "default" "semantic_relation" "default"})
+
+(defn- origin-tip [definition]
+  "来源徽标悬浮内容: 推导规则 + 物理出处 + 样本量 + 置信度, 让每个条目都答得出「凭什么在这儿」。"
+  (let [p (:provenance definition)]
+    (str/join " · "
+              (remove str/blank?
+                      [(when-let [r (:rule p)] (str "规则 " r))
+                       (when-let [d (:datasource p)] (str "数据源 " d))
+                       (when-let [l (get-in definition [:graph :node_label])] (str "Neo4j 标签 " l))
+                       (when-let [t (:rel_type p)] (str "Neo4j 关系类型 " t))
+                       (when-let [n (:node_count p)] (str "样本 " n " 个节点"))
+                       (when-let [e (:edge_count p)] (str "样本 " e " 条边"))
+                       (when-let [dc (:discovery p)]
+                         (str "挖掘参数: " (:mode dc)
+                              (when-let [l (:label dc)] (str ", label=" l))
+                              (when-let [x (:node_id dc)] (str ", node=" x))
+                              (when-let [f (:from_id dc)] (str ", path=" f "→" (:to_id dc)))
+                              ", 本次 " (:nodes dc) " 节点/" (:edges dc) " 边"))
+                       (when-let [c (:confidence p)] (str "置信度 " c))]))))
+
 (defn- object-table [objects]
   (let [rows (map-indexed #(assoc %2 :key %1) objects)]
     [:> ui/Table
@@ -164,6 +191,15 @@
                   :render (fn [v] (ui/el [:> ui/Tag {:color (kind-colors v)} (kind-labels v v)]))}
                  {:title "业务名称" :dataIndex "label" :width 180}
                  {:title "编码" :dataIndex "ref" :render (fn [v] (ui/el [:code v]))}
+                 {:title "来源" :key "origin" :width 130
+                  :render (fn [_ row]
+                            (let [d (get (js->clj row :keywordize-keys true) :definition)
+                                  p (:provenance d)]
+                              (ui/el (if-let [mode (:mode p)]
+                                       [:span {:title (origin-tip d)}
+                                        [:> ui/Tag {:color (get origin-colors mode "default")}
+                                         (get origin-labels mode mode)]]
+                                       [:> ui/Text {:type "secondary"} "人工定义"]))))}
                  {:title "状态" :dataIndex "status" :width 90
                   :render (fn [v] (ui/el [:> ui/Tag {:color (if (= v "draft") "gold" "default")} v]))}
                  {:title "版本" :dataIndex "revision" :width 70}

@@ -1,7 +1,7 @@
 (ns hongchuang.askdata.web.controllers.graphmine
   "图关系挖掘 API (智治引擎 M5, 指标5)。
 
-  浏览/检索/路径/社区需要 ask; 自定义只读 Cypher 需要 model.edit。
+  浏览/检索/路径/社区需要 ask; 自定义只读 Cypher 与挖掘结果回写本体需要 model.edit。
   数据源授权在 Core 服务层按当前用户角色校验。"
   (:require
    [hongchuang.askdata.graphmine :as gm]
@@ -31,3 +31,7 @@
 (defn run-cypher [deps req]
   (guarded deps req "model.edit"
            (fn [u] (http/ok (gm/run-cypher deps u (get-in req [:parameters :body]))))))
+
+(defn ontology-writeback [deps req]
+  (guarded deps req "model.edit"
+           (fn [u] (http/ok (gm/writeback-ontology! deps u (get-in req [:parameters :body]))))))

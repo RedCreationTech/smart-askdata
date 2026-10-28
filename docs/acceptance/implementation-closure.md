@@ -19,7 +19,7 @@
 | 数据 API 发布 | 编排可保存、试算、发布为只读 API，并生成在线文档和 OpenAPI | Bearer 令牌仅明文返回一次；无令牌拒绝；轮换后旧令牌立即失效；发布者不存在时拒绝执行 | 13/13 自动验收：发布、调用、拒绝、轮换、文档、OpenAPI 全通过 | 已闭环 |
 | 五类数据库智能建表 | PostgreSQL、MySQL、KingbaseES、达梦、Neo4j 的 DDL 编译与执行适配；达梦走 Core JDBC 代理 | DDL 白名单、确认开关、只读/危险语句拒绝；密码保留在 Core；测试脚本独立清理 | 五个真实容器目标 5/5 通过；达梦浏览器流程 24/24 通过 | 已闭环 |
 | 跨源向导 | 表/字段目录、连接配置、过滤、聚合、SQL 生成、预览、保存视图 | 数据源授权、只读 SQL、超时/行数限制、发布前校验 | PostgreSQL Attach + 达梦物化真实预览 34 行；浏览器验收 34/34 | 已闭环 |
-| 图关系挖掘 | 路径去重、邻居/最短路径/社区发现；自定义 Cypher 只读校验 | 写入型 Cypher 拒绝；结果行数和遍历深度限制 | 单元测试覆盖路径去重、写操作拒绝和 Louvain 社区 | 已闭环 |
+| 图关系挖掘 | 路径去重、邻居/最短路径/社区发现；自定义 Cypher 只读校验；挖掘结果一键回写为动态本体草稿（5-C1，带来源/规则/置信度/本次挖掘参数） | 写入型 Cypher 拒绝；回写只按 mode 在服务端重跑只读挖掘、不接受前端下发的节点边；已存在对象跳过不覆盖；结果落 `draft` 仍需校验发布 | 单元测试覆盖路径去重、写操作拒绝和 Louvain 社区；真浏览器 10/10 见 [指标5 验收记录](indicator5-graph-ontology.md) | 已闭环 |
 | 多模态解析与入库 | 保留既有识别、代码生成、沙箱执行、结构化预览和入库链路，并纳入本轮回归 | 沙箱超时/资源限制；入库结构校验；不直接执行模型自由生成的危险代码 | AI Plane 全量测试与现有指标 2 验收说明通过 | 已闭环 |
 
 ## 可重复证据
@@ -33,6 +33,8 @@
 - [编排真实试算](evidence/closure/screenshots/04-pipeline-preview.png)
 - [智能建表浏览器验收](evidence/indicator3/ddl-browser.json)：24/24。
 - [跨源向导浏览器验收](evidence/indicator4/guide-browser.json)：34/34。
+- [图挖掘 → 本体回写浏览器验收](evidence/indicator5/graph_ontology_writeback.json)：10/10，
+  记录见 [指标5 加分项 5-C1 验收记录](indicator5-graph-ontology.md)。
 
 ### 接口与数据证据
 
@@ -48,6 +50,8 @@ python3 tools/e2e_pipeline_api.py --base http://127.0.0.1:3110
 node tools/e2e_closure_browser.cjs --base http://127.0.0.1:3110
 node tools/e2e_ddl_browser.cjs --base http://127.0.0.1:3110
 node tools/e2e_guide_browser.cjs --base http://127.0.0.1:3110
+# 5-C1 图挖掘 → 本体回写在主工作区环境复跑（tools/local/up.sh 起的 Core :3000）
+services/ai/.venv/bin/python tools/e2e_graph_ontology_writeback.py --reset --base http://localhost:3000
 ```
 
 ## 回归结果
@@ -55,7 +59,7 @@ node tools/e2e_guide_browser.cjs --base http://127.0.0.1:3110
 | 测试层 | 结果 |
 |---|---:|
 | AI Plane 全量测试 | 249 passed，60 skipped（跳过项为默认关闭的外部集成） |
-| Core 全量测试 | 77 tests，466 assertions，0 failures |
+| Core 全量测试 | 82 tests，496 assertions，0 failures（含 5-C1 图挖掘回写 5 个新测试） |
 | 前端单元测试 | 25 tests，121 assertions，0 failures |
 | 五类数据库真实 DDL | 5 passed |
 | 补齐项真浏览器 | 16/16 |
@@ -63,13 +67,14 @@ node tools/e2e_guide_browser.cjs --base http://127.0.0.1:3110
 | 跨源向导真浏览器 | 34/34 |
 | 联邦策略闭环 | 6/6 |
 | 编排/API 闭环 | 13/13 |
+| 图挖掘 → 本体回写真浏览器（5-C1） | 10/10 |
 
 前端编译仍有 4 条来自既有管理页 Day.js 动态调用的类型推断警告，不影响编译、运行和本轮功能；本轮新增页面与代码无编译错误。
 
 ## “出彩”点
 
 1. **权限不只停在问数层。** 任意联邦 SQL、已保存逻辑视图和已发布数据 API 都在真实执行前下推物理策略；不能证明安全时直接拒绝，而不是静默放行。
-2. **本体不是静态大屏。** 实体、关系、动作均是有来源、有置信度、有覆盖率、可草稿/发布/回滚的治理对象，可由数据源变化生成演进计划。
+2. **本体不是静态大屏。** 实体、关系、动作均是有来源、有置信度、有覆盖率、可草稿/发布/回滚的治理对象，可由数据源变化生成演进计划，也可由一次真实的图挖掘发现回写草稿。
 3. **画像不是样例统计。** 页面同时保留快速样例与全表画像，明确统计口径，避免用 200 行样本冒充全量质量结论。
 4. **编排不是画图。** 质量校验、转换、去重、多表关联、聚合一直执行到开放 API，令牌轮换、权限重算和在线契约也完整可验。
 5. **国产数据库不是纸面兼容。** 金仓、达梦与 PostgreSQL/MySQL/Neo4j 一起跑真实建表；达梦凭据封装在 Core JDBC 代理中，AI Plane 不接触数据库密码。

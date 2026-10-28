@@ -3,6 +3,7 @@
   (:require
    ["@antv/g6" :refer [Graph]]
    [clojure.string :as str]
+   [hongchuang.askdata.events :as ev]
    [hongchuang.askdata.graphmine :as gm]
    [hongchuang.askdata.subs :as subs]
    [hongchuang.askdata.ui :as ui]
@@ -327,7 +328,38 @@
           [:span.gm-node-dot {:style {:background (label-color l)}}]
           l])])))
 
-(defn- canvas-card [s]
+(defn- writeback-card [s can-edit?]
+  "指标5 加分项 5-C1: 把本次挖掘结果登记为动态本体草稿 (仍走草稿→校验→发布)。"
+  (when can-edit?
+    (let [wb (:writeback s)
+          params (:graph-params s)
+          mode-names {"neighbors" "邻居展开" "shortest_path" "最短路径" "communities" "社区发现"}]
+      [:> ui/Space {:orientation "vertical" :size 8 :style {:width "100%" :marginTop 12}}
+       [:> ui/Divider {:plain true :class "gm-slim-divider"}]
+       [:> ui/Space {:size 8 :wrap true}
+        [:> ui/Button {:icon (ui/i :graph) :loading (= :writeback (:busy s))
+                       :disabled (nil? params)
+                       :onClick #(rf/dispatch [::gm/writeback-ontology])} "登记为本体草稿"]
+        [:> ui/Text {:type "secondary"}
+         (if params
+           (str "把" (get mode-names (:mode params) "本次") "结果 (数据源 " (:source s) ") 回写为动态本体")
+           "先执行一次邻居展开、最短路径或社区发现")]]
+       (when wb
+         [:<>
+          [:> ui/Alert {:type (if (pos? (:count wb)) "success" "info") :showIcon true
+                        :title (str "已登记 " (:count wb) " 个本体草稿 · 实体 " (:entities wb)
+                                    " / 关系 " (:relationships wb)
+                                    " · 本次候选 " (:candidates wb) " 项, 已存在跳过 " (count (:skipped wb)) " 项")
+                        :description "重复点击幂等: 本体中已存在的对象只跳过, 不覆盖人工编辑过的定义。"}]
+          (when (seq (:created wb))
+            [:> ui/Space {:size 4 :wrap true}
+             (for [c (take 6 (:created wb))]
+               ^{:key (:ref c)}
+               [:> ui/Tag {:color (if (= "entity" (:kind c)) "blue" "purple")} (:ref c)])])
+          [:> ui/Button {:size "small" :type "link" :icon (ui/i :release)
+                         :onClick #(rf/dispatch [::ev/navigate :ontology {}])} "去动态业务本体校验并发布"]])])))
+
+(defn- canvas-card [s can-edit?]
   (let [g (:graph s)]
     [:> ui/Card {:title "关系画布" :class "gm-canvas-card"
                  :extra (ui/el
@@ -350,12 +382,13 @@
          [:b (:name n)]
          [:> ui/Space {:size 4}
           (for [l (:labels n)] ^{:key l} [:> ui/Tag {:color "blue"} l])]]
-        [props-view n]])]))
+        [props-view n]])
+     [writeback-card s can-edit?]]))
 
 (defn page []
   (let [s @(rf/subscribe [::gm/state])
-        can-cypher? @(rf/subscribe [::subs/can? "model.edit"])
-        mode-options (if can-cypher? modes (remove #(= "cypher" (:value %)) modes))]
+        can-edit? @(rf/subscribe [::subs/can? "model.edit"])
+        mode-options (if can-edit? modes (remove #(= "cypher" (:value %)) modes))]
     [:div.page.gm-page
      [:div.page-head
       [:h2.page-title "图关系挖掘"]
@@ -377,4 +410,4 @@
           "cypher" [cypher-panel s]
           [search-panel s])]]
       [:> ui/Col {:xs 24 :xl 15}
-       [canvas-card s]]]]))
+       [canvas-card s can-edit?]]]]))

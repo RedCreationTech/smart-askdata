@@ -75,7 +75,9 @@
   [:map
    [:ref [:re #"^entity\.[a-z][a-z0-9_]*$"]]
    [:label [:string {:min 1 :max 60}]]
-   [:datasets [:vector {:min 1} [:re #"^ds\."]]]
+   ;; 关系库推导的实体必须有数据集; 图挖掘发现的实体改带 :graph (数据源编码 + 节点标签)
+   [:datasets {:optional true} [:vector [:re #"^ds\."]]]
+   [:graph {:optional true} [:map [:datasource [:string {:min 1}]] [:node_label [:string {:min 1}]]]]
    [:identity {:optional true} [:vector [:re #"^dim\."]]]
    [:attributes {:optional true} [:vector [:re #"^dim\."]]]
    [:description {:optional true} [:maybe :string]]
@@ -212,6 +214,10 @@
           (apply err (:ref m) e))
         entity-errs
         (concat
+         ;; 实体必须有物理落点: 关系库数据集, 或图挖掘登记的 Neo4j 标签 (指标5 加分项 5-C1)
+         (for [e (:entities snap)
+               :when (and (empty? (:datasets e)) (not (get-in e [:graph :datasource])))]
+           (err (:ref e) "ontology.no_source" "实体既没有映射数据集, 也没有图来源 (graph.datasource + node_label)"))
          (for [e (:entities snap)
                ref (concat (:datasets e) (:identity e) (:attributes e))
                :when (not (or (ds ref) (dims ref)))]

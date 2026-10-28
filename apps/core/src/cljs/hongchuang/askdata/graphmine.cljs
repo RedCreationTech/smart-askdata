@@ -17,6 +17,7 @@
    :cypher "MATCH (n:Equipment) RETURN n.name AS 名称, n.model AS 型号, n.category AS 类别 ORDER BY n.code LIMIT 25"
    :cypher-result nil
    :assignment nil
+   :graph-params nil :writeback nil
    :busy nil :error nil})
 
 (rf/reg-event-fx
@@ -54,6 +55,7 @@
                 (assoc-in [:graphmine :source] code)
                 (update :graphmine merge {:overview nil :results nil :selected nil :graph nil
                                           :path nil :from nil :to nil :communities nil
+                                          :graph-params nil :writeback nil
                                           :assignment nil :cypher-result nil :error nil}))]
      {:db db
       :http {:method "POST" :url "/graphmine/overview" :body {:datasource code}
@@ -102,10 +104,14 @@
 (rf/reg-event-fx
  ::expand
  (fn [{:keys [db]} [_ node depth]]
-   (let [{:keys [source]} (:graphmine db)]
-     {:db (-> db (assoc-in [:graphmine :busy] :graph) (assoc-in [:graphmine :error] nil))
+   (let [{:keys [source]} (:graphmine db)
+         params {:mode "neighbors" :node_id (:id node) :depth (or depth 1) :limit 600}]
+     {:db (-> db
+              (assoc-in [:graphmine :busy] :graph)
+              (assoc-in [:graphmine :graph-params] params)
+              (assoc-in [:graphmine :error] nil))
       :http {:method "POST" :url "/graphmine/neighbors"
-             :body {:datasource source :node_id (:id node) :depth (or depth 1) :limit 600}
+             :body (assoc params :datasource source)
              :on-ok [::graph-loaded] :on-err [::failed :graph]}})))
 
 (rf/reg-event-db
@@ -115,6 +121,7 @@
        (assoc-in [:graphmine :graph] r)
        (assoc-in [:graphmine :selected] (:root r))
        (assoc-in [:graphmine :assignment] nil)
+       (assoc-in [:graphmine :writeback] nil)
        (assoc-in [:graphmine :busy] nil))))
 
 (rf/reg-event-db
@@ -134,16 +141,21 @@
      (cond
        (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
        (or (nil? from) (nil? to)) {:db (assoc-in db [:graphmine :error] "请分别选择起点和终点")}
-       :else {:db (-> db (assoc-in [:graphmine :busy] :path) (assoc-in [:graphmine :error] nil))
-              :http {:method "POST" :url "/graphmine/shortest-path"
-                     :body {:datasource source :from_id (:id from) :to_id (:id to) :max_depth max-depth}
-                     :on-ok [::path-loaded] :on-err [::failed :path]}}))))
+       :else (let [params {:mode "shortest_path" :from_id (:id from) :to_id (:id to) :max_depth max-depth}]
+               {:db (-> db
+                        (assoc-in [:graphmine :busy] :path)
+                        (assoc-in [:graphmine :graph-params] params)
+                        (assoc-in [:graphmine :error] nil))
+                :http {:method "POST" :url "/graphmine/shortest-path"
+                       :body (assoc params :datasource source)
+                       :on-ok [::path-loaded] :on-err [::failed :path]}})))))
 
 (rf/reg-event-db
  ::path-loaded
  (fn [db [_ r]]
    (let [db (-> db
                 (assoc-in [:graphmine :path] r)
+                (assoc-in [:graphmine :writeback] nil)
                 (assoc-in [:graphmine :busy] nil))]
      (if (:found r)
        (-> db
@@ -159,10 +171,15 @@
    (let [{:keys [source community-label community-limit min-size]} (:graphmine db)]
      (if (nil? source)
        {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
-       {:db (-> db (assoc-in [:graphmine :busy] :communities) (assoc-in [:graphmine :error] nil))
-        :http {:method "POST" :url "/graphmine/communities"
-               :body {:datasource source :label (or community-label "") :limit community-limit :min_size min-size}
-               :on-ok [::communities-loaded] :on-err [::failed :communities]}}))))
+       (let [params {:mode "communities" :label (or community-label "")
+                     :limit community-limit :min_size min-size}]
+         {:db (-> db
+                  (assoc-in [:graphmine :busy] :communities)
+                  (assoc-in [:graphmine :graph-params] params)
+                  (assoc-in [:graphmine :error] nil))
+          :http {:method "POST" :url "/graphmine/communities"
+                 :body (assoc params :datasource source)
+                 :on-ok [::communities-loaded] :on-err [::failed :communities]}})))))
 
 (rf/reg-event-db
  ::communities-loaded
@@ -173,6 +190,7 @@
                  (into {} (map (fn [[k v]] [(if (keyword? k) (name k) (str k)) v])) (:assignment r)))
        (assoc-in [:graphmine :graph] {:nodes (:nodes r) :edges (:edges r)})
        (assoc-in [:graphmine :selected] nil)
+       (assoc-in [:graphmine :writeback] nil)
        (assoc-in [:graphmine :busy] nil))))
 
 ;; ---------------------------------------------------------------- Cypher
@@ -192,6 +210,26 @@
  (fn [db [_ r]]
    (-> db
        (assoc-in [:graphmine :cypher-result] r)
+       (assoc-in [:graphmine :busy] nil))))
+
+;; ---------------------------------------------------------------- 回写动态本体 (指标5 加分项 5-C1)
+(rf/reg-event-fx
+ ::writeback-ontology
+ (fn [{:keys [db]} _]
+   (let [{:keys [source graph-params]} (:graphmine db)]
+     (cond
+       (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
+       (nil? graph-params) {:db (assoc-in db [:graphmine :error] "请先执行邻居展开、最短路径或社区发现")}
+       :else {:db (-> db (assoc-in [:graphmine :busy] :writeback) (assoc-in [:graphmine :error] nil))
+              :http {:method "POST" :url "/graphmine/ontology-draft"
+                     :body (assoc graph-params :datasource source)
+                     :on-ok [::writeback-loaded] :on-err [::failed :writeback]}}))))
+
+(rf/reg-event-db
+ ::writeback-loaded
+ (fn [db [_ r]]
+   (-> db
+       (assoc-in [:graphmine :writeback] r)
        (assoc-in [:graphmine :busy] nil))))
 
 ;; ---------------------------------------------------------------- 失败

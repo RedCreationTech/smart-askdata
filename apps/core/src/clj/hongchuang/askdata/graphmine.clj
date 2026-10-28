@@ -7,6 +7,7 @@
    [clojure.string :as str]
    [hongchuang.askdata.ai.client :as ai]
    [hongchuang.askdata.ask :as ask]
+   [hongchuang.askdata.semantic.ontology :as ont]
    [jsonista.core :as json]))
 
 (def tenant-id 1)
@@ -97,6 +98,39 @@
             {:label label :communities (count (:communities out)) :modularity (:modularity out)
              :elapsed_ms (:elapsed_ms out)})
     out))
+
+(defn writeback-ontology!
+  "挖掘 → 治理联动 (指标5 加分项 5-C1): 用同一组参数在服务端重新取图, 把节点标签与关系类型
+  登记为本体草稿。不接受前端传来的节点/边, 避免把伪造的来源写进治理模型; 已存在的对象跳过,
+  重复点击幂等, 也不覆盖人工编辑过的定义。"
+  [{:keys [query-fn ai] :as deps} user
+   {:keys [datasource mode node_id depth limit from_id to_id max_depth label min_size] :as _req}]
+  (check-source! query-fn user datasource)
+  (let [mode (keyword (or mode "neighbors"))
+        graph (case mode
+                :neighbors (do (when (str/blank? (str node_id)) (fail 422 "graph.node_required" "请选择要展开的节点"))
+                               (ai/graph-neighbors! ai {:datasource datasource :node_id (str node_id)
+                                                        :depth (clamp depth 1 3 1)
+                                                        :limit (clamp limit 1 2000 600)}))
+                :shortest_path (do (when (or (str/blank? (str from_id)) (str/blank? (str to_id)))
+                                     (fail 422 "graph.path_endpoints_required" "请选择起点和终点"))
+                                   (ai/graph-path! ai {:datasource datasource :from_id (str from_id)
+                                                       :to_id (str to_id) :max_depth (clamp max_depth 1 10 10)}))
+                :communities (ai/graph-communities! ai {:datasource datasource :label (or label "")
+                                                        :limit (clamp limit 10 2000 600)
+                                                        :min_size (clamp min_size 1 100 2)})
+                (fail 422 "graph.writeback_mode" "回写只支持 neighbors / shortest_path / communities"))
+        discovery (cond-> {:mode (name mode) :nodes (count (:nodes graph)) :edges (count (:edges graph))}
+                    (= :neighbors mode) (assoc :node_id (str node_id) :depth (clamp depth 1 3 1))
+                    (= :shortest_path mode) (assoc :from_id (str from_id) :to_id (str to_id)
+                                                   :max_depth (clamp max_depth 1 10 10))
+                    (= :communities mode) (assoc :label (or (some-> label str not-empty) "全部节点")
+                                                 :min_size (clamp min_size 1 100 2)))
+        out (ont/writeback-from-graph! deps user datasource (:nodes graph) (:edges graph) discovery)]
+    (audit! query-fn user "graph.writeback_ontology" datasource
+            (assoc (select-keys out [:count :entities :relationships :candidates])
+                   :mode (name mode) :skipped (count (:skipped out))))
+    (assoc out :datasource datasource :mode (name mode))))
 
 (defn run-cypher [{:keys [query-fn ai]} user {:keys [datasource cypher params limit]}]
   (when (str/blank? (str cypher)) (fail 422 "graph.cypher_empty" "请输入 Cypher"))
