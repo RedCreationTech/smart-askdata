@@ -2,6 +2,8 @@
 
 - 验收日期：2026-10-27
 - 环境：本机 Docker（平台库 + `tools/local/zz-test.yml` 靶实例），Core `127.0.0.1:3100`，AI Plane `127.0.0.1:8101`
+- 达梦部分在独立 worktree 环境完成（Core `3110` / AI Plane `8110`，独立元数据库 `askdata_wt`，同一批靶实例），
+  见 `docs/acceptance/evidence/indicator1/dameng.json`
 - 账号：admin（`datasource.manage`）
 - 代码版本：`feat/zhizhi-engine`
 
@@ -13,7 +15,7 @@
 | `mes` | MySQL（MariaDB） | 11.4.13 | 947 ms | 只读账号 | 通过 |
 | `kg` | Neo4j | 5.26.32 | 1032 ms | 读写驱动 | 通过 |
 | `srm` | 金仓 KingbaseES | V008R003C002B0290 | 335 ms | 超级用户，事务强制只读 | 通过 |
-| 达梦 DM8 | dameng | DM8 | — | — | **未通过（驱动缺失，见 §4）** |
+| 达梦 DM8 | dameng | DM Database Server 64 V8 | 33 ms（只读账号）/ 28 ms（建表账号） | 只读账号：`账号只有读权限` | 通过（JVM JDBC 代理，见 §4） |
 
 ## 2. 元数据采集与数据预览
 
@@ -23,6 +25,7 @@
 | `mes` | 5 张表 | 已用于跨源联邦视图 |
 | `srm`（金仓） | 19 张表 / 108 字段，扫描 501 ms | `PUBLIC.material_supplier` 5 列 3 行，主键/外键与只读标志正常 |
 | `kg`（Neo4j） | 节点标签 / 关系类型 / 属性键（图关系挖掘页） | 邻居、最短路径、社区发现（指标 5） |
+| 达梦 DM8 | 10 张表 / 63 字段，扫描 ~0.8 s，`profile_errors: []` | `oos_record` 5 行，含百分号/单双引号/中文书名号，回读一致；中文表注释与主键 `task_id` 正常 |
 
 金仓扫描同时暴露了实例自带的 `pg_pathman` 系统表，扫描结果按 schema 原样列出，不影响业务表。
 
@@ -43,19 +46,45 @@ curl -b cookie 'localhost:3100/api/v1/tables/24/sample?limit=3'
    自增列改用 `serial/bigserial` 伪类型。
 2. `varchar(n)` 的 n 按字节计，6 个汉字即超 `varchar(20)`；IR 的长度是字符数，编译时按 UTF-8 放大。
 
-## 4. 达梦 DM8 的验收状态（未完成）
+## 4. 达梦 DM8：改用 JVM JDBC 代理，已完成端到端验收
 
-- `tools/local/zz-test.yml` 已启动真实 DM8 实例（`127.0.0.1:15236`，SYSDBA），
-  `demo/generate_sources.py` 通过容器内 `disql` 建表并灌数，`ALL_TABLES` 中确认 12 张表。
-- 平台侧达梦连接器（`services/ai/askdata/connectors/dameng.py`）已实现，但依赖官方 `dmPython` C 扩展；
-  该驱动不在 PyPI，且 DM8 镜像只提供 Linux/amd64 驱动，本机 AI Plane 运行在 Python 3.14 / macOS arm64，
-  无法加载。
-- 实测平台返回明确错误：`达梦驱动 dmPython 未安装: 请从达梦官网或安装目录获取后 pip install dmPython`，
-  不会误报成功。
-- 因此在当前开发环境，指标 1 的五类数据源中 **PostgreSQL / MySQL / 金仓 / Neo4j 四类完成端到端验收，
-  达梦仅完成"真实库建表灌数 + 方言 DDL 实测"，平台连接与预览待具备 dmPython 的环境补验**。
+达梦没有可用的 Python 驱动（`dmPython` 不在 PyPI，官方只在 DM8 安装包里提供 Linux/amd64 产物），
+因此连接不放在 AI Plane 的 Python 进程里，改由 Core 的 JVM 用官方 JDBC 驱动承担：
+
+- `apps/core/src/clj/hongchuang/askdata/dm.clj`：`/api/internal/v1/dm/{open,query,execute,commit,rollback,close}`
+  会话通道，`dm.jdbc.driver.DmDriver` 执行语句；鉴权用 `AI_PLANE_TOKEN`（常量时间比较）+ 仅回环地址
+  （`ASKDATA_INTERNAL_PEERS` 可加白名单），语句白名单只放 `SELECT/WITH`（读会话）与
+  `CREATE TABLE / CREATE INDEX / COMMENT ON`（写会话），单语句、`max-rows 20000`、只读会话 `setReadOnly(true)`、
+  空闲 600 s 回收，全程审计。
+- `services/ai/askdata/connectors/jdbc_proxy.py`：把上面六个端点伪装成 DB-API 连接/游标，问数编译器产出的
+  `%(p1)s` 参数在这里转成 `:name`；日期与 Decimal 转 JSON 标量。
+- 凭据：已保存的数据源只把 `code` 发给 Core，口令在 Core 进程内用 `ASKDATA_MASTER_KEY` 解密，
+  接口只回 `has_password`，明文与密文都不出进程。
+
+实测发现并修复的达梦差异：
+
+1. **标识符大小写**：未加引号的标识符折成大写，而演示库表名是小写带引号的，生成的 SQL 对达梦整体加双引号
+   （`FROM "SYSDBA"."lab_task" AS "lab_task"`），否则报 `无效的表或视图名[LAB_TASK]`。
+2. **主键列取不到**：`ALL_CONS_COLUMNS` 对只有表级 `SELECT` 的只读账号返回 0 行
+   （同一账号 `ALL_CONSTRAINTS` 与 `ALL_IND_COLUMNS` 都有行）。改从约束的 `INDEX_NAME`（达梦自动建的主键索引，
+   形如 `INDEX33555582`）关联 `ALL_IND_COLUMNS` 取列，`lab_task` 的主键 `task_id` 因此正常回流。
+3. **列注释在 `ALL_COL_COMMENTS`**，`ALL_TAB_COLUMNS` 没有 `COMMENTS` 列。
+4. **驱动报错是多行文本**，内部通道压成一行再返回，否则前端与 e2e 只看到 `第8 行附近出现错误:` 这类残句。
+
+验收脚本 `tools/e2e_dameng_source.py` 覆盖 33 项断言并自动落证据，全部通过：
+
+```bash
+python3 tools/e2e_dameng_source.py --base http://localhost:3110
+# 证据写入 docs/acceptance/evidence/indicator1/dameng.json (33/33 通过)
+```
+
+断言分组：内部通道鉴权（无令牌/坏令牌 401）、只读会话拒绝写（403）、关键字白名单（`DROP`/`INSERT` 422）、
+多语句（422）、会话关闭；连接测试（版本 + 只读判定）、密文不外泄；扫描 10 表 63 字段、中文表注释、
+主键、特殊字符预览；指标试算在达梦上执行带参数 SQL 并返回中文口径说明；智能建表 dry-run（含 `IDENTITY(1,1)`）→
+只读账号被拒（`没有创建表权限`）→ `confirm` 执行 7 条 → 重新扫描回读表注释、列注释与自增主键。
 
 ## 5. 结论
 
-- 连接测试、元数据采集、数据预览对 PostgreSQL、MySQL、金仓、Neo4j 均可用；
-- 达梦受驱动限制未完成平台侧验收，已在验收记录中如实标注，不作为已通过项。
+- 连接测试、元数据采集、数据预览对 PostgreSQL、MySQL、金仓、达梦、Neo4j **五类数据源全部可用**；
+- 达梦的驱动问题通过 Core 侧 JVM JDBC 代理解决，未引入“降级/占位”的实现：问数、预览、建表走的都是真实语句；
+- 每类数据源的实测返回见 §1/§2，达梦的逐项断言与时间戳见 `docs/acceptance/evidence/indicator1/dameng.json`。

@@ -4,12 +4,15 @@
   视图 SQL 用 `数据源编码.表名` 或 `数据源编码.schema.表名` 引用各库的表, 由 AI Plane 的 DuckDB
   联邦引擎执行 (PostgreSQL/MySQL/金仓直连, 达梦等按需抽取)。Core 负责保存、权限与审计。
 
-  安全边界: 视图只能引用当前用户角色已授权的数据源; 任意联邦 SQL 不经过语义层的行/列策略,
-  界面与文档需明确告知这一点。"
+  安全边界: 视图只能引用当前用户角色已授权的数据源；查询执行前把语义层行级过滤、列脱敏/拒绝规则
+  下沉到每张物理表，策略字段无法解析时 fail closed。"
   (:require
    [clojure.string :as str]
    [hongchuang.askdata.ai.client :as ai]
    [hongchuang.askdata.ask :as ask]
+   [hongchuang.askdata.federation.wizard :as wiz]
+   [hongchuang.askdata.policy :as policy]
+   [hongchuang.askdata.semantic.release :as rel]
    [jsonista.core :as json]))
 
 (def tenant-id 1)
@@ -52,6 +55,14 @@
   [query-fn user]
   (let [grants (:datasource-grants (ask/load-policies query-fn tenant-id))]
     (set (mapcat #(get grants %) (:roles user)))))
+
+(defn policy-rules
+  "返回当前生效语义版本对应的物理行列策略；没有生效版本时仅保留数据源授权。"
+  [{:keys [query-fn releases]} user sources]
+  (if-let [release-id (and releases (rel/active-id releases tenant-id))]
+    (policy/federation-rules (rel/model-of releases release-id) user
+                             (ask/load-policies query-fn tenant-id) sources)
+    []))
 
 (defn- datasource-index [query-fn]
   (into {} (map (juxt :code identity)) (query-fn :list-datasource-cards {:tenant_id tenant-id})))
@@ -118,7 +129,8 @@
   (let [sources (check-sources! deps user sources)
         out (ai/federation-query! ai {:sql sql :sources sources :params (or params {})
                                       :limit (clamp limit 1 1000 200)
-                                      :timeout_ms (clamp timeout_ms 1000 120000 30000)})]
+                                      :timeout_ms (clamp timeout_ms 1000 120000 30000)
+                                      :policies (policy-rules deps user sources)})]
     (audit! query-fn user "federation.preview" nil
             {:sources sources :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)})
     out))
@@ -187,8 +199,71 @@
       (fail 409 "federation.view_disabled" "视图已停用"))
     (let [out (ai/federation-query! ai {:sql (:sql v) :sources (:sources v) :params (or params {})
                                         :limit (min (clamp limit 1 5000 (:max_rows v)) (:max_rows v))
-                                        :timeout_ms (:timeout_ms v)})]
+                                        :timeout_ms (:timeout_ms v)
+                                        :policies (policy-rules deps user (:sources v))})]
       (audit! query-fn user "federation.view_query" id
               {:view (:code v) :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)
                :sources (:sources out)})
-      out)))
+    out)))
+
+;; ---------------------------------------------------------------- 跨源向导 (指标4 的 4-A4)
+(defn- scanned-tables
+  "租户下所有已扫描的表 (含数据源编码与字段清单)。"
+  [query-fn]
+  (let [rows (query-fn :list-schema-table-index {:tenant_id tenant-id})
+        cols (query-fn :list-schema-columns {:table_ids (mapv :id rows)})
+        by-table (group-by :table_id cols)]
+    (vec (for [t rows]
+           {:id (:id t) :source (:datasource t) :schema (:schema_name t) :table (:table_name t)
+            :comment (:comment t)
+            :columns (vec (for [c (get by-table (:id t))]
+                            {:name (:column_name c) :type (:data_type c) :pk (boolean (:is_pk c))}))}))))
+
+(defn catalog
+  "向导用的数据源目录: 当前用户有权访问的数据源 + 已扫描的表与字段。
+  没扫描过的数据源表清单为空, 界面据此提示先扫描。"
+  [{:keys [query-fn]} user]
+  (let [allowed (allowed-sources query-fn user)
+        cards (filter #(contains? allowed (:code %)) (query-fn :list-datasource-cards {:tenant_id tenant-id}))
+        tables (scanned-tables query-fn)]
+    {:sources
+     (vec (for [c cards
+                 :let [ts (filter #(= (:code c) (:source %)) tables)]]
+             {:code (:code c) :name (:name c) :type (:type c) :status (:status c)
+              :tables (vec (map (fn [t] {:id (:id t) :schema (:schema t) :table (:table t)
+                                         :comment (:comment t) :columns (:columns t)})
+                                 ts))}))}))
+
+(defn- check-entities!
+  "向导选的表与字段必须真的在扫描目录里, 避免拼出不存在的列名。"
+  [query-fn entities]
+  (let [idx (group-by :source (scanned-tables query-fn))]
+    (doseq [e entities]
+      (let [code (str (:source e))
+            schema (str (:schema e))
+            table (str (:table e))
+            hit (some (fn [t] (when (and (= table (:table t))
+                                         (or (str/blank? schema) (= schema (:schema t))))
+                               t))
+                       (get idx code))]
+        (when-not hit
+          (fail 422 "federation.wizard_table"
+                (str "数据源 " code " 里没有扫描到表 " (if (str/blank? schema) table (str schema "." table)))))
+        (let [cols (set (map :name (:columns hit)))]
+          (doseq [c (or (:columns e) (:fields e))]
+            (let [n (str (if (map? c) (:name c) c))]
+              (when-not (contains? cols n)
+                (fail 422 "federation.wizard_column"
+                      (str "表 " (if (str/blank? schema) table (str schema "." table)) " 里没有字段 " n)))))))))
+  entities)
+
+(defn generate
+  "向导配置 → 跨源 SELECT (不落库)。字段与表都对着扫描目录校验, 过滤值走命名参数。"
+  [{:keys [query-fn] :as deps} user {:keys [entities joins filters aggregates mode]}]
+  (let [entities (vec entities)]
+    (when (empty? entities)
+      (fail 422 "federation.wizard_no_entity" "至少要选一个实体 (表)"))
+    (let [sources (check-sources! deps user (map #(str (:source %)) entities))]
+      (check-entities! query-fn entities)
+      (wiz/generate {:entities entities :joins joins :filters filters
+                     :aggregates aggregates :mode mode}))))

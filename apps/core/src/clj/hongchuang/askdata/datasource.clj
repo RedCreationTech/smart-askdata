@@ -197,6 +197,25 @@
                             (cond (gone-tables k) ["度量所在表已删除"]
                                   :else (for [c (get gone-cols k) :when (mentions? (get-in d [:measure :expr]) (:column c))]
                                           (str "度量表达式用到的字段 " (:column c) " 已删除"))))
+                 "entity" (concat
+                            (for [dataset (:datasets d)
+                                  :let [k (ds-table dataset)]
+                                  :when (gone-tables k)]
+                              (str "实体来源表已删除: " dataset))
+                            (for [dim-ref (concat (:identity d) (:attributes d))
+                                  :let [dim (:definition (defs dim-ref))
+                                        k (ds-table (:dataset dim))
+                                        col (:expr dim)]
+                                  :when (or (col-in gone-cols k col) (col-in changed-cols k col))]
+                              (str "实体属性受字段变化影响: " dim-ref)))
+                 "entity_relationship" (when-let [via (:via d)]
+                                           (when-let [rel (:definition (defs via))]
+                                             (let [kf (ds-table (:from rel)) kt (ds-table (:to rel))]
+                                               (when (or (gone-tables kf) (gone-tables kt))
+                                                 ["实体关系的来源表已删除"]))))
+                 "action" (when-let [metric (:metric d)]
+                            (when-let [k (some-> (get-in (defs metric) [:definition :measure :dataset]) ds-table)]
+                              (when (gone-tables k) ["动作依赖的指标来源表已删除"])))
                  nil)
              :when r]
          (hit o r))))))
@@ -293,6 +312,18 @@
   (let [t (table-detail deps table-id)]
     (ai/sample! ai {:code (:datasource_code t) :schema_name (:schema_name t) :table (:table_name t)
                     :limit (min 100 (max 1 (or limit 20)))})))
+
+(defn profile!
+  "对选定表做全量聚合统计，不再以扫描时的 200 行样本冒充数据剖析。"
+  [{:keys [query-fn ai] :as deps} user table-id]
+  (let [t (table-detail deps table-id)
+        columns (mapv (fn [c] {:name (:column_name c) :type (:data_type c)}) (:columns t))
+        out (ai/profile! ai {:code (:datasource_code t) :schema_name (:schema_name t)
+                             :table (:table_name t) :columns columns :timeout_ms 180000 :top_n 5})]
+    (audit! query-fn user "datasource.profile" (:datasource_id t)
+            {:table_id table-id :table (:table_name t) :row_count (:row_count out)
+             :column_count (:column_count out) :elapsed_ms (:elapsed_ms out)})
+    out))
 
 ;; ---------------------------------------------------------------- 智能建表 (06 §4)
 (defn ddl-draft

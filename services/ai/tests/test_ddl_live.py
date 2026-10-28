@@ -30,6 +30,10 @@ def _table(prefix: str) -> str:
 
 
 def _cleanup(conns, code, cfg, table, kind="table"):
+    # 达梦走 Core 的受限 JDBC 通道；该通道刻意只允许 CREATE/INDEX/COMMENT，
+    # 不能为了测试清理而放开 DROP。达梦随机验收表由独立运维脚本清理。
+    if cfg.get("type") == "dameng":
+        return
     opener = connectors.get(cfg.get("type", "postgresql")).opener
     conn = opener(cfg, 15000, writable=True)
     try:

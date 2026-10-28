@@ -49,14 +49,22 @@ class Connections:
             self.meta = MetaDatasources(meta_dsn)
 
     def resolve(self, code: str) -> Optional[dict]:
-        if code in self.config:
-            return self.config[code]
-        if self.meta is not None:
+        """按编码取连接配置, 并回填 code。
+
+        回填的 code 供经 Core 代理的数据源使用 (达梦): Core 侧按编码解密口令, 明文口令不经过本进程。
+        """
+        cfg = self.config.get(code)
+        inline = cfg is not None
+        if cfg is None and self.meta is not None:
             try:
-                return self.meta.get(code)
+                cfg = self.meta.get(code)
             except Exception as e:  # noqa: BLE001
                 raise ExecutionError("datasource.unavailable", f"读取数据源 {code} 配置失败: {e}") from None
-        return None
+        # Inline/environment connections already live in this process. Mark them so
+        # the JVM-only connector can forward the supplied connection fields to Core.
+        # Metadata-backed connections keep using only the code, so their decrypted
+        # password never leaves Core.
+        return {**cfg, "code": code, "_inline": inline} if cfg is not None else None
 
     def codes(self) -> list[str]:
         return sorted(set(self.config) | set(self.meta.codes() if self.meta else []))

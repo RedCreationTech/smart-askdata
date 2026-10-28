@@ -10,13 +10,16 @@
    [hongchuang.askdata.views.admin :as admin]
    [hongchuang.askdata.views.ask :as ask]
    [hongchuang.askdata.views.datasets :as datasets]
+   [hongchuang.askdata.views.ddl :as ddl]
    [hongchuang.askdata.views.evaluation :as evaluation]
    [hongchuang.askdata.views.federation :as federation]
    [hongchuang.askdata.views.graph :as graph]
+   [hongchuang.askdata.views.guide :as guide]
    [hongchuang.askdata.views.graphmine :as graphmine]
    [hongchuang.askdata.views.kb :as kb]
    [hongchuang.askdata.views.labels :as labels]
    [hongchuang.askdata.views.model :as model]
+   [hongchuang.askdata.views.ontology :as ontology]
    [hongchuang.askdata.views.parse :as parse]
    [hongchuang.askdata.views.pipelines :as pipelines]   [hongchuang.askdata.views.sources :as sources]
    [hongchuang.askdata.views.terms :as terms]
@@ -61,11 +64,14 @@
 (def pages
   {:ask {:label "智能问数" :icon :ask}
    :sources {:label "数据源" :icon :source :group "数据接入"}
+   :ddl {:label "智能建表" :icon :build :group "数据接入"}
    :parse {:label "多模态解析" :icon :file :group "数据接入"}
    :federation {:label "联邦视图" :icon :link :group "数据接入"}
+   :guide {:label "跨源向导" :icon :swap :group "数据接入"}
    :pipelines {:label "编排与 API" :icon :flow :group "数据接入"}   :graphmine {:label "图关系挖掘" :icon :cluster :group "语义模型"}
    :kb {:label "知识库" :icon :book :group "数据接入"}
    :datasets {:label "数据集与关系" :icon :dataset :group "语义模型"}
+   :ontology {:label "动态业务本体" :icon :cluster :group "语义模型"}
    :metrics {:label "指标" :icon :metric :group "语义模型"}
    :terms {:label "同义词" :icon :term :group "语义模型"}
    :eval {:label "评测" :icon :experiment :group "质量与管理"}
@@ -78,8 +84,8 @@
 
 (defn- menu-items [perms]
   (let [item (fn [k] {:key (name k) :icon (ui/i (get-in pages [k :icon])) :label (get-in pages [k :label])})
-        data-pages (filter #(router/allowed? perms %) [:sources :parse :federation :pipelines :kb])
-        model-pages (filter #(router/allowed? perms %) [:datasets :metrics :terms :graph :graphmine :releases])
+        data-pages (filter #(router/allowed? perms %) [:sources :ddl :parse :federation :guide :pipelines :kb])
+        model-pages (filter #(router/allowed? perms %) [:datasets :ontology :metrics :terms :graph :graphmine :releases])
         admin-pages (filter #(router/allowed? perms %) [:eval :runs :users :policies :audit])]
     (cond-> [(item :ask)]
       (seq data-pages) (conj {:type "group" :key "data" :label "数据接入" :children (mapv item data-pages)})
@@ -149,11 +155,14 @@
          (not allowed?) [forbidden]
          (= name :sources) [sources/sources-page]
          (= name :source) [sources/source-page (:id params)]
+         (= name :ddl) [ddl/page]
          (= name :parse) [parse/page]
          (= name :federation) [federation/page]
+         (= name :guide) [guide/page]
          (= name :pipelines) [pipelines/page]         (= name :graphmine) [graphmine/page]
          (= name :kb) [kb/kb-page]
          (= name :datasets) [datasets/datasets-page]
+         (= name :ontology) [ontology/page]
          (= name :metrics) [model/metrics-page]
          (= name :terms) [terms/terms-page]
          (= name :eval) [evaluation/eval-page]

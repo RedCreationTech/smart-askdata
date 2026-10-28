@@ -310,7 +310,36 @@
          :columns (clj->js (for [c cols] {:title c :dataIndex c :key c :ellipsis true}))}]])
     :else nil))
 
-(defn- table-card [{:keys [table table-loading? sample tab]}]
+(defn- full-profile [{:keys [loading? data error]}]
+  (cond
+    loading? [:div.ds-test [:> ui/Spin {}] [:> ui/Text {:type "secondary"} "正在对全表做聚合统计…"]]
+    error [:> ui/Alert {:type "error" :showIcon true :title "全量统计失败" :description error}]
+    data
+    [:div
+     [:> ui/Alert {:type "success" :showIcon true :style {:marginBottom 12}
+                   :title (str "全表统计完成 · " (.toLocaleString (:row_count data) "zh-CN") " 行 · "
+                               (:column_count data) " 列 · " (:elapsed_ms data) " ms")
+                   :description "空值率、基数、范围和高频值均由数据源端全量聚合，不是 200 行抽样估算。"}]
+     [:> ui/Table
+      {:rowKey "name" :size "small" :pagination false :scroll #js {:x "max-content" :y 420}
+       :dataSource (clj->js (:columns data))
+       :columns (clj->js
+                 [{:title "字段" :dataIndex "name" :fixed "left" :width 160}
+                  {:title "类型" :dataIndex "type" :width 120}
+                  {:title "空值" :key "null" :width 120
+                   :render (fn [_ r] (let [x (js->clj r :keywordize-keys true)]
+                                       (str (:null_count x) " · " (js/Math.round (* 100 (:null_ratio x))) "%")))}
+                  {:title "去重值" :dataIndex "distinct_count" :width 100}
+                  {:title "最小值" :dataIndex "min" :width 130 :ellipsis true}
+                  {:title "最大值" :dataIndex "max" :width 130 :ellipsis true}
+                  {:title "高频值" :key "top" :width 280
+                   :render (fn [_ r] (let [x (js->clj r :keywordize-keys true)]
+                                       (ui/el [:> ui/Space {:size 2 :wrap true}
+                                               (for [{:keys [value count]} (:top_values x)]
+                                                 ^{:key (str value)} [:> ui/Tag {} (str value " ×" count)])])))}])}]]
+    :else nil))
+
+(defn- table-card [{:keys [table table-loading? sample profile tab]}]
   (cond
     (nil? table) [:> ui/Card {:loading (boolean table-loading?)} [:> ui/Blank {:description "选择左侧的表查看字段"}]]
     (:error table) [:> ui/Card {} [:> ui/Alert {:type "error" :showIcon true :title (:error table)}]]
@@ -324,7 +353,9 @@
                   :items (clj->js [{:key "columns" :label (str "字段 (" (count (:columns table)) ")")
                                     :children (ui/el [columns-table (:columns table)])}
                                    {:key "sample" :label "样例数据"
-                                    :children (ui/el [sample-table sample])}])}]]))
+                                    :children (ui/el [sample-table sample])}
+                                   {:key "profile" :label "全量数据画像"
+                                    :children (ui/el [full-profile profile])}])}]]))
 
 ;; ---------------------------------------------------------------- 详情: 生成结果
 (def kind-names {"dataset" "数据集" "dimension" "维度" "relationship" "关系"})

@@ -66,11 +66,12 @@ class SemanticModel:
         return self.datasets[ds]["datasource"]
 
     def dialect_of(self, datasource_code: str) -> str:
+        """问数 SQL 的生成方言。达梦读语句已在真库上跑通 (走 Core 的 JDBC 通道), 用 postgres 方言。"""
         t = self.datasources.get(datasource_code, {}).get("type", "postgresql")
-        dialect = {"postgresql": "postgres", "mysql": "mysql"}.get(t)
+        dialect = {"postgresql": "postgres", "mysql": "mysql", "dameng": "postgres"}.get(t)
         if dialect is None:
             raise SemanticError("model.unsupported_dialect",
-                                f"数据源类型 {t} 暂不支持问数查询 (当前仅 PostgreSQL/MySQL, 达梦/金仓待 M2 方言验证)")
+                                f"数据源类型 {t} 暂不支持问数查询 (金仓待方言验证后再放开)")
         return dialect
 
     # ------------------------------------------------------------------ 图

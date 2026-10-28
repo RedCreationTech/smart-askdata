@@ -77,14 +77,17 @@
 
 ;; ---------------------------------------------------------------- 节点
 (defn- summary [n]
-  (let [{:keys [datasource schema_name table condition columns how left_key right_key
+  (let [{:keys [datasource schema_name table condition columns expressions keys order_by how left_key right_key
                 group_by by limit params]} (:config n)]
     (case (:type n)
       "source" (str (or datasource "—") " · "
                     (when-not (str/blank? (v schema_name)) (str schema_name "."))
                     (or table "未选表"))
       "filter" (str "WHERE " (or condition ""))
+      "quality" (str "仅保留: " (or condition ""))
       "select" (str (count (remove str/blank? (str/split-lines (v columns)))) " 个输出列")
+      "derive" (str (count (remove str/blank? (str/split-lines (v expressions)))) " 个派生字段")
+      "deduplicate" (str "按 " (v keys) " 去重 · " (v order_by))
       "join" (str (str/upper-case (v how)) " · " (v left_key) " = " (v right_key))
       "aggregate" (str "按 " (if (str/blank? (v group_by)) "—"
                            (str/replace (v group_by) #"\n" ", "))
@@ -338,6 +341,24 @@
                     :disabled (not can-edit?)
                     :onChange #(sync! [::p/update-config (:id n) :columns (value %)])}]])
 
+(defn- derive-config [n can-edit?]
+  [field "派生字段 (每行 表达式 AS 别名)"
+   [:> ui/TextArea {:rows 6 :class "mono" :value (v (get-in n [:config :expressions]))
+                    :placeholder "price * quantity AS amount\nupper(code) AS normalized_code"
+                    :disabled (not can-edit?)
+                    :onChange #(sync! [::p/update-config (:id n) :expressions (value %)])}]])
+
+(defn- deduplicate-config [n can-edit?]
+  [:div.pl-fields
+   [field "去重键 (每行一个)"
+    [:> ui/TextArea {:rows 3 :class "mono" :value (v (get-in n [:config :keys]))
+                     :placeholder "person_id" :disabled (not can-edit?)
+                     :onChange #(sync! [::p/update-config (:id n) :keys (value %)])}]]
+   [field "保留顺序"
+    [:> ui/TextArea {:rows 3 :class "mono" :value (v (get-in n [:config :order_by]))
+                     :placeholder "updated_at DESC" :disabled (not can-edit?)
+                     :onChange #(sync! [::p/update-config (:id n) :order_by (value %)])}]]])
+
 (defn- join-config [n can-edit?]
   (let [c (:config n)]
     [:div.pl-fields
@@ -440,7 +461,10 @@
    (case (:type n)
      "source" [source-config s n can-edit?]
      "filter" [filter-config n can-edit?]
+     "quality" [filter-config n can-edit?]
      "select" [select-config n can-edit?]
+     "derive" [derive-config n can-edit?]
+     "deduplicate" [deduplicate-config n can-edit?]
      "join" [join-config n can-edit?]
      "aggregate" [aggregate-config n can-edit?]
      "sort" [sort-config n can-edit?]

@@ -1,0 +1,121 @@
+{
+  "ran_at": "2026-10-28T01:23:50+0800",
+  "base": "http://127.0.0.1:3110",
+  "pass": 13,
+  "total": 13,
+  "steps": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "pipeline.create",
+      "ok": true,
+      "detail": {
+        "status": 201,
+        "code": "e2e_quality_93121830"
+      }
+    },
+    {
+      "name": "pipeline.source_bound",
+      "ok": true,
+      "detail": {
+        "sources": [
+          "erp"
+        ]
+      }
+    },
+    {
+      "name": "pipeline.preview",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "row_count": 5
+      }
+    },
+    {
+      "name": "pipeline.quality_sql",
+      "ok": true,
+      "detail": {
+        "contains_derive": true,
+        "contains_deduplicate": true
+      }
+    },
+    {
+      "name": "api.publish",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "slug": "quality_93121830",
+        "token_prefix": "ask_654e0c0d"
+      }
+    },
+    {
+      "name": "api.reject_without_token",
+      "ok": true,
+      "detail": {
+        "status": 401,
+        "code": "api.unauthorized"
+      }
+    },
+    {
+      "name": "api.call",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "row_count": 3,
+        "api": {
+          "slug": "quality_93121830",
+          "name": "质量治理数据 API",
+          "version": 1,
+          "published_at": "2026-10-27T17:23:50Z"
+        }
+      }
+    },
+    {
+      "name": "api.rotate_token",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "token_prefix": "ask_ad53ab5f"
+      }
+    },
+    {
+      "name": "api.old_token_revoked",
+      "ok": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "api.new_token_works",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "row_count": 1
+      }
+    },
+    {
+      "name": "api.docs",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "contains_path": true
+      }
+    },
+    {
+      "name": "api.openapi",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "contains_path": true
+      }
+    }
+  ],
+  "cleanup": {
+    "deleted_pipeline_id": 3
+  }
+}

@@ -53,10 +53,23 @@
                (for [d (:datasets snap)] (node "dataset" (:ref d) (:label d) {:datasource (:datasource d)}))
                (for [d (:dimensions snap)] (node "dimension" (:ref d) (:label d) {:type (:type d) :dataset (:dataset d)}))
                (for [m (:metrics snap)] (node "metric" (:ref m) (:label m) {:type (:type m) :definition (:definition_text m)}))
+               (for [e (:entities snap)] (node "entity" (:ref e) (:label e)
+                                                {:datasets (:datasets e) :provenance (:provenance e)}))
+               (for [a (:actions snap)] (node "action" (:ref a) (:label a)
+                                              {:type (:kind a) :description (:description a)}))
                (for [t (:terms snap)] (node "term" (term-id t) (:text t) {:term_kind (:kind t)})))
         edges (concat
                (for [d (:dimensions snap)] (edge (:ref d) (:dataset d) "属于"))
                (for [r (:relationships snap)] (edge (:from r) (:to r) "关联" {:cardinality (:cardinality r)}))
+               (for [e (:entities snap) d (:datasets e)]
+                 (edge (:ref e) d "映射到" {:provenance (:provenance e)}))
+               (for [r (:entity_relationships snap)]
+                 (edge (:from r) (:to r) (or (:label r) "业务关联")
+                       {:cardinality (:cardinality r) :via (:via r) :provenance (:provenance r)}))
+               (for [a (:actions snap)]
+                 (edge (:ref a) (:entity a) "作用于" {:action_kind (:kind a)}))
+               (for [a (:actions snap) :when (:metric a)]
+                 (edge (:ref a) (:metric a) "使用指标"))
                (mapcat (fn [m]
                          (let [ref (:ref m)]
                            (case (:type m)

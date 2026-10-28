@@ -14,6 +14,7 @@
    [clojure.walk :as walk]
    [hongchuang.askdata.ai.client :as ai]
    [hongchuang.askdata.ask :as ask]
+   [hongchuang.askdata.federation :as federation]
    [jsonista.core :as json])
   (:import
    (java.nio.charset StandardCharsets)
@@ -24,7 +25,8 @@
 (def slug-re #"^[a-z][a-z0-9_-]{1,48}$")
 (def pipeline-statuses #{"draft" "active" "disabled"})
 (def api-statuses #{"published" "disabled"})
-(def node-types #{"source" "filter" "select" "join" "aggregate" "sort" "output"})
+(def node-types #{"source" "filter" "quality" "select" "derive" "deduplicate"
+                  "join" "aggregate" "sort" "output"})
 (def param-types #{"string" "integer" "number" "boolean"})
 (def max-rows-limit 5000)
 (def reserved-slugs #{"docs" "openapi.json" "openapi"})
@@ -131,7 +133,7 @@
           (case t
             "source" (when (pos? i) (graph-error! (str "数据源节点不能有输入: " (:id n))))
             "join" (when-not (= 2 i) (graph-error! (str "关联节点需要两个输入: " (:id n))))
-            ("filter" "select" "aggregate" "sort" "output")
+            ("filter" "quality" "select" "derive" "deduplicate" "aggregate" "sort" "output")
             (when-not (= 1 i) (graph-error! (str t " 节点需要一个输入: " (:id n))))
             nil)
           (if (= "output" t)
@@ -283,13 +285,37 @@
         limit (clamp (:limit config) 1 max-rows-limit 1000)]
     (str "SELECT * FROM " input " ORDER BY " (str/join ", " by) " LIMIT " limit)))
 
+(defn- derive-sql [config input]
+  (let [lines (->> (str/split (or (:expressions config) "") #"\n")
+                   (map str/trim) (remove str/blank?))
+        expressions
+        (mapv (fn [line]
+                (let [[expr alias] (str/split line #"(?i)\s+as\s+" 2)]
+                  (when (or (str/blank? (str alias)) (str/blank? (str expr)))
+                    (fail 422 "pipeline.derive" (str "派生字段应为 表达式 AS 别名: " line)))
+                  (str (check-condition! expr) " AS " (quote-ident (alias! alias "派生字段别名")))))
+              lines)]
+    (when (empty? expressions)
+      (fail 422 "pipeline.derive" "请至少填写一个派生字段"))
+    (str "SELECT *, " (str/join ", " expressions) " FROM " input)))
+
+(defn- deduplicate-sql [config input]
+  (let [keys (mapv #(column-ref! % "去重键") (split-lines (:keys config)))
+        order (parse-sort! (:order_by config))]
+    (when (empty? keys) (fail 422 "pipeline.deduplicate" "请至少填写一个去重键"))
+    (str "SELECT * FROM " input " QUALIFY row_number() OVER (PARTITION BY "
+         (str/join ", " keys) " ORDER BY " (str/join ", " order) ") = 1")))
+
 (defn- node-sql [node inputs]
   (let [c (:config node)]
     (case (:type node)
       "source" (source-sql c)
       "filter" (str "SELECT * FROM " (:in inputs) " WHERE " (check-condition! (:condition c)))
+      "quality" (str "SELECT * FROM " (:in inputs) " WHERE " (check-condition! (:condition c)))
       "select" (str "SELECT " (str/join ", " (parse-columns! (:columns c) "选择列"))
                     " FROM " (:in inputs))
+      "derive" (derive-sql c (:in inputs))
+      "deduplicate" (deduplicate-sql c (:in inputs))
       "join" (join-sql c inputs)
       "aggregate" (aggregate-sql c (:in inputs))
       "sort" (sort-sql c (:in inputs))
@@ -425,12 +451,13 @@
                     (when (some? v) [k (coerce-value type v)]))))
           declared)))
 
-(defn- execute! [{:keys [ai]} compiled params limit timeout]
+(defn- execute! [{:keys [ai] :as deps} user compiled params limit timeout]
   (ai/federation-query! ai {:sql (:sql compiled)
                             :sources (:sources compiled)
                             :params (typed-params (:params compiled) params)
                             :limit (clamp limit 1 max-rows-limit 200)
-                            :timeout_ms (clamp timeout 1000 120000 30000)}))
+                            :timeout_ms (clamp timeout 1000 120000 30000)
+                            :policies (federation/policy-rules deps user (:sources compiled))}))
 
 ;; ---------------------------------------------------------------- 管线 CRUD
 (defn- pipeline-view [row]
@@ -499,7 +526,7 @@
         code (or (text code) (:code row))]
     (when-not (= code (:code row))
       (fail 422 "pipeline.code_immutable" "编排编码不可修改"))
-    (let [graph (read-graph! graph)
+    (let [graph (read-graph! (or graph (:graph (detail-view row))))
           compiled (compile-and-validate deps user graph)
           status (or status (:status row))]
       (when-not (contains? pipeline-statuses status)
@@ -524,7 +551,7 @@
   "试算未保存的画布: 编译 + 校验 + 联邦执行 (最多 100 行)。"
   [{:keys [query-fn] :as deps} user {:keys [graph params limit]}]
   (let [compiled (compile-and-validate deps user (read-graph! graph))
-        out (execute! deps compiled params (clamp limit 1 1000 100) 30000)]
+        out (execute! deps user compiled params (clamp limit 1 1000 100) 30000)]
     (audit! query-fn user "pipeline.preview" nil
             {:sources (:sources compiled) :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)})
     (assoc out :sql (:sql compiled) :sql_params (:params compiled) :sources (:sources compiled))))
@@ -534,7 +561,7 @@
   [{:keys [query-fn] :as deps} user id {:keys [params limit]}]
   (let [p (get-one deps user id)
         compiled (compile-and-validate deps user (:graph p))
-        out (execute! deps compiled params (clamp limit 1 max-rows-limit 200) 30000)]
+        out (execute! deps user compiled params (clamp limit 1 max-rows-limit 200) 30000)]
     (audit! query-fn user "pipeline.run" id
             {:code (:code p) :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)})
     (assoc out :sql (:sql compiled) :sources (:sources compiled))))
@@ -647,9 +674,13 @@
     (let [declared (<-json (:params row))
           p (typed-params declared params)
           lim (clamp limit 1 (:max_rows row) (:max_rows row))
+          sources (split-csv (:sources row))
+          publisher (ask/load-user query-fn (:published_by row))
+          _ (when-not publisher (fail 403 "api.publisher_missing" "API 发布者已不存在，已拒绝执行"))
           out (ai/federation-query! ai {:sql (:sql_text row)
-                                        :sources (split-csv (:sources row))
-                                        :params p :limit lim :timeout_ms (:timeout_ms row)})]
+                                        :sources sources
+                                        :params p :limit lim :timeout_ms (:timeout_ms row)
+                                        :policies (federation/policy-rules deps publisher sources)})]
       (query-fn :touch-data-api! {:id (:id row)})
       (query-fn :audit! {:tenant_id tenant-id :actor_id (:published_by row) :action "data_api.call"
                          :object_type "data_api" :object_id (str (:id row))

@@ -123,6 +123,7 @@
          :releases {:fx [[:dispatch [:hongchuang.askdata.model.events/load-releases]]]}
          :graph {:fx [[:dispatch [:hongchuang.askdata.graph/load]]]}
          :sources {:fx [[:dispatch [:hongchuang.askdata.sources/load-list]]]}
+         :ddl {:fx [[:dispatch [:hongchuang.askdata.ddl/init]]]}
          :parse {:fx [[:dispatch [:hongchuang.askdata.parse/init]]
                        [:dispatch [:hongchuang.askdata.sources/load-list]]]}
          :graphmine {:fx [[:dispatch [:hongchuang.askdata.graphmine/load]]]}
@@ -130,9 +131,11 @@
          :federation {:fx (cond-> [[:dispatch [:hongchuang.askdata.federation/load]]]
                             (some #{"model.edit"} (get-in db [:user :permissions]))
                             (conj [:dispatch [:hongchuang.askdata.sources/load-list]]))}
+         :guide {:fx [[:dispatch [:hongchuang.askdata.guide/load]]]}
          :kb {:fx [[:dispatch [:hongchuang.askdata.kb/load]]]}
          :source {:fx [[:dispatch [:hongchuang.askdata.sources/load-detail (parse-long (str (:id params)))]]]}
          :datasets {:fx [[:dispatch [:hongchuang.askdata.datasets/load]]]}
+         :ontology {:fx [[:dispatch [:hongchuang.askdata.views.ontology/load]]]}
          :terms {:fx [[:dispatch [:hongchuang.askdata.terms/load]]]}
          :eval {:fx [[:dispatch [:hongchuang.askdata.evaluation/load]]]}
          :runs {:fx [[:dispatch [:hongchuang.askdata.admin/load-runs]]]}

@@ -1,0 +1,302 @@
+{
+  "ran_at": "2026-10-27 17:20:27",
+  "base": "http://127.0.0.1:3110",
+  "user": "admin",
+  "view_code": "cross_ui_guide_20261027171958",
+  "sources": [
+    "qms",
+    "erp",
+    "lims"
+  ],
+  "sql": "SELECT t0.feedback_id AS feedback_id, t0.order_no AS t0__order_no, t0.batch_no AS t0__batch_no, t0.product_id AS t0__product_id, t0.reported_at AS reported_at, t0.severity AS severity, t0.symptom AS symptom, t0.qty AS t0__qty, t0.handling_cost AS handling_cost, t1.order_id AS order_id, t1.order_no AS t1__order_no, t1.order_date AS order_date, t1.customer_id AS customer_id, t1.rep_id AS rep_id, t1.status AS status, t2.receive_id AS receive_id, t2.sample_no AS sample_no, t2.batch_no AS t2__batch_no, t2.product_id AS t2__product_id, t2.received_at AS received_at, t2.qty AS t2__qty, t2.receiver AS receiver\nFROM \"qms\".\"public\".\"field_feedback\" AS t0\nJOIN \"erp\".\"public\".\"sales_order\" AS t1 ON t1.order_no = t0.order_no\nJOIN \"lims\".\"SYSDBA\".\"sample_receive\" AS t2 ON t2.batch_no = t0.batch_no\nWHERE t1.status = $f0",
+  "steps": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": {
+        "user": "admin",
+        "url": "http://127.0.0.1:3110/"
+      }
+    },
+    {
+      "name": "sidebar.entry",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "route.guide",
+      "ok": true,
+      "detail": {
+        "url": "http://127.0.0.1:3110/#/guide"
+      }
+    },
+    {
+      "name": "page.cards",
+      "ok": true,
+      "detail": {
+        "cards": [
+          "① 选择数据源",
+          "② 选择实体 (表)",
+          "③ 配置关联关系",
+          "④ 过滤条件",
+          "⑤ 生成跨源 SQL",
+          "⑥ 保存为逻辑视图"
+        ]
+      }
+    },
+    {
+      "name": "page.no_handwrite_sql",
+      "ok": true,
+      "detail": {
+        "hint": "向导不提供 SQL 编辑框, 只提供配置项"
+      }
+    },
+    {
+      "name": "page.sql_readonly_only",
+      "ok": true,
+      "detail": {
+        "editable_sql_boxes": 0
+      }
+    },
+    {
+      "name": "shot.empty",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/01-guide-empty.png"
+      }
+    },
+    {
+      "name": "step1.sources",
+      "ok": true,
+      "detail": {
+        "chosen": [
+          "ERP/CRM 销售库 · erp · PostgreSQL",
+          "QMS 质量反馈库 · qms · PostgreSQL",
+          "检验实验室 (达梦 DM8) · lims · 达梦 DM8"
+        ]
+      }
+    },
+    {
+      "name": "step2.pick_blocks",
+      "ok": true,
+      "detail": {
+        "count": 3
+      }
+    },
+    {
+      "name": "step2.tables",
+      "ok": true,
+      "detail": {
+        "picked": [
+          "public.field_feedback",
+          "public.sales_order",
+          "SYSDBA.sample_receive · 样品接收"
+        ]
+      }
+    },
+    {
+      "name": "step2.entities",
+      "ok": true,
+      "detail": {
+        "count": 3
+      }
+    },
+    {
+      "name": "step2.entity_names",
+      "ok": true,
+      "detail": {
+        "entities": [
+          "t0 qms.public.field_feedback",
+          "t1 erp.public.sales_order",
+          "t2 lims.SYSDBA.sample_receive"
+        ]
+      }
+    },
+    {
+      "name": "step2.entity_order",
+      "ok": true,
+      "detail": {
+        "顺序": [
+          "t0=qms.public.field_feedback",
+          "t1=erp.public.sales_order",
+          "t2=lims.SYSDBA.sample_receive"
+        ]
+      }
+    },
+    {
+      "name": "shot.entities",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/02-guide-entities.png"
+      }
+    },
+    {
+      "name": "step3.join1",
+      "ok": true,
+      "detail": {
+        "join": "qms.order_no = erp.order_no"
+      }
+    },
+    {
+      "name": "step3.join2",
+      "ok": true,
+      "detail": {
+        "join": "qms.batch_no = lims.batch_no"
+      }
+    },
+    {
+      "name": "shot.joins",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/03-guide-joins.png"
+      }
+    },
+    {
+      "name": "step4.filter",
+      "ok": true,
+      "detail": {
+        "filter": "erp.status = completed (命名参数, 不拼进 SQL)"
+      }
+    },
+    {
+      "name": "shot.filter",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/04-guide-filter.png"
+      }
+    },
+    {
+      "name": "step5.sql_generated",
+      "ok": true,
+      "detail": {
+        "lines": 5
+      }
+    },
+    {
+      "name": "step5.sql_cross_source",
+      "ok": true,
+      "detail": {
+        "sql": [
+          "SELECT t0.feedback_id AS feedback_id, t0.order_no AS t0__order_no, t0.batch_no AS t0__batch_no, t0.product_id AS t0__product_id, t0.reported_at AS reported_at, t0.severity AS severity, t0.symptom AS symptom, t0.qty AS t0__qty, t0.handling_cost AS handling_cost, t1.order_id AS order_id, t1.order_no AS t1__order_no, t1.order_date AS order_date, t1.customer_id AS customer_id, t1.rep_id AS rep_id, t1.status AS status, t2.receive_id AS receive_id, t2.sample_no AS sample_no, t2.batch_no AS t2__batch_no, t2.product_id AS t2__product_id, t2.received_at AS received_at, t2.qty AS t2__qty, t2.receiver AS receiver",
+          "FROM \"qms\".\"public\".\"field_feedback\" AS t0",
+          "JOIN \"erp\".\"public\".\"sales_order\" AS t1 ON t1.order_no = t0.order_no",
+          "JOIN \"lims\".\"SYSDBA\".\"sample_receive\" AS t2 ON t2.batch_no = t0.batch_no",
+          "WHERE t1.status = $f0"
+        ]
+      }
+    },
+    {
+      "name": "step5.sql_param",
+      "ok": true,
+      "detail": {
+        "命名参数": [
+          "WHERE t1.status = $f0"
+        ]
+      }
+    },
+    {
+      "name": "step5.params_shown",
+      "ok": true,
+      "detail": {
+        "params_line": [
+          "命名参数: $f0=completed"
+        ]
+      }
+    },
+    {
+      "name": "shot.sql",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/05-guide-sql.png"
+      }
+    },
+    {
+      "name": "step5.preview_rows",
+      "ok": true,
+      "detail": {
+        "row_count": 34,
+        "摘要": [
+          "34 行 · 963 ms",
+          "erp · 直连",
+          "lims · 抽取",
+          "qms · 直连",
+          "feedback_id\tt0__order_no\tt0__batch_no\tt0__product_id\treported_at\tseverity\tsymptom\tt0__qty\thandling_cost\torder_id\tt1__order_no\torder_date\tcustomer_id\trep_id\tstatus\treceive_id\tsample_no\tt2__batch_no\tt2__product_id\treceived_at\tt2__qty\treceiver",
+          "feedback_id"
+        ]
+      }
+    },
+    {
+      "name": "step5.preview_modes",
+      "ok": true,
+      "detail": {
+        "说明": "PG 直连 attach / 达梦抽取 materialize"
+      }
+    },
+    {
+      "name": "step5.preview_table",
+      "ok": true,
+      "detail": {
+        "rendered_rows": 34
+      }
+    },
+    {
+      "name": "shot.preview",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/06-guide-preview.png"
+      }
+    },
+    {
+      "name": "step6.saved_and_listed",
+      "ok": true,
+      "detail": {
+        "code": "cross_ui_guide_20261027171958"
+      }
+    },
+    {
+      "name": "shot.saved",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator4/screenshots/07-guide-saved.png"
+      }
+    },
+    {
+      "name": "cleanup.view_deleted",
+      "ok": true,
+      "detail": {
+        "id": 5
+      }
+    },
+    {
+      "name": "console.no_errors",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    },
+    {
+      "name": "http.no_unexpected_errors",
+      "ok": true,
+      "detail": {
+        "errors": [],
+        "预期": [
+          {
+            "url": "http://127.0.0.1:3110/api/v1/me",
+            "status": 401
+          }
+        ]
+      }
+    },
+    {
+      "name": "page.no_exceptions",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    }
+  ],
+  "pass": 34,
+  "total": 34
+}

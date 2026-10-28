@@ -249,6 +249,8 @@ export ASKDATA_AS_OF
 export ASKDATA_META_DSN="host=127.0.0.1 port=$PG_PORT dbname=$ASKDATA_DB user=askdata password=askdata"
 # 开发/测试覆盖: AI Plane 优先读这个环境变量, 没有的源再从元数据库 askdata.datasource 取 (密码是加密存的)。
 # 值全部来自 env.sh 的同一批变量, 与 demo/semantic_model.json 渲染出来的连接一致; 六个靶库 (eam/wms/lims/srm/trace/hr) 只写在模型里。
+# 达梦没有可用的 Python 驱动: AI Plane 的达梦连接器把语句代理给 Core 的 JVM JDBC 驱动 (askdata.connectors.jdbc_proxy)
+export ASKDATA_CORE_URL="http://127.0.0.1:${CORE_PORT:-3000}"
 export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"$PG_HOST\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"$RO_PASSWORD\"},\"mes\":{\"type\":\"mysql\",\"host\":\"$MYSQL_HOST\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"$RO_PASSWORD\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"$PG_HOST\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"$RO_PASSWORD\"},\"kg\":{\"type\":\"neo4j\",\"host\":\"$NEO4J_HOST\",\"port\":$NEO4J_PORT,\"user\":\"neo4j\",\"password\":\"$NEO4J_PASSWORD\"}}"
 if [ -n "${DEEPSEEK_API_KEY:-}" ] && [ -z "${ASKDATA_LLM_PROVIDER:-}" ]; then
   export ASKDATA_LLM_PROVIDER=openai ASKDATA_LLM_BASE_URL=https://api.deepseek.com/v1 ASKDATA_LLM_MODEL=deepseek-chat

@@ -1,0 +1,110 @@
+{
+  "ran_at": "2026-10-28T01:23:49+0800",
+  "base": "http://127.0.0.1:3110",
+  "pass": 6,
+  "total": 6,
+  "steps": [
+    {
+      "name": "preview.edit_permission",
+      "ok": true,
+      "detail": {
+        "status": 403,
+        "error": {
+          "error": {
+            "code": "auth.forbidden",
+            "message": "没有该操作的权限"
+          }
+        }
+      }
+    },
+    {
+      "name": "saved_view.create",
+      "ok": true,
+      "detail": {
+        "status": 201,
+        "body": {
+          "description": "",
+          "timeout_ms": 30000,
+          "revision": 1,
+          "sources": [
+            "erp"
+          ],
+          "name": "策略下推验收视图",
+          "params": [],
+          "updated_at": "2026-10-27T17:23:49Z",
+          "updated_by_name": "系统管理员",
+          "sql": "SELECT region_name, count(*) AS row_count FROM erp.public.region GROUP BY region_name ORDER BY region_name",
+          "status": "active",
+          "id": 9,
+          "code": "e2e_policy_region_93121829",
+          "created_by_name": "系统管理员",
+          "created_at": "2026-10-27T17:23:49Z",
+          "max_rows": 100
+        }
+      }
+    },
+    {
+      "name": "saved_view.row_policy",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "rows": [
+          [
+            "华东大区",
+            1
+          ]
+        ],
+        "policy_applied": [
+          {
+            "schema": "public",
+            "table": "region",
+            "row_filters": 1,
+            "source": "erp",
+            "denied": [],
+            "masked": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "saved_view.policy_reported",
+      "ok": true,
+      "detail": [
+        {
+          "schema": "public",
+          "table": "region",
+          "row_filters": 1,
+          "source": "erp",
+          "denied": [],
+          "masked": []
+        }
+      ]
+    },
+    {
+      "name": "fail_closed_view.create",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "saved_view.fail_closed",
+      "ok": true,
+      "detail": {
+        "status": 422,
+        "error": {
+          "error": {
+            "code": "federation.policy_unresolved",
+            "message": "行级策略 dim.region 无法映射到本次查询，已拒绝执行"
+          }
+        }
+      }
+    }
+  ],
+  "cleanup": {
+    "deleted_view_ids": [
+      9,
+      10
+    ]
+  }
+}

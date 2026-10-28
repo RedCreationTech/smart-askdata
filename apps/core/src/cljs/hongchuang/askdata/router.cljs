@@ -9,11 +9,14 @@
   [["/" {:name :ask}]
    ["/sources" {:name :sources}]
    ["/sources/:id" {:name :source}]
+   ["/ddl" {:name :ddl}]
    ["/parse" {:name :parse}]
    ["/federation" {:name :federation}]
+   ["/guide" {:name :guide}]
    ["/pipelines" {:name :pipelines}]   ["/graph-mine" {:name :graphmine}]
    ["/kb" {:name :kb}]
    ["/model/datasets" {:name :datasets}]
+   ["/model/ontology" {:name :ontology}]
    ["/model/metrics" {:name :metrics}]
    ["/model/terms" {:name :terms}]
    ["/eval" {:name :eval}]
@@ -25,14 +28,15 @@
    ["/model/graph" {:name :graph}]
    ["/model/releases" {:name :releases}]])
 
-(def page-perms {:sources "model.edit" :source "model.edit" :parse "model.edit" :kb "kb.manage" :datasets "model.edit" :terms "model.edit" :eval "eval.run"
+(def page-perms {:sources "model.edit" :source "model.edit" :ddl "model.edit" :parse "model.edit" :kb "kb.manage" :datasets "model.edit" :terms "model.edit" :eval "eval.run"
                  :runs "eval.run" :users "policy.manage" :policies "policy.manage" :audit "audit.read"
-                 :metrics "model.edit" :metric "model.edit" :graph "model.edit" :releases "model.edit"
-                 :federation "ask" :graphmine "ask" :pipelines "ask"})
+                 :metrics "model.edit" :metric "model.edit" :ontology "model.edit" :graph "model.edit" :releases "model.edit"
+                 :federation "ask" :graphmine "ask" :pipelines "ask"
+                 :guide "model.edit"})
 
 (def section
   "菜单高亮用的页面分组"
-  {:metric :metrics :source :sources})
+  {:metric :metrics :source :sources :ddl :ddl})
 
 (defn allowed?
   "页面需要的权限; 后端接口同样校验, 这里只决定是否显示入口。"

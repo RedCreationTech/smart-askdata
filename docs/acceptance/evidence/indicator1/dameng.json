@@ -1,0 +1,304 @@
+{
+  "ran_at": "2026-10-27 14:54:30",
+  "base": "http://localhost:3110",
+  "dameng_table": "zz_e2e_batch_10271454",
+  "datasources": {
+    "lims": 5,
+    "lims_ddl": 6
+  },
+  "ask_preview": {
+    "rows": [
+      [
+        "完成",
+        203
+      ],
+      [
+        "复核",
+        107
+      ],
+      [
+        "待检",
+        101
+      ],
+      [
+        "在检",
+        98
+      ]
+    ],
+    "sql": "WITH \"g1\" AS (\n  SELECT\n    \"lab_task\".\"state\" AS \"state\",\n    COUNT(\"lab_task\".\"task_id\") AS \"e2e_lab_task_count\"\n  FROM \"SYSDBA\".\"lab_task\" AS \"lab_task\"\n  WHERE\n    \"lab_task\".\"created_at\" >= :p1 AND \"lab_task\".\"created_at\" < :p2\n  GROUP BY\n    \"lab_task\".\"state\"\n)\nSELECT\n  \"state\",\n  \"e2e_lab_task_count\" AS \"e2e_lab_task_count\"\nFROM \"g1\"\nORDER BY\n  \"e2e_lab_task_count\" DESC NULLS LAST,\n  \"state\" ASC\nLIMIT 51",
+    "params": {
+      "p2": "2026-10-28",
+      "p1": "2026-01-01"
+    },
+    "exec_ms": 74
+  },
+  "checks": [
+    {
+      "name": "gateway.no_token",
+      "ok": true,
+      "detail": 401
+    },
+    {
+      "name": "gateway.bad_token",
+      "ok": true,
+      "detail": "401 {'error': {'code': 'internal.unauthorized', 'message': '内部通道需要有效的服务令牌'}}"
+    },
+    {
+      "name": "gateway.open",
+      "ok": true,
+      "detail": "HTTP 200 handle=a0c7b187-43e3-487b-81eb-1f9d4568fd22"
+    },
+    {
+      "name": "gateway.readonly_session",
+      "ok": true,
+      "detail": "403 {'code': 'dm.session_read_only', 'message': '只读会话不能执行写语句'}"
+    },
+    {
+      "name": "guard.forbidden_word",
+      "ok": true,
+      "detail": "422 {'error': {'code': 'dm.forbidden_word', 'message': '达梦通道禁止的关键字: DROP'}}"
+    },
+    {
+      "name": "guard.multi_statement",
+      "ok": true,
+      "detail": "422 {'code': 'dm.multi_statement', 'message': '达梦通道一次只允许执行一条语句'}"
+    },
+    {
+      "name": "guard.dml_rejected",
+      "ok": true,
+      "detail": "422 {'code': 'dm.forbidden_word', 'message': '达梦通道禁止的关键字: INSERT'}"
+    },
+    {
+      "name": "gateway.close",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "test.inline",
+      "ok": true,
+      "detail": {
+        "readonly_detail": "账号只有读权限",
+        "readonly": true,
+        "latency_ms": 38,
+        "ok": true,
+        "version": "DM Database Server 64 V8"
+      }
+    },
+    {
+      "name": "datasource.lims",
+      "ok": true,
+      "detail": 5
+    },
+    {
+      "name": "test.by_code.lims",
+      "ok": true,
+      "detail": {
+        "version": "DM Database Server 64 V8",
+        "readonly": true,
+        "latency_ms": 48
+      }
+    },
+    {
+      "name": "secret.not_exposed.lims",
+      "ok": true,
+      "detail": {
+        "has_password": true,
+        "敏感键": "无",
+        "明文回传": "否 (用户名=口令, 只按键判)"
+      }
+    },
+    {
+      "name": "datasource.lims_ddl",
+      "ok": true,
+      "detail": 6
+    },
+    {
+      "name": "test.by_code.lims_ddl",
+      "ok": true,
+      "detail": {
+        "version": "DM Database Server 64 V8",
+        "readonly": false,
+        "latency_ms": 100
+      }
+    },
+    {
+      "name": "secret.not_exposed.lims_ddl",
+      "ok": true,
+      "detail": {
+        "has_password": true,
+        "敏感键": "无",
+        "明文回传": "否"
+      }
+    },
+    {
+      "name": "scan.status",
+      "ok": true,
+      "detail": {
+        "impacts": 0,
+        "duration_ms": 781,
+        "columns": 63,
+        "tables": 10,
+        "changes": 0,
+        "profile_errors": []
+      }
+    },
+    {
+      "name": "scan.tables",
+      "ok": true,
+      "detail": "10 张表 / 63 字段"
+    },
+    {
+      "name": "scan.comments_zh",
+      "ok": true,
+      "detail": {
+        "lab_task": "检验任务",
+        "sample_receive": "样品接收",
+        "coc_release": "批次放行单"
+      }
+    },
+    {
+      "name": "sample.rows",
+      "ok": true,
+      "detail": "5 行, 列: ['oos_no', 'batch_no', 'item_code', 'found_at', 'level', 'investigation', 'closed_at']"
+    },
+    {
+      "name": "sample.special_chars",
+      "ok": true,
+      "detail": "样本里含 百分号 / 单双引号 / 中文书名号, 回读一致"
+    },
+    {
+      "name": "scan.primary_keys",
+      "ok": true,
+      "detail": {
+        "主键": [
+          "task_id"
+        ],
+        "字段": [
+          "task_id",
+          "sample_no",
+          "item_code",
+          "assignee",
+          "created_at",
+          "due_at",
+          "state"
+        ]
+      }
+    },
+    {
+      "name": "ask.preview_on_dameng",
+      "ok": true,
+      "detail": {
+        "行数": 4,
+        "参数": {
+          "p2": "2026-10-28",
+          "p1": "2026-01-01"
+        },
+        "exec_ms": 74,
+        "结果": [
+          [
+            "完成",
+            203
+          ],
+          [
+            "复核",
+            107
+          ],
+          [
+            "待检",
+            101
+          ],
+          [
+            "在检",
+            98
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ask.quoted_identifiers",
+      "ok": true,
+      "detail": "FROM \"SYSDBA\".\"lab_task\" AS \"lab_task\""
+    },
+    {
+      "name": "ask.chinese_narration",
+      "ok": true,
+      "detail": "2026年1月1日–10月27日检验任务数 (达梦)最高的state依次是：完成（203）、复核（107）、待检（101）；合计 509。"
+    },
+    {
+      "name": "ddl.dry_run",
+      "ok": true,
+      "detail": {
+        "语句": {
+          "CREATE TABLE": 1,
+          "COMMENT ON TABLE": 1,
+          "COMMENT ON COLUMN": 4,
+          "CREATE INDEX": 1
+        },
+        "DM 自增": true
+      }
+    },
+    {
+      "name": "guard.name_injection",
+      "ok": true,
+      "detail": "422 {'error': {'code': 'ddl.invalid_ir', 'message': '表 名不合法: \\'zz_e2e\"; DROP TABLE \"lab_task\"\\' (字母/下划线开头, 最长 63, 仅字母数字下划线)'}}"
+    },
+    {
+      "name": "ddl.readonly_account_refused",
+      "ok": true,
+      "detail": {
+        "code": "ddl.execution_failed",
+        "message": "目标库执行失败: 达梦驱动报错: 第8 行附近出现错误: 没有创建表权限"
+      }
+    },
+    {
+      "name": "ddl.apply_confirm",
+      "ok": true,
+      "detail": {
+        "执行": 7,
+        "计划": 7,
+        "error": null
+      }
+    },
+    {
+      "name": "ddl.readback_table",
+      "ok": true,
+      "detail": "验收建表演例"
+    },
+    {
+      "name": "ddl.readback_column_comments",
+      "ok": true,
+      "detail": {
+        "id": null,
+        "batch_no": "生产批号",
+        "product_name": "产品名称",
+        "made_at": "生产日期",
+        "yield_rate": "收率"
+      }
+    },
+    {
+      "name": "ddl.pk_identity",
+      "ok": true,
+      "detail": [
+        "id"
+      ]
+    },
+    {
+      "name": "ddl.scan_after",
+      "ok": true,
+      "detail": {
+        "impacts": 0,
+        "duration_ms": 643,
+        "columns": 68,
+        "tables": 11,
+        "changes": 4,
+        "profile_errors": []
+      }
+    },
+    {
+      "name": "sources.count",
+      "ok": true,
+      "detail": "本 worktree 已登记类型 ['dameng', 'mysql', 'neo4j', 'postgresql']; 五类数据源的完整验收见 indicator1-sources.md"
+    }
+  ],
+  "failed": []
+}
