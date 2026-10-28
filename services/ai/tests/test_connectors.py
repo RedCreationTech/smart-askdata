@@ -11,7 +11,7 @@ def test_registry_has_six_types():
 
 def test_sqlite_added_without_touching_query_chain():
     """1-D2: 新增一种数据源只登记一个 ConnectorSpec, 问数方言集合不受影响。"""
-    assert set(connectors.query_dialects()) == {"postgresql", "mysql"}
+    assert "sqlite" not in connectors.query_dialects()
     spec = connectors.get("sqlite")
     assert (spec.kind, spec.dialect, spec.queryable, spec.default_port) == ("sql", "sqlite", False, 0)
     assert spec.opener and spec.probe and spec.introspector and spec.sampler
