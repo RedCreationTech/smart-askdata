@@ -10,27 +10,35 @@
 
 (def types [["postgresql" "PostgreSQL" 5432] ["mysql" "MySQL" 3306]
             ["dameng" "达梦 DM8" 5236] ["kingbase" "金仓 KingbaseES" 54321]
-            ["neo4j" "Neo4j 图数据库" 7687]])
+            ["neo4j" "Neo4j 图数据库" 7687] ["sqlite" "SQLite 单文件库" 0]])
 (def default-port (into {} (map (juxt first last)) types))
 (def type-label (into {} (map (juxt first second)) types))
 (def code-re #"^[a-z][a-z0-9_]{1,30}$")
+
+;; 每种类型要填哪些连接字段 (和 Core datasource/required-fields 同一张表); 未列出的类型 = 五项全填。
+(def conn-fields {"neo4j" #{:host :port :user :password} "sqlite" #{:database}})
+
+(defn needs? [type k]
+  (if-let [s (get conn-fields type)] (s k) true))
 
 (defn blank-form []
   {:type "postgresql" :name "" :code "" :host "" :port 5432 :database "" :user "" :password ""})
 
 (defn form-errors
-  "向导第一步的本地校验; 编辑时编码与类型不可改, 密码可留空。Neo4j 无需数据库名。"
+  "向导第一步的本地校验, 必填项按类型取 needs?; 编辑时编码与类型不可改, 密码可留空。"
   [{:keys [name code host port database user password type]} edit?]
   (cond-> {}
     (str/blank? name) (assoc :name "请填写名称")
     (and (not edit?) (not (re-matches code-re (str code)))) (assoc :code "小写字母开头, 2–31 位小写字母、数字或下划线")
-    (str/blank? host) (assoc :host "请填写主机")
-    (not (pos-int? port)) (assoc :port "请填写端口")
-    (and (not= "neo4j" type) (str/blank? database)) (assoc :database "请填写数据库名")
-    (str/blank? user) (assoc :user "请填写用户名")
-    (and (not edit?) (str/blank? password)) (assoc :password "请填写密码")))
+    (and (needs? type :host) (str/blank? host)) (assoc :host "请填写主机")
+    (and (needs? type :port) (not (pos-int? port))) (assoc :port "请填写端口")
+    (and (needs? type :database) (str/blank? database))
+    (assoc :database (if (= "sqlite" type) "请填写数据库文件的绝对路径" "请填写数据库名"))
+    (and (needs? type :user) (str/blank? user)) (assoc :user "请填写用户名")
+    (and (not edit?) (needs? type :password) (str/blank? password)) (assoc :password "请填写密码")))
 
-(defn- conn-of [f] (select-keys f [:host :port :database :user]))
+(defn- conn-of [{:keys [type] :as f}]
+  (select-keys f (if (= "sqlite" type) [:database] [:host :port :database :user])))
 
 ;; ---------------------------------------------------------------- 列表
 (rf/reg-event-fx

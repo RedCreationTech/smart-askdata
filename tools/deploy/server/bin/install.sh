@@ -83,14 +83,16 @@ psql_meta() { dc exec -T pg psql -X -tA -U postgres -d askdata -c "$1"; }
 seeded=$(psql_meta "SELECT count(*) FROM askdata.model_release" 2>/dev/null || echo 0)
 if [ "${seeded:-0}" = 0 ]; then
   say "首次启动 Core: 建表并写入 Demo 语义模型与账号"
+  # 数据源清单声明在 demo/semantic_model.json ({{变量}}), 这里按容器内的地址渲染;
+  # 这台机器上没有的源 (靶实例/QMS/图谱) 用 --only 去掉, 权限段里的授权一并过滤。
+  PG_HOST=pg PG_PORT=5432 MYSQL_HOST=mariadb MYSQL_PORT=3306 \
+    python3 demo/render_model.py --only erp,mes --out demo/semantic_model.server.json \
+    || die "渲染 Demo 语义模型失败"
   dc run --rm --no-deps -e PORT=3999 -e NREPL_PORT=7999 core \
     java -Xmx1g -Dfile.encoding=UTF-8 -cp /app/askdata-standalone.jar clojure.main \
-    -e "(do ((requiring-resolve 'hongchuang.askdata.seed/run) {:file \"/demo/semantic_model.json\" :profile :prod}) (shutdown-agents) (System/exit 0))" \
+    -e "(do ((requiring-resolve 'hongchuang.askdata.seed/run) {:file \"/demo/semantic_model.server.json\" :profile :prod}) (shutdown-agents) (System/exit 0))" \
     > logs/seed.log 2>&1 || { tail -n 40 logs/seed.log; die "写入 Demo 数据失败 (logs/seed.log)"; }
-  # Demo 语义模型里的数据源地址是开发机的, 改成容器内的地址 (数据源页显示用; 实际连接走 AI Plane 的配置)
-  psql_meta "UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host','pg','port',5432,'database','demo_erp') WHERE code = 'erp'" >/dev/null
-  psql_meta "UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host','mariadb','port',3306,'database','demo_mes') WHERE code = 'mes'" >/dev/null
-  ok "Demo 语义模型与账号已写入"
+  ok "Demo 语义模型与账号已写入 (数据源密码按 ASKDATA_MASTER_KEY 加密保存)"
 fi
 
 # ---------------------------------------------------------------- 7. Core 与 web

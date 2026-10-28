@@ -113,6 +113,7 @@ if [ "$USE_DOCKER" = 1 ]; then
   # 待对接数据源靶实例 (五种方言): 指标1 接入/采集/预览、指标3 方言建表、指标4 跨源整合都要用到
   if [ "${SKIP_ZZ:-0}" = 1 ]; then
     warn "SKIP_ZZ=1: 未启动数据源靶实例 (zz-test), 方言兼容相关功能不可演示"
+    ZZ_READY=0
   else
     say "启动数据源靶实例 (zz-test: PG :$ZZ_PG_PORT · MySQL :$ZZ_MYSQL_PORT · 金仓 :$ZZ_KES_PORT · 达梦 :$ZZ_DM_PORT · Neo4j :$ZZ_NEO4J_PORT)"
     if ! zz_compose ps --status running --services 2>/dev/null | grep -q '^dm$'; then
@@ -121,22 +122,29 @@ if [ "$USE_DOCKER" = 1 ]; then
       done
     fi
     # 达梦镜像只有 amd64, Apple 芯片上走模拟层, 首次初始化库要一两分钟; 金仓镜像 ~1 GB
+    # Docker 虚拟机内存紧张时 dmserver 会被杀掉而容器还活着 (进程变僵尸, 健康检查永远失败), compose 不会重启它
+    if [ "$(docker inspect -f '{{.State.Health.Status}}' zz-dm-test 2>/dev/null || true)" = unhealthy ]; then
+      warn "zz-dm-test 不健康 (dmserver 多半被杀掉), 重启容器"
+      docker restart zz-dm-test >/dev/null
+    fi
     zz_compose up -d --wait --timeout 420 >/dev/null \
       || die "数据源靶实例没有全部就绪: 用 docker compose -f $ZZ_COMPOSE_FILE ps 看哪个容器不健康, 再看 docker logs zz-kes-test / zz-dm-test"
+    ZZ_READY=1
   fi
 else
   say "使用本机数据库 (PostgreSQL $PG_HOST:$PG_PORT, MySQL $MYSQL_HOST:$MYSQL_PORT)"
   pg_val postgres "SELECT 1" >/dev/null || die "连不上 PostgreSQL (检查 PG_HOST / PG_PORT / PG_SUPER / PG_SUPER_PASSWORD)"
   my_val "SELECT 1" >/dev/null || die "连不上 MySQL (检查 MYSQL_HOST / MYSQL_PORT / MYSQL_ROOT / MYSQL_ROOT_PASSWORD)"
+  ZZ_READY=0
 fi
 ok "数据库已就绪"
 
 say "初始化数据库 (已有的不会覆盖)"
-pg postgres <<'SQL'
-DO $$ BEGIN
+pg postgres <<SQL
+DO \$\$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'askdata') THEN CREATE ROLE askdata LOGIN PASSWORD 'askdata'; END IF;
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'askdata_ro') THEN CREATE ROLE askdata_ro LOGIN PASSWORD 'askdata_ro'; END IF;
-END $$;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'askdata_ro') THEN CREATE ROLE askdata_ro LOGIN PASSWORD '${RO_PASSWORD}'; END IF;
+END \$\$;
 ALTER ROLE askdata_ro SET default_transaction_read_only = on;
 SQL
 [ "$(pg_val postgres "SELECT count(*) FROM pg_database WHERE datname = '$ASKDATA_DB'")" = 1 ] \
@@ -174,7 +182,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO askdata_ro;
 SQL
 my <<SQL
 CREATE DATABASE IF NOT EXISTS \`$MES_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS 'askdata_ro'@'%' IDENTIFIED BY 'askdata_ro';
+CREATE USER IF NOT EXISTS 'askdata_ro'@'%' IDENTIFIED BY '${RO_PASSWORD}';
 GRANT SELECT, SHOW VIEW ON \`$MES_DB\`.* TO 'askdata_ro'@'%';
 FLUSH PRIVILEGES;
 SQL
@@ -216,6 +224,17 @@ elif [ -z "${HF_ENDPOINT:-}" ] && ! curl -s -m 5 -o /dev/null https://huggingfac
 fi
 ok "Python 依赖已安装"
 
+# 靶库里的模拟数据 (六个源: PG/MySQL/达梦/金仓/SQLite 文件/Neo4j 图谱), 建表语句全部出自 askdata/ddl 五库方言编译器。
+# 已建表即跳过, 重复运行不会重复写入; 要重建用 demo/generate_sources.py --force。
+if [ "$ZZ_READY" = 1 ]; then
+  say "初始化数据源靶库的模拟数据 (demo/generate_sources.py)"
+  if "$VENV/bin/python" demo/generate_sources.py > "$RUN/sources.log" 2>&1; then
+    ok "六个靶库数据已就绪 · 各库明细见 $RUN/sources.log"
+  else
+    warn "靶库模拟数据初始化失败 (zz-test 未就绪?), 详见 $RUN/sources.log"
+  fi
+fi
+
 say "初始化 Demo 图数据 (Neo4j :$NEO4J_PORT)"
 if NEO4J_URI="bolt://127.0.0.1:$NEO4J_PORT" NEO4J_USER=neo4j NEO4J_PASSWORD="$NEO4J_PASSWORD" \
    "$VENV/bin/python" demo/generate_graph.py > "$RUN/graph.log" 2>&1; then
@@ -228,7 +247,9 @@ export AI_PLANE_TOKEN="${AI_PLANE_TOKEN:-dev-ai-plane-token}"
 export PLAN_SIGNING_KEY="${PLAN_SIGNING_KEY:-dev-plan-signing-key-change-me}"
 export ASKDATA_AS_OF
 export ASKDATA_META_DSN="host=127.0.0.1 port=$PG_PORT dbname=$ASKDATA_DB user=askdata password=askdata"
-export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"mes\":{\"type\":\"mysql\",\"host\":\"127.0.0.1\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"kg\":{\"type\":\"neo4j\",\"uri\":\"bolt://127.0.0.1:$NEO4J_PORT\",\"user\":\"neo4j\",\"password\":\"$NEO4J_PASSWORD\"}}"
+# 开发/测试覆盖: AI Plane 优先读这个环境变量, 没有的源再从元数据库 askdata.datasource 取 (密码是加密存的)。
+# 值全部来自 env.sh 的同一批变量, 与 demo/semantic_model.json 渲染出来的连接一致; 六个靶库 (eam/wms/lims/srm/trace/hr) 只写在模型里。
+export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"$PG_HOST\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"$RO_PASSWORD\"},\"mes\":{\"type\":\"mysql\",\"host\":\"$MYSQL_HOST\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"$RO_PASSWORD\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"$PG_HOST\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"$RO_PASSWORD\"},\"kg\":{\"type\":\"neo4j\",\"host\":\"$NEO4J_HOST\",\"port\":$NEO4J_PORT,\"user\":\"neo4j\",\"password\":\"$NEO4J_PASSWORD\"}}"
 if [ -n "${DEEPSEEK_API_KEY:-}" ] && [ -z "${ASKDATA_LLM_PROVIDER:-}" ]; then
   export ASKDATA_LLM_PROVIDER=openai ASKDATA_LLM_BASE_URL=https://api.deepseek.com/v1 ASKDATA_LLM_MODEL=deepseek-chat
   export ASKDATA_LLM_API_KEY="$DEEPSEEK_API_KEY"
@@ -257,13 +278,18 @@ fi
 ok "前端已编译"
 
 # ---------------------------------------------------------------- 4. Core (Clojure)
+# (上一步编译前端时 cd 到了 apps/core, 这里的路径都写成绝对路径)
+say "渲染 Demo 语义模型的数据源连接 (demo/render_model.py)"
+MODEL="$RUN/semantic_model.json"
+"$PYTHON" "$ROOT/demo/render_model.py" --out "$MODEL" || die "数据源连接渲染失败 (环境变量不全? 先 source tools/local/env.sh)"
+
 say "启动 Core (http://localhost:$CORE_PORT, 首次需要下载 Maven 依赖)"
 export JDBC_URL="jdbc:postgresql://127.0.0.1:$PG_PORT/$ASKDATA_DB?user=askdata&password=askdata&currentSchema=askdata,public"
 export PORT="$CORE_PORT" HTTP_HOST=127.0.0.1 NREPL_PORT="$APP_NREPL_PORT" AI_PLANE_URL="http://127.0.0.1:$AI_PORT"
 nohup clojure -M:dev \
   -e "(go)" \
   -e "(require '[hongchuang.askdata.seed :as seed])" \
-  -e "(seed/seed-demo! (:db.sql/query-fn integrant.repl.state/system) \"$ROOT/demo/semantic_model.json\")" \
+  -e "(seed/seed-demo! (:db.sql/query-fn integrant.repl.state/system) \"$MODEL\" (:askdata/secrets integrant.repl.state/system))" \
   -e '(println "ASKDATA-READY")' \
   -e '@(promise)' > "$RUN/core.log" 2>&1 &
 echo $! > "$RUN/core.pid"
@@ -275,17 +301,7 @@ until grep -q "ASKDATA-READY" "$RUN/core.log" 2>/dev/null; do
   sleep 3; i=$((i + 3))
 done
 wait_http "http://127.0.0.1:$CORE_PORT/api/health" 60 "Core" "$RUN/core.log" "$RUN/core.pid"
-# Demo 语义模型里的数据源地址写的是默认端口, 改成本机实际的端口, 数据源页显示才一致
-pg "$ASKDATA_DB" <<SQL
-UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0.1', 'port', $PG_PORT, 'database', '$ERP_DB')
-WHERE code = 'erp';
-UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0.1', 'port', $MYSQL_PORT, 'database', '$MES_DB')
-WHERE code = 'mes';
-UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host', '127.0.0.1', 'port', $PG_PORT, 'database', '$QMS_DB')
-WHERE code = 'qms';
-UPDATE askdata.datasource SET conn = conn || jsonb_build_object('uri', concat('bolt://127.0.0.1:', $NEO4J_PORT))
-WHERE code = 'kg';
-SQL
+# 数据源清单与连接都在 demo/semantic_model.json 里声明, seed 按编码幂等 upsert, 这里不再改库
 ok "Core 已启动, Demo 语义模型与账号已就绪"
 
 # ---------------------------------------------------------------- 完成

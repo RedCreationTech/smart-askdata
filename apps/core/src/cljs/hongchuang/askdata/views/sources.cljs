@@ -29,8 +29,10 @@
                          [:> ui/Tag {:color "orange"} "非只读账号"]]
     :else nil))
 
-(defn- address [{:keys [conn]}]
-  (str (:host conn) ":" (:port conn) " / " (:database conn)))
+(defn- address [{:keys [conn type]}]
+  (if (= "sqlite" type)
+    (:database conn)
+    (str (:host conn) ":" (:port conn) (when-let [db (:database conn)] (str " / " db)))))
 
 (defn- kind-tag [t] [:> ui/Tag {} (s/type-label t t)])
 
@@ -40,6 +42,8 @@
 
 (defn- conn-form [{:keys [form touched? edit-id]}]
   (let [errs (when touched? (s/form-errors form (some? edit-id)))
+        t (:type form)
+        sqlite? (= "sqlite" t)
         on #(fn [e] (sync! [::s/wizard-edit % (.. e -target -value)]))]
     [:> ui/Form {:layout "vertical" :requiredMark false :class "ds-form"}
      [field {:label "类型" :id "ds-type"}
@@ -55,26 +59,32 @@
                :extra (when-not (:code errs) "语义模型用编码引用数据源, 保存后不可修改")}
         [:> ui/Input {:id "ds-code" :class "mono" :placeholder "erp" :value (:code form) :disabled (some? edit-id)
                       :onChange (on :code)}]]]]
+     (when (s/needs? t :host)
+       [:> ui/Row {:gutter 16}
+        [:> ui/Col {:span 16}
+         [field {:label "主机" :id "ds-host" :err (:host errs)}
+          [:> ui/Input {:id "ds-host" :placeholder "10.0.0.12 或 db.example.com" :value (:host form) :onChange (on :host)}]]]
+        [:> ui/Col {:span 8}
+         [field {:label "端口" :id "ds-port" :err (:port errs)}
+          [:> ui/InputNumber {:id "ds-port" :min 1 :max 65535 :style {:width "100%"} :value (:port form)
+                             :onChange #(sync! [::s/wizard-edit :port %])}]]]])
      [:> ui/Row {:gutter 16}
-      [:> ui/Col {:span 16}
-       [field {:label "主机" :id "ds-host" :err (:host errs)}
-        [:> ui/Input {:id "ds-host" :placeholder "10.0.0.12 或 db.example.com" :value (:host form) :onChange (on :host)}]]]
-      [:> ui/Col {:span 8}
-       [field {:label "端口" :id "ds-port" :err (:port errs)}
-        [:> ui/InputNumber {:id "ds-port" :min 1 :max 65535 :style {:width "100%"} :value (:port form)
-                            :onChange #(sync! [::s/wizard-edit :port %])}]]]]
-     [:> ui/Row {:gutter 16}
-      [:> ui/Col {:span 8}
-       [field {:label "数据库" :id "ds-database" :err (:database errs)}
-        [:> ui/Input {:id "ds-database" :value (:database form) :onChange (on :database)}]]]
-      [:> ui/Col {:span 8}
-       [field {:label "用户名" :id "ds-user" :err (:user errs) :extra (when-not (:user errs) "建议使用只读账号")}
-        [:> ui/Input {:id "ds-user" :autoComplete "off" :value (:user form) :onChange (on :user)}]]]
-      [:> ui/Col {:span 8}
-       [field {:label "密码" :id "ds-password" :err (:password errs)
-               :extra (when edit-id "留空表示不修改")}
-        [:> ui/Password {:id "ds-password" :autoComplete "new-password" :value (:password form) :onChange (on :password)
-                         :placeholder (when edit-id "已设置")}]]]]]))
+      [:> ui/Col {:span (if (s/needs? t :user) 8 24)}
+       [field {:label (if sqlite? "数据库文件" "数据库") :id "ds-database" :err (:database errs)
+               :extra (when sqlite? "AI Plane 以只读方式打开这个文件, 服务账号必须对它可读; 运行中的实例不建议接入")}
+        [:> ui/Input {:id "ds-database" :class (when sqlite? "mono")
+                      :placeholder (when sqlite? "/absolute/path/to/zz-sqlite.db")
+                      :value (:database form) :onChange (on :database)}]]]
+      (when (s/needs? t :user)
+        [:> ui/Col {:span 8}
+         [field {:label "用户名" :id "ds-user" :err (:user errs) :extra (when-not (:user errs) "建议使用只读账号")}
+          [:> ui/Input {:id "ds-user" :autoComplete "off" :value (:user form) :onChange (on :user)}]]])
+      (when (s/needs? t :password)
+        [:> ui/Col {:span 8}
+         [field {:label "密码" :id "ds-password" :err (:password errs)
+                 :extra (when edit-id "留空表示不修改")}
+          [:> ui/Password {:id "ds-password" :autoComplete "new-password" :value (:password form) :onChange (on :password)
+                           :placeholder (when edit-id "已设置")}]]])]]))
 
 (defn- test-result [{:keys [loading? result]}]
   (cond
@@ -91,11 +101,12 @@
 
 (defn- summary [{:keys [form]}]
   [:> ui/Descriptions {:size "small" :column 1 :bordered true
-                       :items (clj->js [{:key "n" :label "名称" :children (:name form)}
-                                        {:key "c" :label "编码" :children (:code form)}
-                                        {:key "t" :label "类型" :children (s/type-label (:type form))}
-                                        {:key "a" :label "地址" :children (str (:host form) ":" (:port form) " / " (:database form))}
-                                        {:key "u" :label "用户名" :children (:user form)}])}])
+                       :items (clj->js (cond-> [{:key "n" :label "名称" :children (:name form)}
+                                                {:key "c" :label "编码" :children (:code form)}
+                                                {:key "t" :label "类型" :children (s/type-label (:type form))}
+                                                {:key "a" :label "地址" :children (address {:conn form})}]
+                                          (s/needs? (:type form) :user)
+                                          (concat [{:key "u" :label "用户名" :children (:user form)}])))}])
 
 (defn- scan-result [{:keys [created scan]}]
   (cond

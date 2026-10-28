@@ -44,7 +44,11 @@ services:
     image: neo4j:5-community
     environment:
       NEO4J_AUTH: neo4j/${ZZ_PASSWORD:-zztest1234}
-      ZZ_PASSWORD: ${ZZ_PASSWORD:-zztest1234}
+      # 默认按主机内存推算的堆/pagecache 在 8 GB 的 Docker VM 上太大 (会挤掉其他容器, 触发 OOM 杀进程),
+      # 靶实例只有几百个节点, 显式压到 512m + 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    mem_limit: 1536m
     ports:
       - "127.0.0.1:${ZZ_NEO4J_HTTP_PORT:-17474}:7474"
       - "127.0.0.1:${ZZ_NEO4J_PORT:-17687}:7687"
@@ -52,10 +56,12 @@ services:
       - neo4jdata:/data
       - neo4jlogs:/logs
     healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$$ZZ_PASSWORD\" 'RETURN 1' >/dev/null 2>&1"]
+      # 同 compose.yml: 探针用 bash 的 /dev/tcp, cypher-shell 的 JVM 在这台机器上起不动, 超时后进程堆积会挤死服务
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7687"]
       interval: 5s
-      timeout: 10s
-      retries: 40
+      timeout: 5s
+      retries: 60
+      start_period: 40s
 
   kes:
     container_name: zz-kes-test

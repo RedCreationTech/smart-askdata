@@ -12,6 +12,8 @@ __pycache__/
 
 # 本地运行 (tools/local/up.sh) 生成的文件
 tools/local/.run/
+# 服务器部署时由 demo/render_model.py 渲染出的模型
+demo/semantic_model.server.json
 services/ai/.venv/
 apps/core/resources/public/js/
 

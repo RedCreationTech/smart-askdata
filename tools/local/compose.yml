@@ -37,20 +37,25 @@ services:
 
   neo4j:
     image: neo4j:5-community
+    mem_limit: 1536m
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-askdata-local}
-      DEMO_PASSWORD: ${NEO4J_PASSWORD:-askdata-local}
+      # Docker VM 只有 8 GB, 十个容器分: 显式压住堆与 pagecache 并设上限, 否则会被 OOM 杀掉 (exit 137)
       NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
     ports:
       - "127.0.0.1:${NEO4J_HTTP_PORT:-57474}:7474"
       - "127.0.0.1:${NEO4J_PORT:-57687}:7687"
     volumes:
       - neo4jdata:/data
     healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$$DEMO_PASSWORD\" 'RETURN 1' >/dev/null 2>&1 || exit 1"]
-      interval: 3s
-      timeout: 10s
+      # 探针用 bash 的 /dev/tcp, 不用 cypher-shell: 后者每次要起一个 JVM, 在 8 GB 的 Docker VM 上
+      # 十几秒都起不来, 健康检查超时后 JVM 堆积在容器里, 反而把 Neo4j 自己挤死
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7687"]
+      interval: 5s
+      timeout: 5s
       retries: 60
+      start_period: 40s
 
 volumes:
   pgdata:

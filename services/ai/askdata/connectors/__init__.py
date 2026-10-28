@@ -4,10 +4,10 @@ from __future__ import annotations
 from typing import Optional
 
 from askdata.connectors.base import ConnectorSpec
-from askdata.connectors import dameng, kingbase, mysql, neo4j, postgresql
+from askdata.connectors import dameng, kingbase, mysql, neo4j, postgresql, sqlite
 
 SPECS: dict[str, ConnectorSpec] = {
-    s.type: s for s in (postgresql.spec, mysql.spec, dameng.spec, kingbase.spec, neo4j.spec)
+    s.type: s for s in (postgresql.spec, mysql.spec, dameng.spec, kingbase.spec, neo4j.spec, sqlite.spec)
 }
 
 
