@@ -1,0 +1,136 @@
+{
+  "ran_at": "2026-10-27T17:19:44.134Z",
+  "base": "http://127.0.0.1:3110",
+  "pass": 16,
+  "total": 16,
+  "steps": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": {
+        "user": "admin"
+      }
+    },
+    {
+      "name": "ontology.action_draft",
+      "ok": true,
+      "detail": {
+        "existed": false,
+        "status": 201,
+        "body": {
+          "ref": "action.alert_deviation",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "name": "ontology.objects",
+      "ok": true,
+      "detail": {
+        "stats": [
+          "业务实体\n18",
+          "实体关系\n13",
+          "数据集覆盖\n100%",
+          "维度覆盖\n100%"
+        ]
+      }
+    },
+    {
+      "name": "ontology.types",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "shot.ontology",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/01-ontology.png"
+      }
+    },
+    {
+      "name": "profile.full_table",
+      "ok": true,
+      "detail": {
+        "text": "全表统计完成 · 14,646 行 · 6 列 · 73 ms\n空值率、基数、范围和高频值均由数据源端全量聚合，不是 200 行抽样估算。"
+      }
+    },
+    {
+      "name": "profile.not_sample",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "shot.profile",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/02-full-profile.png"
+      }
+    },
+    {
+      "name": "pipeline.quality_chain",
+      "ok": true,
+      "detail": {
+        "nodeTypes": [
+          "数据源",
+          "质量规则",
+          "字段转换",
+          "去重",
+          "筛选",
+          "数据源",
+          "筛选",
+          "数据源",
+          "关联",
+          "关联",
+          "数据源",
+          "关联",
+          "聚合",
+          "排序",
+          "输出"
+        ]
+      }
+    },
+    {
+      "name": "pipeline.node_count",
+      "ok": true,
+      "detail": {
+        "count": 15
+      }
+    },
+    {
+      "name": "shot.pipeline",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/03-pipeline-quality-chain.png"
+      }
+    },
+    {
+      "name": "pipeline.preview",
+      "ok": true,
+      "detail": {
+        "rows": "参数 min_amount · 最小行金额 (不含税)"
+      }
+    },
+    {
+      "name": "shot.preview",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/04-pipeline-preview.png"
+      }
+    },
+    {
+      "name": "browser.console_clean",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "browser.page_clean",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "browser.http_clean",
+      "ok": true,
+      "detail": []
+    }
+  ]
+}

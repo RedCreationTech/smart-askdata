@@ -1,0 +1,208 @@
+{
+  "ran_at": "2026-10-27 17:20:05",
+  "base": "http://127.0.0.1:3110",
+  "user": "admin",
+  "table": "zz_ui_ddl_20261027171958",
+  "statements": [
+    "CREATE TABLE \"zz_ui_ddl_20261027171958\" (\n  \"batch_no\" varchar(18) NOT NULL,\n  \"product_name\" varchar(16) NOT NULL,\n  \"made_at\" date NOT NULL,\n  \"yield_rate\" decimal(7,4) NOT NULL,\n  \"qty\" int NOT NULL\n)"
+  ],
+  "steps": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": {
+        "user": "admin",
+        "url": "http://127.0.0.1:3110/"
+      }
+    },
+    {
+      "name": "sidebar.entry",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "route.ddl",
+      "ok": true,
+      "detail": {
+        "url": "http://127.0.0.1:3110/#/ddl"
+      }
+    },
+    {
+      "name": "shot.empty",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator3/screenshots/01-ddl-empty.png"
+      }
+    },
+    {
+      "name": "select.datasource",
+      "ok": true,
+      "detail": {
+        "option": "检验实验室·建表账号 (达梦) · 达梦 DM8"
+      }
+    },
+    {
+      "name": "input.sample",
+      "ok": true,
+      "detail": {
+        "table": "zz_ui_ddl_20261027171958",
+        "rows": 3
+      }
+    },
+    {
+      "name": "draft.generated",
+      "ok": true,
+      "detail": {
+        "statements": 1,
+        "target": "2 逻辑结构与目标库语句 目标方言 达梦 DM8 · 按样本推断"
+      }
+    },
+    {
+      "name": "draft.dialect",
+      "ok": true,
+      "detail": {
+        "title": "2 逻辑结构与目标库语句 目标方言 达梦 DM8 · 按样本推断"
+      }
+    },
+    {
+      "name": "draft.ir_table",
+      "ok": true,
+      "detail": {
+        "ir_rows": 5
+      }
+    },
+    {
+      "name": "draft.type_inference",
+      "ok": true,
+      "detail": {
+        "数值列": [
+          "made_at\tdate\t否\t\t\t\t",
+          "yield_rate\tdecimal(7,4)\t否\t\t\t\t",
+          "qty\tinteger\t否\t\t\t\t"
+        ]
+      }
+    },
+    {
+      "name": "shot.draft",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator3/screenshots/02-ddl-draft.png"
+      }
+    },
+    {
+      "name": "preview.dry_run",
+      "ok": true,
+      "detail": {
+        "preview": [
+          "目标 达梦 DM8",
+          "未执行",
+          "CREATE TABLE × 1",
+          "CREATE TABLE \"zz_ui_ddl_20261027171958\" ("
+        ]
+      }
+    },
+    {
+      "name": "shot.preview",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator3/screenshots/03-ddl-preview.png"
+      }
+    },
+    {
+      "name": "execute.button_enabled",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "execute.popconfirm",
+      "ok": true,
+      "detail": {
+        "popconfirm": [
+          "在 检验实验室·建表账号 (达梦) 上真实执行?",
+          "将执行 1 条语句建表 zz_ui_ddl_20261027171958, 不可回滚。",
+          "再想想",
+          "执行"
+        ]
+      }
+    },
+    {
+      "name": "execute.readback",
+      "ok": true,
+      "detail": {
+        "alert": [
+          "已执行 1 条语句 · 回读校验通过",
+          "耗时 1204 ms",
+          "回读表: SYSDBA.zz_ui_ddl_20261027171958",
+          "字段 5/5 类型一致"
+        ]
+      }
+    },
+    {
+      "name": "execute.readback_detail",
+      "ok": true,
+      "detail": {
+        "readback": "回读表: SYSDBA.zz_ui_ddl_20261027171958\n字段 5/5 类型一致"
+      }
+    },
+    {
+      "name": "shot.applied",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator3/screenshots/04-ddl-applied.png"
+      }
+    },
+    {
+      "name": "ask.shortcut",
+      "ok": true,
+      "detail": {
+        "count": 1,
+        "text": "智能建表"
+      }
+    },
+    {
+      "name": "shot.ask",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator3/screenshots/05-ask-shortcut.png"
+      }
+    },
+    {
+      "name": "ask.shortcut_navigates",
+      "ok": true,
+      "detail": {
+        "url": "http://127.0.0.1:3110/#/ddl"
+      }
+    },
+    {
+      "name": "console.no_errors",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    },
+    {
+      "name": "http.no_unexpected_errors",
+      "ok": true,
+      "detail": {
+        "errors": [],
+        "预期": [
+          {
+            "url": "http://127.0.0.1:3110/api/v1/me",
+            "status": 401
+          }
+        ]
+      }
+    },
+    {
+      "name": "page.no_exceptions",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    }
+  ],
+  "pass": 24,
+  "total": 24
+}
