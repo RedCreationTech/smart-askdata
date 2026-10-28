@@ -9,10 +9,10 @@ def test_registry_has_five_types():
     assert set(connectors.types()) >= {"postgresql", "mysql", "dameng", "kingbase", "neo4j"}
 
 
-def test_only_pg_mysql_enter_query_chain():
-    assert set(connectors.query_dialects()) == {"postgresql", "mysql"}
+def test_relational_query_chain_includes_verified_dameng():
+    assert set(connectors.query_dialects()) == {"postgresql", "mysql", "dameng"}
     assert connectors.get("kingbase").queryable is False
-    assert connectors.get("dameng").queryable is False
+    assert connectors.get("dameng").queryable is True
     assert connectors.get("neo4j").queryable is False
 
 
@@ -35,15 +35,42 @@ def test_unknown_type_rejected():
     assert e.value.code == "datasource.unsupported"
 
 
-def test_dameng_missing_driver_message():
-    try:
-        import dmPython  # noqa: F401
-        pytest.skip("本机已安装 dmPython")
-    except ImportError:
-        pass
-    with pytest.raises(ExecutionError) as e:
-        connectors.get("dameng").opener({"host": "localhost", "port": 5236, "user": "SYSDBA"}, 1000)
-    assert e.value.code == "driver.missing" and "dmPython" in e.value.message
+def test_dameng_uses_core_jdbc_proxy(monkeypatch):
+    from askdata.connectors import jdbc_proxy
+
+    calls = []
+
+    def fake_call(path, payload, _timeout):
+        calls.append((path, payload))
+        return {"handle": "h1", "writable": False} if path == "/open" else {}
+
+    monkeypatch.setattr(jdbc_proxy, "_call", fake_call)
+    conn = connectors.get("dameng").opener(
+        {"host": "localhost", "port": 5236, "user": "SYSDBA", "password": "x"}, 1000)
+    assert conn.handle == "h1"
+    assert calls[0][0] == "/open"
+    assert calls[0][1]["target"] == "dameng"
+    conn.close()
+
+
+def test_inline_dameng_config_is_forwarded_instead_of_looked_up(monkeypatch):
+    from askdata.connectors import jdbc_proxy
+
+    calls = []
+
+    def fake_call(path, payload, _timeout):
+        calls.append((path, payload))
+        return {"handle": "h2", "writable": True} if path == "/open" else {}
+
+    monkeypatch.setattr(jdbc_proxy, "_call", fake_call)
+    cfg = Connections(config={"zz_dm": {"type": "dameng", "host": "127.0.0.1", "port": 5236,
+                                         "database": "SYSDBA", "user": "SYSDBA", "password": "x"}}).resolve("zz_dm")
+    conn = connectors.get("dameng").opener(cfg, 1000, writable=True)
+    payload = calls[0][1]
+    assert payload["conn"]["host"] == "127.0.0.1"
+    assert payload["password"] == "x"
+    assert "code" not in payload
+    conn.close()
 
 
 def test_test_connection_reports_unsupported():

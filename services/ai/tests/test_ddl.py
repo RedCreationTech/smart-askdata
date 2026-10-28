@@ -5,6 +5,7 @@ import os
 import pytest
 
 from askdata.ddl import apply as ddl_apply
+from askdata.ddl import author as ddl_author
 from askdata.ddl import compile as dd
 from askdata.ddl import guard as ddl_guard
 from askdata.ddl import ir as ddl_ir
@@ -177,6 +178,31 @@ def test_from_sample_sanitizes_names_and_rejects_empty():
     assert spec.columns[0].name == "col_1"
     with pytest.raises(ddl_ir.DdlError):
         ddl_ir.from_sample([], [], "t")
+
+
+class _StubLlm:
+    model = "stub-ddl"
+
+    def __init__(self, outputs):
+        self.outputs = iter(outputs)
+        self.prompts = []
+
+    def complete_json(self, system, prompt):
+        self.prompts.append((system, prompt))
+        return next(self.outputs), {"tokens": 1}
+
+
+def test_natural_language_draft_retries_invalid_ir_then_compiles_all_targets():
+    invalid = {"table": "student", "columns": []}
+    llm = _StubLlm([invalid, SPEC])
+    spec, meta = ddl_author.draft(llm, intent="建立学生信息表，含姓名、绩点和入学日期")
+    assert meta["attempts"] == 2
+    assert "上一次输出不合法" in llm.prompts[1][1]
+    assert spec.table == "student"
+    for target in dd.TARGETS:
+        statements = dd.compile_ddl(spec, target)
+        assert statements
+        ddl_guard.check_all(statements)
 
 
 # ============================================================================ dry-run / 执行门槛

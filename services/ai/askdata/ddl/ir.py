@@ -168,6 +168,18 @@ def _infer_type(values: list) -> tuple[str, Optional[int], Optional[int], Option
         return ("bigint" if any(abs(v) > 2_147_483_647 for v in vals) else "integer"), None, None, None
     if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
         return "decimal", None, 18, 4
+    # 粘贴的 CSV 样本全是字符串, 按字面量再判一次, 否则数值列会被推成 varchar
+    if all(isinstance(v, str) for v in vals):
+        text = [v.strip() for v in vals]
+        if all(re.fullmatch(r"[+-]?\d+", t) for t in text):
+            ints = [int(t) for t in text]
+            return ("bigint" if any(abs(v) > 2_147_483_647 for v in ints) else "integer"), None, None, None
+        if all(re.fullmatch(r"[+-]?(\d+\.\d*|\.\d+)([eE][+-]?\d+)?", t) for t in text):
+            scale = max((len(t.split(".")[1]) if "." in t and "e" not in t.lower() else 0) for t in text)
+            int_digits = max((len(t.split(".")[0].lstrip("+-")) if "." in t else len(t.lstrip("+-"))
+                               for t in text), default=1)
+            scale = min(scale, 6)
+            return "decimal", None, min(38, max(int_digits, 1) + scale + 2), scale
     date_like = [v for v in vals if isinstance(v, str) and len(v) >= 10 and v[4] == "-" and v[7] == "-"]
     if len(date_like) == len(vals):
         if all(len(v) <= 10 or v[10] in " T" for v in vals):

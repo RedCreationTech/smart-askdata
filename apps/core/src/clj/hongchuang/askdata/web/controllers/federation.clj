@@ -40,3 +40,10 @@
 (defn preview [deps req]
   (guarded deps req "model.edit"
     (fn [u] (http/ok (fed/preview deps u (get-in req [:parameters :body]))))))
+
+(defn catalog [deps req]
+  (guarded deps req "ask" (fn [u] (http/ok (fed/catalog deps u)))))
+
+(defn generate [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (fed/generate deps u (get-in req [:parameters :body]))))))

@@ -181,10 +181,12 @@
    (let [changed? (not= tid (get-in db [:sources :detail :table-id]))]
      {:db (update-in db [:sources :detail] merge
                      {:table-id tid :table-loading? true}
-                     (when changed? {:sample nil :table nil}))
+                     (when changed? {:sample nil :profile nil :table nil}))
       :fx [[:http {:url (str "/tables/" tid) :on-ok [::table-loaded tid] :on-err [::table-failed tid]}]
            (when (and changed? (= "sample" (get-in db [:sources :detail :tab])))
-             [:dispatch [::load-sample tid]])]})))
+             [:dispatch [::load-sample tid]])
+           (when (and changed? (= "profile" (get-in db [:sources :detail :tab])))
+             [:dispatch [::load-profile tid]])]})))
 
 (rf/reg-event-db
  ::table-loaded
@@ -200,9 +202,10 @@
 (rf/reg-event-fx
  ::set-tab
  (fn [{:keys [db]} [_ tab]]
-   (let [{:keys [table-id sample]} (get-in db [:sources :detail])]
+   (let [{:keys [table-id sample profile]} (get-in db [:sources :detail])]
      {:db (assoc-in db [:sources :detail :tab] tab)
-      :fx [(when (and (= tab "sample") table-id (nil? sample)) [:dispatch [::load-sample table-id]])]})))
+      :fx [(when (and (= tab "sample") table-id (nil? sample)) [:dispatch [::load-sample table-id]])
+           (when (and (= tab "profile") table-id (nil? profile)) [:dispatch [::load-profile table-id]])]})))
 
 (rf/reg-event-fx
  ::load-sample
@@ -219,6 +222,25 @@
  ::sample-failed
  (fn [db [_ tid e]]
    (cond-> db (= tid (get-in db [:sources :detail :table-id])) (assoc-in [:sources :detail :sample] {:table-id tid :error (err-msg e)}))))
+
+(rf/reg-event-fx
+ ::load-profile
+ (fn [{:keys [db]} [_ tid]]
+   {:db (assoc-in db [:sources :detail :profile] {:loading? true :table-id tid})
+    :http {:method "POST" :url (str "/tables/" tid "/profile") :body {}
+           :on-ok [::profile-loaded tid] :on-err [::profile-failed tid]}}))
+
+(rf/reg-event-db
+ ::profile-loaded
+ (fn [db [_ tid r]]
+   (cond-> db (= tid (get-in db [:sources :detail :table-id]))
+     (assoc-in [:sources :detail :profile] {:table-id tid :data r}))))
+
+(rf/reg-event-db
+ ::profile-failed
+ (fn [db [_ tid e]]
+   (cond-> db (= tid (get-in db [:sources :detail :table-id]))
+     (assoc-in [:sources :detail :profile] {:table-id tid :error (err-msg e)}))))
 
 ;; ---------------------------------------------------------------- 测试 / 扫描 (已保存的数据源)
 (rf/reg-event-fx

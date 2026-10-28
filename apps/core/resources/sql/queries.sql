@@ -118,6 +118,11 @@ SELECT id, tenant_id, code, name, type, CAST(conn AS text) AS conn, max_rows, ti
        last_checked_at, last_error, (secret_ciphertext IS NOT NULL) AS has_password
 FROM datasource WHERE tenant_id = :tenant_id AND id = :id
 
+-- :name get-datasource-credential :? :1
+-- 内部 JDBC 通道按编码取连接信息与密码密文 (主密钥在 Core 进程内解密, 密码不出进程)
+SELECT id, tenant_id, code, name, type, CAST(conn AS text) AS conn, secret_ciphertext, status
+FROM datasource WHERE tenant_id = :tenant_id AND code = :code
+
 -- :name insert-datasource! :<! :1
 INSERT INTO datasource (tenant_id, code, name, type, conn, secret_ciphertext, max_rows, timeout_ms, status, created_by)
 VALUES (:tenant_id, :code, :name, :type, CAST(:conn AS jsonb), :secret, :max_rows, :timeout_ms, 'draft', :created_by)

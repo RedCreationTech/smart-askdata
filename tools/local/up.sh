@@ -228,6 +228,8 @@ export AI_PLANE_TOKEN="${AI_PLANE_TOKEN:-dev-ai-plane-token}"
 export PLAN_SIGNING_KEY="${PLAN_SIGNING_KEY:-dev-plan-signing-key-change-me}"
 export ASKDATA_AS_OF
 export ASKDATA_META_DSN="host=127.0.0.1 port=$PG_PORT dbname=$ASKDATA_DB user=askdata password=askdata"
+# 达梦没有可用的 Python 驱动: AI Plane 的达梦连接器把语句代理给 Core 的 JVM JDBC 驱动 (askdata.connectors.jdbc_proxy)
+export ASKDATA_CORE_URL="http://127.0.0.1:${CORE_PORT:-3000}"
 export ASKDATA_DATASOURCES="{\"erp\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$ERP_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"mes\":{\"type\":\"mysql\",\"host\":\"127.0.0.1\",\"port\":$MYSQL_PORT,\"database\":\"$MES_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"qms\":{\"type\":\"postgresql\",\"host\":\"127.0.0.1\",\"port\":$PG_PORT,\"database\":\"$QMS_DB\",\"user\":\"askdata_ro\",\"password\":\"askdata_ro\"},\"kg\":{\"type\":\"neo4j\",\"uri\":\"bolt://127.0.0.1:$NEO4J_PORT\",\"user\":\"neo4j\",\"password\":\"$NEO4J_PASSWORD\"}}"
 if [ -n "${DEEPSEEK_API_KEY:-}" ] && [ -z "${ASKDATA_LLM_PROVIDER:-}" ]; then
   export ASKDATA_LLM_PROVIDER=openai ASKDATA_LLM_BASE_URL=https://api.deepseek.com/v1 ASKDATA_LLM_MODEL=deepseek-chat

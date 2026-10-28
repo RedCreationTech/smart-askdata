@@ -1,7 +1,9 @@
 """达梦 (DM8) 连接器: 走 Oracle 风格数据字典 (ALL_TABLES/ALL_TAB_COLUMNS/ALL_CONSTRAINTS)。
 
-驱动 dmPython 不在 PyPI, 需从达梦官网/安装目录获取后 pip install。缺驱动时连接测试会返回
-明确的 driver.missing 错误, 不影响其他数据源。DM 支持 LIMIT 分页与双引号标识符, SQL 生成用 postgres 方言。
+驱动: dmPython 不在 PyPI、也没有 macOS/ARM 发行包, 官方 JDBC 驱动在 Maven Central。因此连接与执行
+交给 Core 进程的 JVM JDBC 驱动 (hongchuang.askdata.dm), 本连接器通过 askdata.connectors.jdbc_proxy
+代理语句 —— 数据字典 SQL、列画像、方言判断、样例采样都仍在这里。DM 支持 LIMIT 分页与双引号标识符,
+SQL 生成用 postgres 方言; 读语句已在真库上跑通, 因此 queryable=True, 达梦可以进自然语言问数链路。
 """
 from __future__ import annotations
 
@@ -30,30 +32,33 @@ LEFT JOIN ALL_COL_COMMENTS m ON m.OWNER = c.OWNER AND m.TABLE_NAME = c.TABLE_NAM
 WHERE c.OWNER = :owner
 ORDER BY 1, 2, 4"""
 
+# 主键列不能从 ALL_CONS_COLUMNS 取: 达梦对只有表级 SELECT 的只读账号把该视图过滤成 0 行
+# (实测 COUNT(*)=0, 而同账号 ALL_CONSTRAINTS 有行、ALL_IND_COLUMNS 有行)。约束里的 INDEX_NAME
+# 指向达梦自动建的主键索引 (形如 INDEX33555582), 用它与 ALL_IND_COLUMNS 关联即可拿到列。
 DM_KEYS = """
-SELECT 'p', cc.OWNER, cc.TABLE_NAME, cc.COLUMN_NAME, NULL, NULL, NULL
-FROM ALL_CONSTRAINTS k JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = k.OWNER AND cc.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'P'
+SELECT 'p', k.OWNER, k.TABLE_NAME, ic.COLUMN_NAME, NULL, NULL, NULL
+FROM ALL_CONSTRAINTS k
+JOIN ALL_IND_COLUMNS ic ON ic.INDEX_OWNER = k.INDEX_OWNER AND ic.INDEX_NAME = k.INDEX_NAME
+                       AND ic.TABLE_OWNER = k.OWNER AND ic.TABLE_NAME = k.TABLE_NAME
+WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'P' AND k.INDEX_NAME IS NOT NULL
 UNION ALL
 SELECT 'f', cc.OWNER, cc.TABLE_NAME, cc.COLUMN_NAME, rk.OWNER, rk.TABLE_NAME, rcc.COLUMN_NAME
 FROM ALL_CONSTRAINTS k
 JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = k.OWNER AND cc.CONSTRAINT_NAME = k.CONSTRAINT_NAME
 JOIN ALL_CONSTRAINTS rk ON rk.OWNER = k.R_OWNER AND rk.CONSTRAINT_NAME = k.R_CONSTRAINT_NAME
 JOIN ALL_CONS_COLUMNS rcc ON rcc.OWNER = rk.OWNER AND rcc.CONSTRAINT_NAME = rk.CONSTRAINT_NAME AND rcc.POSITION = cc.POSITION
-WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'R'"""
+WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'R'
+"""
 
 
 def open(cfg: dict, timeout_ms: int, writable: bool = False):
-    try:
-        import dmPython
-    except ImportError:
-        from askdata.compiler.execute import ExecutionError
-        raise ExecutionError("driver.missing",
-                             "达梦驱动 dmPython 未安装: 请从达梦官网或安装目录获取后 pip install dmPython") from None
-    conn = dmPython.connect(user=cfg.get("user"), password=cfg.get("password"),
-                            server=cfg.get("host", "localhost"), port=int(cfg.get("port", 5236)),
-                            connection_timeout=10)
-    return conn
+    """连接由 Core 进程的 JDBC 驱动承担 (见模块开头)。
+
+    已保存的数据源只传编码, 口令由 Core 解密; 保存前的连接测试带 conn + password 走同一条通道。
+    """
+    from askdata.connectors.jdbc_proxy import ProxyConnection
+
+    return ProxyConnection(cfg, timeout_ms, writable, target="dameng")
 
 
 def _owner(cur) -> str:
@@ -145,6 +150,6 @@ def _profile_all(conn, tables: dict) -> None:
 
 
 spec = ConnectorSpec(type="dameng", label="达梦 DM8", default_port=5236,
-                     dialect="postgres", queryable=False,
+                     dialect="postgres", queryable=True,
                      opener=open, probe=probe, introspector=introspect,
                      sampler=make_sql_sampler("postgres", schema_prefix=True))

@@ -326,6 +326,19 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .parse-codegen-bar { display: flex; gap: 8px; align-items: center; }
 .parse-codegen-bar .ant-input { flex: 1; }
 
+/* ---------------------------------------------------------------- 智能建表 (指标 3) */
+.ddl-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ddl-run-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ddl-meta { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 8px 0; color: var(--ink-2); }
+.ddl-preview { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.ddl-statements { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; margin-top: 8px; }
+.ddl-sql { margin: 0; padding: 10px 12px; background: var(--accent-soft); border-radius: 6px;
+           font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+.ddl-sql-item { margin: 0; padding: 8px 10px; background: var(--accent-soft); border-radius: 6px;
+                font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.ddl-warn { color: #b45309; }
+.ask-ddl-entry { color: var(--muted); }
+
 /* ---------------------------------------------------------------- 跨源联邦视图 (智治引擎 M4, 指标 4) */
 .fed-editor { margin-top: 16px; }
 .fed-editor .ant-card-body { display: flex; flex-direction: column; gap: 12px; }
@@ -342,6 +355,21 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .fed-validation-row { display: flex; align-items: center; gap: 8px; }
 .fed-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 @media (max-width: 1100px) { .fed-form { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- 跨源向导 (智治引擎 M4, 指标 4 的 4-A4) */
+.guide-block { display: flex; flex-direction: column; gap: 12px; }
+.guide-tags { margin-top: 2px; }
+.guide-pick { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.guide-entities { display: flex; flex-direction: column; gap: 12px; }
+.guide-entity { display: flex; flex-direction: column; gap: 8px; }
+.guide-pk { margin-right: 4px; }
+.guide-joins, .guide-filters { display: flex; flex-direction: column; gap: 8px; }
+.guide-join, .guide-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.guide-sql textarea { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; }
+.guide-result { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.guide-form { display: grid; grid-template-columns: repeat(3, minmax(200px, 1fr)); gap: 12px; }
+.guide-field { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 1100px) { .guide-form { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- 图关系挖掘 (智治引擎 M5, 指标 5) */
 .gm-query-card .ant-card-body { display: flex; flex-direction: column; gap: 12px; }

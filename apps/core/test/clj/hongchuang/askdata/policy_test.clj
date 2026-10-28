@@ -104,3 +104,28 @@
                                          (with-columns* [{:role "analyst" :dim_ref "dim.customer_name" :mode "deny"}
                                                          {:role "modeler" :dim_ref "dim.customer_name" :mode "allow"}])
                                          "dim.customer_name"))))))
+
+(deftest federation-rules-fail-closed-when-dimension-cannot-map
+  (let [policies (assoc-in (fx/demo-policies) [:row-policies 0 :dim_ref] "dim.missing")
+        rules (policy/federation-rules (fx/demo-model) (fx/demo-user "zhangwei") policies #{"erp"})
+        rule (first rules)]
+    (is (= "row" (:kind rule)))
+    (is (true? (:required rule)))
+    (is (= "erp" (:source rule)))
+    (is (nil? (:table rule)))))
+
+(deftest federation-rules-resolve-to-physical-tables
+  (let [model (fx/demo-model)
+        user (fx/demo-user "zhangwei")
+        policies (assoc (fx/demo-policies) :column-policies
+                        [{:role "analyst" :dim_ref "dim.customer_name" :mode "mask"}])
+        rules (policy/federation-rules model user policies #{"erp"})
+        region (first (filter #(= "dim.region" (:ref %)) rules))
+        customer (first (filter #(= "dim.customer_name" (:ref %)) rules))]
+    (is (= {:kind "row" :required true :source "erp" :schema "public" :table "region"
+            :column "region_name" :values ["华东大区"] :policy_id 1 :ref "dim.region"}
+           region))
+    (is (= "column" (:kind customer)))
+    (is (= "mask" (:mode customer)))
+    (is (= "customer" (:table customer)))
+    (is (= "customer_name" (:column customer)))))

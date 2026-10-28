@@ -5,6 +5,7 @@
     [hongchuang.askdata.web.controllers.federation :as fedc]
     [hongchuang.askdata.web.controllers.graphmine :as gmc]
     [hongchuang.askdata.web.controllers.health :as health]
+    [hongchuang.askdata.web.controllers.internal :as ic]
     [hongchuang.askdata.web.controllers.semantic :as sm]
     [hongchuang.askdata.web.controllers.eval :as evc]
     [hongchuang.askdata.web.controllers.admin :as adc]
@@ -100,6 +101,25 @@
 (def FederationViewQuery [:map
                           [:params {:optional true} [:maybe AnyMap]]
                           [:limit {:optional true} [:maybe :int]]])
+(def WizardColumn [:map [:name :string] [:agg {:optional true} [:maybe :string]]])
+(def WizardEntity [:map
+                   [:source :string]
+                   [:schema {:optional true} [:maybe :string]]
+                   [:table :string]
+                   [:columns {:optional true} [:maybe [:vector WizardColumn]]]])
+(def WizardSide [:map [:entity :int] [:column :string]])
+(def WizardJoin [:map
+                 [:type {:optional true} [:maybe :string]]
+                 [:left WizardSide] [:right WizardSide]])
+(def WizardFilter [:map
+                    [:entity :int] [:column :string] [:op :string]
+                    [:value {:optional true} [:maybe :string]]])
+(def FederationGenerate [:map
+                           [:mode {:optional true} [:maybe :string]]
+                           [:entities [:vector WizardEntity]]
+                           [:joins {:optional true} [:maybe [:vector WizardJoin]]]
+                           [:filters {:optional true} [:maybe [:vector WizardFilter]]]
+                           [:aggregates {:optional true} [:maybe :boolean]]])
 
 (def GraphOverview [:map [:datasource :string]])
 (def GraphSearch [:map
@@ -215,6 +235,11 @@
                                      :handler (h #'sm/link-test)}}]
       ["/semantic/changes" {:get {:handler (h #'sm/changes)}}]
       ["/semantic/graph" {:get {:handler (h #'sm/knowledge-graph)}}]
+      ["/semantic/ontology" {:get {:handler (h #'sm/ontology-view)}}]
+      ["/semantic/ontology/bootstrap" {:post {:handler (h #'sm/ontology-bootstrap)}}]
+      ["/semantic/ontology/evolution" {:post {:parameters {:body [:map [:changes AnyMap]
+                                                                         [:impacts {:optional true} [:vector AnyMap]]]}
+                                                :handler (h #'sm/ontology-evolution)}}]
       ["/semantic/structure" {:get {:handler (h #'sm/structure)}}]
       ["/admin/users" {:get {:handler (h #'adc/users)}
                        :post {:parameters {:body AnyMap} :handler (h #'adc/save-user)}}]
@@ -307,6 +332,8 @@
                                 :patch {:parameters {:body FederationPatch} :handler (h #'fedc/update-view)}
                                 :delete {:handler (h #'fedc/delete-view)}}]
       ["/federation/views/:id/query" {:post {:parameters {:body FederationViewQuery} :handler (h #'fedc/query-view)}}]
+      ["/federation/catalog" {:get {:handler (h #'fedc/catalog)}}]
+      ["/federation/generate" {:post {:parameters {:body FederationGenerate} :handler (h #'fedc/generate)}}]
       ["/federation/validate" {:post {:parameters {:body FederationValidate} :handler (h #'fedc/validate-sql)}}]
       ["/federation/preview" {:post {:parameters {:body FederationQuery} :handler (h #'fedc/preview)}}]
       ;; 图关系挖掘 (智治引擎 M5, 指标5)
@@ -338,6 +365,7 @@
       ["/parse/run" {:post {:parameters {:body ParseRun} :handler (h #'dsc/parse-run)}}]
       ["/tables/:id" {:get {:handler (h #'dsc/table)}}]
       ["/tables/:id/sample" {:get {:handler (h #'dsc/sample)}}]
+      ["/tables/:id/profile" {:post {:handler (h #'dsc/profile)}}]
       ;; 智能建表 (06 §4)
       ["/datasources/:id/ddl/draft"
        {:post {:parameters {:body [:map
@@ -366,6 +394,14 @@
                          :patch {:parameters {:body [:map [:status [:enum "published" "disabled"]]]}
                                  :handler (h #'plc/set-api-status)}}]
       ["/data-apis/:id/token" {:post {:handler (h #'plc/rotate-token)}}]]
+     ;; AI Plane → Core 内部通道 (达梦 JDBC 代理): 令牌 + 来源地址校验, 不进 swagger 文档
+     ["/internal/v1/dm" {:no-doc true}
+      ["/open" {:post {:parameters {:body AnyMap} :handler (h #'ic/open)}}]
+      ["/query" {:post {:parameters {:body AnyMap} :handler (h #'ic/query)}}]
+      ["/execute" {:post {:parameters {:body AnyMap} :handler (h #'ic/execute)}}]
+      ["/commit" {:post {:parameters {:body AnyMap} :handler (h #'ic/commit)}}]
+      ["/rollback" {:post {:parameters {:body AnyMap} :handler (h #'ic/rollback)}}]
+      ["/close" {:post {:parameters {:body AnyMap} :handler (h #'ic/close)}}]]
      ;; 对外数据 API: Bearer 令牌鉴权, 不带会话
      ["/open/v1/:slug" {:get {:handler (h #'plc/open-api)}
                         :post {:parameters {:body [:maybe AnyMap]} :handler (h #'plc/open-api)}}]

@@ -111,6 +111,11 @@ def short(ref: str) -> str:
 class Compiler:
     def __init__(self, model: SemanticModel):
         self.m = model
+        self.datasource = None
+        self.dialect = "postgres"
+        self.qualify_schema = True
+        self.quote_identifiers = False
+        self.tables: set[str] = set()
 
     # ---------------------------------------------------------------- entry
     def compile(self, plan: QueryPlan, as_of: dt.date,
@@ -214,6 +219,8 @@ class Compiler:
         self.datasource = datasource
         self.dialect = self.m.dialect_of(datasource)
         self.qualify_schema = self.dialect == "postgres"
+        # 达梦演示库的表名是小写建表时加引号保留的, 不加引号会被折叠成大写找不到对象, 所以整句加引号输出。
+        self.quote_identifiers = self.m.datasources.get(datasource, {}).get("type") == "dameng"
         self.tables: set[str] = set()
 
     # ---------------------------------------------------------------- metric query
@@ -459,7 +466,7 @@ class Compiler:
 
     # ---------------------------------------------------------------- output
     def _finish(self, query, params, columns, limit, windows) -> Compiled:
-        display = query.sql(dialect=self.dialect, pretty=True)
+        display = query.sql(dialect=self.dialect, pretty=True, identify=self.quote_identifiers)
         if self.dialect == "postgres":        # sqlglot 在 PG 下把占位符渲染为 %(pN)s
             display = re.sub(r"%\((p\d+)\)s", r":\1", display)
         driver = display.replace("%", "%%")

@@ -6,6 +6,7 @@
    [hongchuang.askdata.semantic.bootstrap :as bootstrap]
    [hongchuang.askdata.semantic.labels :as labels]
    [hongchuang.askdata.semantic.graph :as graph]
+   [hongchuang.askdata.semantic.ontology :as ontology]
    [hongchuang.askdata.semantic.service :as svc]
    [hongchuang.askdata.semantic.terms :as terms]
    [hongchuang.askdata.semantic.workspace :as ws]
@@ -208,6 +209,36 @@
 (defn activate [deps req]
   (guarded deps req "model.publish"
     (fn [u] (http/ok (svc/activate! deps u (parse-long (get-in req [:path-params :id])))))))
+
+;; ---------------------------------------------------------------- 动态业务本体
+(defn ontology-view
+  "当前本体、自动推导候选、覆盖率与跨源关系。"
+  [{:keys [query-fn] :as deps} req]
+  (guarded deps req "model.edit"
+    (fn [_]
+      (let [snap (ws/snapshot query-fn)
+            rows (query-fn :list-objects {:tenant_id tenant-id :kind nil :q nil})
+            objects (vec (for [r rows :when (#{"entity" "entity_relationship" "action"} (:kind r))]
+                           {:kind (:kind r) :ref (:ref r) :label (:label r) :status (:status r)
+                            :revision (:revision r) :definition (ws/->data (:definition r))}))]
+        (http/ok {:objects objects
+                  :entities (:entities snap)
+                  :entity_relationships (:entity_relationships snap)
+                  :actions (:actions snap)
+                  :candidates (ontology/suggest snap)
+                  :health (ontology/health snap)})))))
+
+(defn ontology-bootstrap [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ontology/bootstrap! deps u)))))
+
+(defn ontology-evolution
+  "结构扫描差异 → 本体演进提案；只生成建议，不绕过工作区发布审批。"
+  [deps req]
+  (guarded deps req "model.edit"
+    (fn [_]
+      (let [{:keys [changes impacts]} (get-in req [:parameters :body])]
+        (http/ok (ontology/evolution-plan changes impacts))))))
 
 ;; ---------------------------------------------------------------- 知识图谱
 (defn knowledge-graph

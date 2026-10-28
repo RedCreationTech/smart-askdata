@@ -79,6 +79,10 @@
   (guarded deps req "model.edit"
     (fn [_] (http/ok (ds/sample deps (id-param req :id) (some-> (get-in req [:query-params "limit"]) parse-long))))))
 
+(defn profile [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ds/profile! deps u (id-param req :id))))))
+
 (defn ddl-draft
   "建表草案 (不落库): 自然语言意图或样本 → IR 与各库 DDL。"
   [deps req]

@@ -18,6 +18,7 @@ import time
 from typing import Any, Optional
 
 import duckdb
+from sqlglot import exp
 
 from askdata import connectors
 from askdata.compiler.execute import ExecutionError
@@ -277,6 +278,98 @@ def _drop_local_views(con, code: str):
                 pass
 
 
+def _policy_for(policies: list[dict], source: str, schema: Optional[str], table: str) -> list[dict]:
+    """Return physical-table policies matching one SQL table reference.
+
+    Core resolves semantic dimensions before calling the AI plane, so this layer only
+    deals with concrete source/schema/table/column names.  A policy with no schema
+    intentionally applies to every schema containing that table.
+    """
+    source_l = source.lower()
+    schema_l = schema.lower() if schema else None
+    table_l = table.lower()
+    out = []
+    for policy in policies or []:
+        p_source = str(policy.get("source") or "").lower()
+        p_schema = str(policy.get("schema") or "").lower() or None
+        p_table = str(policy.get("table") or "").lower()
+        if p_source == source_l and p_table == table_l and (p_schema is None or p_schema == schema_l):
+            out.append(policy)
+    return out
+
+
+def _secure_mapping(con, mapping: dict, policies: Optional[list[dict]]) -> tuple[dict, list[dict]]:
+    """Wrap local source tables with fail-closed row filters and column rules."""
+    secured = dict(mapping)
+    applied: list[dict] = []
+    matched_policy_ids: set[str] = set()
+    for (source, schema, table), local in mapping.items():
+        rules = _policy_for(policies or [], source, schema, table)
+        if not rules:
+            continue
+        description = con.execute(f"DESCRIBE SELECT * FROM {_q(local)}").fetchall()
+        actual = {str(row[0]).lower(): str(row[0]) for row in description}
+        denied: set[str] = set()
+        masked: set[str] = set()
+        predicates: list[str] = []
+        summary = {"source": source, "schema": schema, "table": table,
+                   "row_filters": 0, "masked": [], "denied": []}
+        for rule in rules:
+            matched_policy_ids.add(str(rule.get("policy_id") or rule.get("ref") or id(rule)))
+            column = str(rule.get("column") or "")
+            physical = actual.get(column.lower())
+            if not physical:
+                _bad("federation.policy_column_missing",
+                     f"安全策略字段 {source}.{table}.{column} 不存在，已拒绝执行")
+            kind = str(rule.get("kind") or "row")
+            if kind == "row":
+                values = rule.get("values") or []
+                if not values:
+                    _bad("federation.policy_empty",
+                         f"{source}.{table}.{column} 的行级权限没有可用范围，已拒绝执行")
+                literals = ", ".join(exp.convert(v).sql(dialect="duckdb") for v in values)
+                predicates.append(f"{_q(physical)} IN ({literals})")
+                summary["row_filters"] += 1
+            elif kind == "column":
+                mode = str(rule.get("mode") or "deny").lower()
+                if mode == "deny":
+                    denied.add(physical.lower())
+                    summary["denied"].append(physical)
+                elif mode == "mask":
+                    masked.add(physical.lower())
+                    summary["masked"].append(physical)
+                elif mode != "allow":
+                    _bad("federation.policy_mode", f"未知列级策略模式 {mode}")
+        projections = []
+        for row in description:
+            name = str(row[0])
+            if name.lower() in denied:
+                continue
+            if name.lower() in masked:
+                projections.append(
+                    f"CASE WHEN {_q(name)} IS NULL THEN NULL ELSE '***' END AS {_q(name)}")
+            else:
+                projections.append(_q(name))
+        if not projections:
+            _bad("federation.policy_all_columns_denied",
+                 f"安全策略禁止访问 {source}.{table} 的全部字段，已拒绝执行")
+        secure = f"{local}__secured"
+        where = " WHERE " + " AND ".join(f"({p})" for p in predicates) if predicates else ""
+        con.execute(f"CREATE OR REPLACE VIEW {_q(secure)} AS SELECT {', '.join(projections)} "
+                    f"FROM {_q(local)}{where}")
+        secured[(source, schema, table)] = secure
+        applied.append(summary)
+    queried_sources = {key[0].lower() for key in mapping}
+    for rule in policies or []:
+        rule_id = str(rule.get("policy_id") or rule.get("ref") or id(rule))
+        if (rule.get("kind") == "row" and rule.get("required", True)
+                and str(rule.get("source") or "").lower() in queried_sources
+                and rule_id not in matched_policy_ids):
+            _bad("federation.policy_unresolved",
+                 f"行级策略 {rule.get('ref') or rule_id} 无法映射到本次查询，已拒绝执行")
+    return secured, applied
+
+
 def validate(conns, sql_text: str, sources: Optional[list[str]]) -> dict:
     parsed = fsql.parse(sql_text)
     resolved = _source_codes(conns, parsed, sources)
@@ -294,7 +387,8 @@ def validate(conns, sql_text: str, sources: Optional[list[str]]) -> dict:
 
 
 def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[dict] = None,
-          limit: int = 200, timeout_ms: int = 30000, mode: Optional[str] = None) -> dict:
+          limit: int = 200, timeout_ms: int = 30000, mode: Optional[str] = None,
+          policies: Optional[list[dict]] = None) -> dict:
     t0 = time.monotonic()
     parsed = fsql.parse(sql_text)
     resolved = _source_codes(conns, parsed, sources)
@@ -362,6 +456,7 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
                 src_tables = tables
             sources_info.append({"code": code, "type": typ, "mode": used_mode, "tables": src_tables})
 
+        mapping, policy_applied = _secure_mapping(con, mapping, policies)
         final_sql = fsql.wrap_limit(fsql.rewrite(parsed, mapping), lim)
         timer = _timeout(con, timeout)
         try:
@@ -387,6 +482,7 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
             "params": sorted(parsed.params),
             "sql": final_sql,
             "warnings": warnings,
+            "policy_applied": policy_applied,
         }
     finally:
         con.close()

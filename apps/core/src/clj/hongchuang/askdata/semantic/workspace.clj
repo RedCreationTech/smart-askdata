@@ -16,7 +16,10 @@
 (def kinds {"dataset" {:prefix "ds." :key :datasets}
             "dimension" {:prefix "dim." :key :dimensions}
             "metric" {:prefix "metric." :key :metrics}
-            "relationship" {:prefix "rel." :key :relationships}})
+            "relationship" {:prefix "rel." :key :relationships}
+            "entity" {:prefix "entity." :key :entities}
+            "entity_relationship" {:prefix "ontrel." :key :entity_relationships}
+            "action" {:prefix "action." :key :actions}})
 
 (defn- ->json [x] (json/write-value-as-string x))
 
@@ -68,7 +71,40 @@
    [:expr [:string {:min 1 :max 300}]] [:type [:enum "categorical" "time" "numeric" "boolean" "geo"]]
    [:sensitive {:optional true} [:enum "none" "mask" "deny"]]])
 
-(def schemas {"metric" MetricSchema "dimension" DimensionSchema})
+(def EntitySchema
+  [:map
+   [:ref [:re #"^entity\.[a-z][a-z0-9_]*$"]]
+   [:label [:string {:min 1 :max 60}]]
+   [:datasets [:vector {:min 1} [:re #"^ds\."]]]
+   [:identity {:optional true} [:vector [:re #"^dim\."]]]
+   [:attributes {:optional true} [:vector [:re #"^dim\."]]]
+   [:description {:optional true} [:maybe :string]]
+   [:provenance {:optional true} [:map-of :keyword :any]]])
+
+(def EntityRelationshipSchema
+  [:map
+   [:ref [:re #"^ontrel\.[a-z][a-z0-9_]*$"]]
+   [:label [:string {:min 1 :max 60}]]
+   [:from [:re #"^entity\."]]
+   [:to [:re #"^entity\."]]
+   [:cardinality [:enum "many_to_one" "one_to_many" "one_to_one" "many_to_many"]]
+   [:via {:optional true} [:maybe [:re #"^rel\."]]]
+   [:provenance {:optional true} [:map-of :keyword :any]]])
+
+(def ActionSchema
+  [:map
+   [:ref [:re #"^action\.[a-z][a-z0-9_]*$"]]
+   [:label [:string {:min 1 :max 60}]]
+   [:entity [:re #"^entity\."]]
+   [:kind [:enum "query" "alert" "dispatch"]]
+   [:metric {:optional true} [:maybe [:re #"^metric\."]]]
+   [:description {:optional true} [:maybe :string]]])
+
+(def schemas {"metric" MetricSchema
+              "dimension" DimensionSchema
+              "entity" EntitySchema
+              "entity_relationship" EntityRelationshipSchema
+              "action" ActionSchema})
 
 (defn shape-errors
   "编辑器提交的对象结构错误 (Malli)。未定义 schema 的类型只检查 ref 前缀。"
@@ -117,6 +153,9 @@
       :relationships (pick "relationship")
       :dimensions (pick "dimension")
       :metrics (pick "metric")
+      :entities (pick "entity")
+      :entity_relationships (pick "entity_relationship")
+      :actions (pick "action")
       :terms (mapv #(dissoc % :id) (load-terms query-fn))})))
 
 ;; ---------------------------------------------------------------- 本地校验 (引用完整性 / 循环)
@@ -131,6 +170,8 @@
   [snap]
   (let [ids (fn [k] (set (map :ref (get snap k))))
         ds (ids :datasets) dims (ids :dimensions) metrics (ids :metrics)
+        entities (ids :entities)
+        rel-refs (set (map rel-ref (:relationships snap)))
         dim-type (into {} (map (juxt :ref :type)) (:dimensions snap))
         err (fn [ref code msg] {:ref ref :code code :message msg})
         dup (for [k [:datasets :dimensions :metrics] :let [refs (map :ref (get snap k))]
@@ -169,6 +210,26 @@
                    (for [d (:allowed_dimensions m) :when (not (dims d))]
                      ["model.unknown_ref" (str "可用维度不存在 " d)])))]
           (apply err (:ref m) e))
+        entity-errs
+        (concat
+         (for [e (:entities snap)
+               ref (concat (:datasets e) (:identity e) (:attributes e))
+               :when (not (or (ds ref) (dims ref)))]
+           (err (:ref e) "ontology.unknown_ref" (str "实体引用不存在: " ref)))
+         (for [r (:entity_relationships snap)
+               ref [(:from r) (:to r)]
+               :when (not (entities ref))]
+           (err (:ref r) "ontology.unknown_entity" (str "实体关系端点不存在: " ref)))
+         (for [r (:entity_relationships snap)
+               :when (and (:via r) (not (rel-refs (:via r))))]
+           (err (:ref r) "ontology.unknown_relation" (str "实体关系引用的语义关系不存在: " (:via r))))
+         (for [a (:actions snap)
+               [code message] (concat
+                               (when-not (entities (:entity a))
+                                 [["ontology.unknown_entity" (str "动作实体不存在: " (:entity a))]])
+                               (when (and (:metric a) (not (metrics (:metric a))))
+                                 [["ontology.unknown_metric" (str "动作指标不存在: " (:metric a))]]))]
+           (err (:ref a) code message)))
         cycles (let [deps (into {} (map (juxt :ref metric-deps)) (:metrics snap))
                      visit (fn visit [path r]
                              (cond (some #{r} path) [(conj path r)]
@@ -178,9 +239,9 @@
         term-errs (for [t (:terms snap)
                         :let [tg (:target t)
                               refs (cond (string? tg) [tg] (map? tg) [(:dim tg)] (sequential? tg) tg)]
-                        r refs :when (not (or (ds r) (dims r) (metrics r)))]
+                        r refs :when (not (or (ds r) (dims r) (metrics r) (entities r)))]
                     (err (str "term:" (:text t)) "model.unknown_ref" (str "同义词“" (:text t) "”指向不存在的对象 " r)))]
-    (vec (concat dup rels dim-errs metric-errs (distinct cycles) term-errs))))
+    (vec (concat dup rels dim-errs metric-errs entity-errs (distinct cycles) term-errs))))
 
 ;; ---------------------------------------------------------------- 差异
 (defn- keyed [k items]

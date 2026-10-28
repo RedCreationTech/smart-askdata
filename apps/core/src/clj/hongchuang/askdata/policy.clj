@@ -129,6 +129,50 @@
      {:injected []}
      (:row-policies policies))))
 
+;; ---------------------------------------------------------------- 联邦查询策略
+(defn- physical-dimension
+  "把语义维度解析成联邦引擎可执行的物理表字段规则。"
+  [model dim-ref]
+  (let [d (get-in model [:dimensions dim-ref])
+        dataset (get-in model [:datasets (:dataset d)])]
+    (when (and d dataset (string? (:expr d)))
+      {:source (:datasource dataset)
+       :schema (get-in dataset [:source :schema])
+       :table (get-in dataset [:source :table])
+       :column (:expr d)})))
+
+(defn federation-rules
+  "把当前用户的语义行列策略下沉为物理表规则。查询引用相关表时由联邦引擎强制执行；
+  策略字段无法解析或物理列不存在时，执行端 fail closed。"
+  [model user policies sources]
+  (let [sources (set sources)
+        row-rules
+        (mapcat
+         (fn [p]
+           (when (and (applicable? p user sources)
+                      (not (some #{"*"} (expand-values (:value_expr p) user))))
+             (let [physical (physical-dimension model (:dim_ref p))
+                   values (expand-values (:value_expr p) user)
+                   scope (set (get-in p [:scope :datasources]))
+                   affected (if (seq scope) (set/intersection sources scope) sources)
+                   base {:kind "row" :required true :values values
+                         :policy_id (:id p) :ref (:dim_ref p)}]
+               (if (and physical (contains? sources (:source physical)))
+                 [(merge base physical)]
+                 ;; 策略适用但无法落到本次查询中的物理表：显式交给执行端 fail closed，
+                 ;; 不能因为维度缺失或跨库路径不可解析而悄悄省略权限规则。
+                 (for [source affected] (assoc base :source source))))))
+         (:row-policies policies))
+        column-rules
+        (for [[ref _] (:dimensions model)
+              :let [mode (column-mode model user policies ref)
+                    physical (physical-dimension model ref)]
+              :when (and physical (contains? sources (:source physical)) (#{"mask" "deny"} mode))]
+          (merge {:kind "column" :mode mode :ref ref} physical))]
+    (->> (concat row-rules column-rules)
+         distinct
+         vec)))
+
 ;; ---------------------------------------------------------------- 入口
 (defn approve [model user policies plan]
   (if-not (#{"metric_query" "detail_query"} (:intent plan))

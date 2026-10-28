@@ -95,9 +95,13 @@
                       :onChange #(do (rf/dispatch-sync [::ev/set-draft (.. % -target -value)]) (r/flush))
                       :onKeyDown #(when (and (= "Enter" (.-key %)) (or (.-metaKey %) (.-ctrlKey %)))
                                     (.preventDefault %) (send!))}]
-     [:> ui/Flex {:justify "space-between" :align "center"}
+      [:> ui/Flex {:justify "space-between" :align "center"}
       [:> ui/Text {:type "secondary" :class "hint"} "Ctrl / ⌘ + Enter 发送 · 答案附带口径与 SQL, 可追溯"]
-      [:> ui/Button {:type "primary" :icon (ui/i :send) :onClick send! :disabled (str/blank? draft)} "发送"]]]))
+      [:> ui/Space {:size 8}
+       [:> ui/Button {:type "text" :icon (ui/i :build) :class "ask-ddl-entry"
+                      :title "按自然语言描述或数据样本生成建表语句"
+                      :onClick #(rf/dispatch [::ev/navigate :ddl {}])} "智能建表"]
+       [:> ui/Button {:type "primary" :icon (ui/i :send) :onClick send! :disabled (str/blank? draft)} "发送"]]]]))
 
 (def suggestions ["上个月各大区销售收入排名" "上个月华东大区各产品线销售收入同比" "今年每个月的销售收入趋势"
                   "今年各产线的产量和收率" "列出上个月被拒收的批次" "最近业绩怎么样?"])

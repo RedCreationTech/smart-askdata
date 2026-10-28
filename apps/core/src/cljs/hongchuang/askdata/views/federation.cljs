@@ -221,7 +221,10 @@
     [:div.page
      [:div.page-head
       [:h2.page-title "跨源联邦视图"]
-      [:> ui/Text {:type "secondary"} "一份 SQL 跨多个库直连计算, 保存后可参数化调用"]]
+      [:> ui/Text {:type "secondary"} "一份 SQL 跨多个库直连计算, 保存后可参数化调用"]
+      [:span.grow]
+      [:> ui/Button {:icon (ui/i :swap)
+                     :onClick #(rf/dispatch [:hongchuang.askdata.events/navigate :guide {}])} "跨源向导"]]
      [:> ui/Alert {:type "warning" :showIcon true :class "page-alert"
                    :title "联邦 SQL 不受语义层行级/列级策略约束"
                    :description "视图只能引用当前角色已授权的数据源; 需要行级隔离的数据请改用问数或数据集, 或收紧视图涉及的数据源授权。"}]

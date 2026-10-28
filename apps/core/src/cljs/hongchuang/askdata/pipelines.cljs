@@ -6,17 +6,21 @@
   (:require
    [re-frame.core :as rf]))
 
-(def node-types ["source" "filter" "select" "join" "aggregate" "sort" "output"])
+(def node-types ["source" "filter" "quality" "select" "derive" "deduplicate"
+                 "join" "aggregate" "sort" "output"])
 
 (def node-labels
-  {"source" "数据源" "filter" "筛选" "select" "选择列" "join" "关联"
+  {"source" "数据源" "filter" "筛选" "quality" "质量规则" "select" "选择列"
+   "derive" "字段转换" "deduplicate" "去重" "join" "关联"
    "aggregate" "聚合" "sort" "排序" "output" "输出"})
 
 (def node-colors
-  {"source" "#1F4FD8" "filter" "#D46B08" "select" "#08979C" "join" "#722ED1"
+  {"source" "#1F4FD8" "filter" "#D46B08" "quality" "#E5484D" "select" "#08979C"
+   "derive" "#13A8A8" "deduplicate" "#FA8C16" "join" "#722ED1"
    "aggregate" "#C41D7F" "sort" "#D48806" "output" "#237804"})
 
-(def max-inputs {"source" 0 "join" 2 "output" 1 "filter" 1 "select" 1 "aggregate" 1 "sort" 1})
+(def max-inputs {"source" 0 "join" 2 "output" 1 "filter" 1 "quality" 1 "select" 1
+   "derive" 1 "deduplicate" 1 "aggregate" 1 "sort" 1})
 
 (def initial
   {:tab "studio"
@@ -42,7 +46,10 @@
   (case t
     "source" {:datasource "" :schema_name "public" :table ""}
     "filter" {:condition "status = 'completed'"}
+    "quality" {:condition "id IS NOT NULL"}
     "select" {:columns "col_a AS 别名_a\ncol_b AS 别名_b"}
+    "derive" {:expressions "price * quantity AS amount"}
+    "deduplicate" {:keys "id" :order_by "updated_at DESC"}
     "join" {:how "inner" :left_key "id" :right_key "id" :columns "lft.*, rgt.*"}
     "aggregate" {:group_by "" :metrics "count(*) AS 行数"}
     "sort" {:by "" :limit 200}
@@ -60,13 +67,19 @@
      (update graph :nodes conj node))))
 
 (defn sample-graph
-  "示例: ERP 已完成订单按产品品类汇总销售额 (12 节点)。"
+  "示例: ERP 数据质量校验、转换、去重后，按产品品类汇总销售额 (15 节点)。"
   []
   {:nodes
    [{:id "s1" :type "source" :x 30 :y 40
      :config {:datasource "erp" :schema_name "public" :table "sales_order_line"}}
-    {:id "f1" :type "filter" :x 210 :y 40
-     :config {:condition "amount_excl_tax >= :min_amount"}}
+    {:id "q1" :type "quality" :x 210 :y 40
+     :config {:condition "line_id IS NOT NULL AND amount_excl_tax >= 0"}}
+    {:id "d1" :type "derive" :x 390 :y 40
+     :config {:expressions "amount_excl_tax * 1.0 AS normalized_amount"}}
+    {:id "u1" :type "deduplicate" :x 570 :y 40
+     :config {:keys "line_id" :order_by "line_id DESC"}}
+    {:id "f1" :type "filter" :x 750 :y 40
+     :config {:condition "normalized_amount >= :min_amount"}}
     {:id "s2" :type "source" :x 210 :y 170
      :config {:datasource "erp" :schema_name "public" :table "sales_order"}}
     {:id "f2" :type "filter" :x 390 :y 170
@@ -75,7 +88,7 @@
      :config {:datasource "erp" :schema_name "public" :table "product"}}
     {:id "j1" :type "join" :x 570 :y 80
      :config {:how "inner" :left_key "order_id" :right_key "order_id"
-              :columns "lft.order_id AS order_id, lft.product_id AS product_id,\nlft.amount_excl_tax AS amount, rgt.order_date AS order_date"}}
+              :columns "lft.order_id AS order_id, lft.product_id AS product_id,\nlft.normalized_amount AS amount, rgt.order_date AS order_date"}}
     {:id "j2" :type "join" :x 750 :y 140
      :config {:how "inner" :left_key "product_id" :right_key "product_id"
               :columns "lft.*, rgt.category_id AS category_id"}}
@@ -93,7 +106,10 @@
      :config {:params [{:name "min_amount" :type "number" :default 0
                         :description "最小行金额 (不含税)"}]}}]
    :edges
-   [{:id "e1" :source "s1" :target "f1"}
+   [{:id "e1" :source "s1" :target "q1"}
+    {:id "e1a" :source "q1" :target "d1"}
+    {:id "e1b" :source "d1" :target "u1"}
+    {:id "e1c" :source "u1" :target "f1"}
     {:id "e2" :source "f1" :target "j1" :target_handle "left"}
     {:id "e3" :source "s2" :target "f2"}
     {:id "e4" :source "f2" :target "j1" :target_handle "right"}

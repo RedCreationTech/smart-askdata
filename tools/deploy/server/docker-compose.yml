@@ -70,6 +70,7 @@ services:
       ASKDATA_MASTER_KEY: ${ASKDATA_MASTER_KEY}
       ASKDATA_AS_OF: ${ASKDATA_AS_OF}
       ASKDATA_META_DSN: "host=pg port=5432 dbname=askdata user=askdata password=${ASKDATA_DB_PASSWORD}"
+      ASKDATA_CORE_URL: http://core:3000      # 达梦语句代理到 Core 的 JVM JDBC 驱动
       ASKDATA_DATASOURCES: '{"erp":{"type":"postgresql","host":"pg","port":5432,"database":"demo_erp","user":"askdata_ro","password":"${RO_PASSWORD}"},"mes":{"type":"mysql","host":"mariadb","port":3306,"database":"demo_mes","user":"askdata_ro","password":"${RO_PASSWORD}"}}'
       ASKDATA_EMBED_CACHE: /models
       HF_ENDPOINT: https://hf-mirror.com
@@ -99,6 +100,7 @@ services:
       NREPL_PORT: "7001"                # 只在容器内 127.0.0.1 监听
       AI_PLANE_URL: http://ai:8100
       AI_PLANE_TOKEN: ${AI_PLANE_TOKEN}
+      ASKDATA_INTERNAL_PEERS: ai              # 内部 JDBC 通道放行 AI Plane 容器 (按服务名解析出的 IP), 默认只接受本机
       PLAN_SIGNING_KEY: ${PLAN_SIGNING_KEY}
       COOKIE_SECRET: ${COOKIE_SECRET}
       ASKDATA_MASTER_KEY: ${ASKDATA_MASTER_KEY}

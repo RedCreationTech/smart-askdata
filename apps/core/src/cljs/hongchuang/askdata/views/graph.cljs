@@ -14,6 +14,8 @@
   {"metric" {:name "指标" :color "#1F4FD8" :size 30}
    "dimension" {:name "维度" :color "#2F9E6E" :size 20}
    "dataset" {:name "数据集" :color "#D4860B" :size 36}
+   "entity" {:name "业务实体" :color "#0EA5E9" :size 40}
+   "action" {:name "业务动作" :color "#E5484D" :size 24}
    "term" {:name "同义词" :color "#8B5CF6" :size 14}})
 
 (def rel-colors {"可按…分析" "#B8C4DC" "同义" "#B7A6F5" "歧义" "#E57373" "值别名" "#B7A6F5"})

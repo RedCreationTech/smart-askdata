@@ -31,6 +31,7 @@ from askdata import datasource as ds_mod
 from askdata import federation as fed
 from askdata import graphmine as gm
 from askdata import labeling
+from askdata import profiling
 from askdata.kb import answer as kb_answer
 from askdata.kb import extract as kb_extract
 from askdata.kb import parse as kb_parse
@@ -468,6 +469,26 @@ def sample(req: SampleRequest):
         raise ApiError(502, "datasource.error", ds_mod._err(e))
 
 
+class ProfileRequest(BaseModel):
+    code: str
+    schema_name: Optional[str] = None
+    table: str
+    columns: list[dict[str, Any]]
+    timeout_ms: int = 120000
+    top_n: int = 5
+
+
+@app.post("/internal/v1/profile", dependencies=[Depends(auth)])
+def profile(req: ProfileRequest):
+    try:
+        return profiling.profile(get_store().conns, req.code, req.schema_name, req.table, req.columns,
+                                 timeout_ms=req.timeout_ms, top_n=max(1, min(req.top_n, 20)))
+    except ExecutionError as e:
+        raise ApiError(502, e.code, e.message)
+    except Exception as e:  # noqa: BLE001
+        raise ApiError(502, "profile.error", ds_mod._err(e))
+
+
 # ============================================================================ 智能建库建表 (06 §4)
 class DdlDraftRequest(BaseModel):
     datasource: Optional[str] = None    # 用于确定目标方言; 与 sample 二选一
@@ -662,6 +683,7 @@ class FederationRequest(BaseModel):
     limit: int = 200
     timeout_ms: int = 30000
     mode: Optional[str] = None              # auto | attach | materialize (测试用)
+    policies: list[dict[str, Any]] = []     # Core 已解析到物理表/字段的行列策略
 
 
 def _federation_status(code: str) -> int:
@@ -684,7 +706,8 @@ def federation_validate(req: FederationRequest):
 def federation_query(req: FederationRequest):
     try:
         return fed.query(get_store().conns, req.sql, req.sources, req.params,
-                         limit=req.limit, timeout_ms=req.timeout_ms, mode=req.mode)
+                         limit=req.limit, timeout_ms=req.timeout_ms, mode=req.mode,
+                         policies=req.policies)
     except fed.FederationError as e:
         raise ApiError(_federation_status(e.code), e.code, e.message)
 
