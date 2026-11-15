@@ -30,8 +30,10 @@
     [:> ui/Badge {:status s :text t}]))
 
 (defn- source-text [{:keys [definition]}]
-  (let [{:keys [schema table kind sql]} (:source definition)]
-    (if (= "sql" kind) (str "SQL: " (subs (str sql) 0 (min 40 (count (str sql)))) "…") (str schema "." table))))
+  (let [{:keys [schema table kind sql label]} (:source definition)]
+    (cond (= "sql" kind) (str "SQL: " (subs (str sql) 0 (min 40 (count (str sql)))) "…")
+          (= "graph_node" kind) (str "Neo4j 节点标签: " label)
+          :else (str schema "." table))))
 
 ;; ---------------------------------------------------------------- 列表
 (defn datasets-page []

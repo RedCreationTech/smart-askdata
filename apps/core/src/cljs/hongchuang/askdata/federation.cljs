@@ -121,6 +121,34 @@
  ::action-failed
  (fn [db [_ e]] (assoc-in db [:federation :error] (err-msg e))))
 
+(rf/reg-event-fx
+ ::publish
+ (fn [{:keys [db]} [_ view]]
+   {:db (-> db (assoc-in [:federation :publishing] (:id view))
+            (assoc-in [:federation :error] nil))
+    :http {:method "POST" :url (str "/federation/views/" (:id view) "/publish")
+           :body {:slug (:code view) :name (:name view) :description (:description view)
+                  :max_rows (:max_rows view) :timeout_ms (:timeout_ms view)}
+           :on-ok [::published] :on-err [::publish-failed]}}))
+
+(rf/reg-event-fx
+ ::published
+ (fn [{:keys [db]} [_ out]]
+   {:db (-> db (assoc-in [:federation :publishing] nil)
+            (assoc-in [:federation :published] out))
+    :toast [:success "逻辑视图已发布为数据 API"]}))
+
+(rf/reg-event-fx
+ ::publish-failed
+ (fn [{:keys [db]} [_ e]]
+   (let [msg (err-msg e)]
+     {:db (-> db (assoc-in [:federation :publishing] nil)
+              (assoc-in [:federation :error] msg))
+      :toast [:error msg]})))
+
+(rf/reg-event-db ::dismiss-published
+                 (fn [db _] (assoc-in db [:federation :published] nil)))
+
 ;; ---------------------------------------------------------------- 已保存视图查询
 (rf/reg-event-db
   ::open-query

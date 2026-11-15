@@ -268,6 +268,10 @@
                        :onClick #(rf/dispatch [::p/save])} "保存"]
         [:> ui/Button {:icon (ui/i :play)
                        :onClick #(rf/dispatch [::p/open-preview])} "试算"]
+        (when editing?
+          [:> ui/Button {:icon (ui/i :history)
+                         :onClick #(rf/dispatch [::p/open-schedule])}
+           (if (get-in s [:schedule :enabled]) "调度已启用" "定时调度")])
         [:> ui/Button {:type "primary" :icon (ui/i :rocket)
                        :loading (= :publish (:busy s))
                        :onClick #(rf/dispatch [::p/open-publish])} "发布 API"]
@@ -791,6 +795,44 @@
                              :onClick #(rf/dispatch [::p/sample])} "生成 ERP 示例"]]))]])]
      [inspector s can-edit?]]))
 
+(defn- schedule-modal [s]
+  (when (:schedule-open? s)
+    (let [form (:schedule-form s)
+          current (:schedule s)]
+      [:> ui/Modal {:open true :title "编排定时调度" :width 620
+                    :okText "保存调度" :cancelText "取消"
+                    :confirmLoading (= :schedule (:busy s))
+                    :onOk #(rf/dispatch [::p/save-schedule])
+                    :onCancel #(rf/dispatch [::p/close-schedule])}
+       [:> ui/Alert {:type "info" :showIcon true :style {:marginBottom 16}
+                     :title "每次运行都会重新校验数据源权限、行列策略和编排定义"
+                     :description "失败会记录错误并在下个周期重试；调度参数用于替换画布中的命名参数。"}]
+       [:div.pl-fields
+        [field "运行间隔（分钟）"
+         [:> ui/InputNumber {:min 5 :max 10080 :value (:interval_minutes form)
+                             :style {:width "100%"}
+                             :onChange #(sync! [::p/schedule-edit :interval_minutes %])}]]
+        [field "启用"
+         [:> ui/Switch {:checked (boolean (:enabled form))
+                        :onChange #(sync! [::p/schedule-edit :enabled %])}]]
+        [field "参数 JSON"
+         [:> ui/TextArea {:rows 6 :class "mono" :value (:params-text form)
+                          :placeholder "{\"min_amount\": 100}"
+                          :onChange #(sync! [::p/schedule-edit :params-text (value %)])}]]]
+       (when current
+         [:> ui/Descriptions
+          {:size "small" :column 2 :bordered true :style {:marginTop 12}
+           :items (clj->js [{:key "next" :label "下次运行" :children (or (fmt/datetime (:next_run_at current)) "—")}
+                            {:key "status" :label "上次状态" :children (or (:last_status current) "尚未运行")}
+                            {:key "finished" :label "上次完成" :children (or (fmt/datetime (:last_finished_at current)) "—")}
+                            {:key "rows" :label "返回行数" :children (str (or (:last_row_count current) 0))}
+                            {:key "count" :label "累计运行" :children (str (or (:run_count current) 0))}
+                            {:key "error" :label "最近错误" :children (or (:last_error current) "—")}])}])
+       (when current
+         [:> ui/Popconfirm {:title "删除这个调度?" :okText "删除" :cancelText "取消"
+                            :onConfirm #(rf/dispatch [::p/delete-schedule])}
+          [:> ui/Button {:danger true :style {:marginTop 16} :icon (ui/i :delete)} "删除调度"]])])))
+
 (defn page []
   (let [s @(rf/subscribe [::p/state])
         can-edit? @(rf/subscribe [::subs/can? "model.edit"])
@@ -812,4 +854,5 @@
        [api-panel s can-edit?]
        [studio s can-edit?])
      [preview-modal s]
-     [publish-modal s]]))
+     [publish-modal s]
+     [schedule-modal s]]))

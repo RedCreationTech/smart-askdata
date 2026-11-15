@@ -30,7 +30,7 @@
 (defn- brand [collapsed?]
   [:div.brand
    [:span.brand-mark "问"]
-   (when-not collapsed? [:span.brand-name "红创智能问数"])])
+   (when-not collapsed? [:span.brand-name "智治引擎"])])
 
 ;; ---------------------------------------------------------------- 登录
 (defn login-page []
@@ -41,12 +41,12 @@
         [:div.login
          [:div.login-side
           [brand false]
-          [:h1 "用业务语言问数据"]
-          [:p "统一的指标口径 · 可追溯的 SQL · 行级数据权限"]]
+          [:h1 "低代码多模态数据治理"]
+          [:p "多源接入 · 智能解析 · 动态本体 · 图关系挖掘"]]
          [:div.login-main
           [:> ui/Card {:class "login-card"}
            [:> ui/Title {:level 3} "登录"]
-           [:> ui/Text {:type "secondary"} "红创智能问数 · 企业语义数据助手"]
+           [:> ui/Text {:type "secondary"} "智治引擎 · 基于大模型的数据治理平台"]
            [:> ui/Form {:layout "vertical" :class "login-form" :onFinish submit :requiredMark false}
             [:> ui/FormItem {:label "用户名" :htmlFor "login-username"}
              [:> ui/Input {:id "login-username" :size "large" :prefix (ui/i :user) :autoComplete "username"
@@ -62,35 +62,42 @@
 
 ;; ---------------------------------------------------------------- 侧边菜单 / 顶栏
 (def pages
-  {:ask {:label "智能问数" :icon :ask}
+  {:ask {:label "治理成果问答" :icon :ask}
    :sources {:label "数据源" :icon :source :group "数据接入"}
-   :ddl {:label "智能建表" :icon :build :group "数据接入"}
+   :ddl {:label "智能建库建表" :icon :build :group "数据接入"}
    :parse {:label "多模态解析" :icon :file :group "数据接入"}
-   :federation {:label "联邦视图" :icon :link :group "数据接入"}
-   :guide {:label "跨源向导" :icon :swap :group "数据接入"}
-   :pipelines {:label "编排与 API" :icon :flow :group "数据接入"}   :graphmine {:label "图关系挖掘" :icon :cluster :group "语义模型"}
-   :kb {:label "知识库" :icon :book :group "数据接入"}
-   :datasets {:label "数据集与关系" :icon :dataset :group "语义模型"}
-   :ontology {:label "动态业务本体" :icon :cluster :group "语义模型"}
-   :metrics {:label "指标" :icon :metric :group "语义模型"}
-   :terms {:label "同义词" :icon :term :group "语义模型"}
-   :eval {:label "评测" :icon :experiment :group "质量与管理"}
-   :runs {:label "问数运营" :icon :fund :group "质量与管理"}
-   :users {:label "用户与角色" :icon :team :group "质量与管理"}
-   :policies {:label "数据权限" :icon :safety :group "质量与管理"}
-   :audit {:label "审计日志" :icon :audit :group "质量与管理"}
-   :graph {:label "知识图谱" :icon :graph :group "语义模型"}
-   :releases {:label "版本与发布" :icon :release :group "语义模型"}})
+   :federation {:label "多源逻辑视图" :icon :link :group "数据治理"}
+   :guide {:label "跨源可视向导" :icon :swap :group "数据治理"}
+   :pipelines {:label "治理编排与 API" :icon :flow :group "数据治理"}
+   :graphmine {:label "图关系挖掘" :icon :cluster :group "本体与挖掘"}
+   :kb {:label "知识库" :icon :book :group "扩展能力"}
+   :datasets {:label "数据集与关系" :icon :dataset :group "本体与挖掘"}
+   :ontology {:label "动态业务本体" :icon :cluster :group "本体与挖掘"}
+   :metrics {:label "指标" :icon :metric :group "扩展能力"}
+   :terms {:label "同义词" :icon :term :group "扩展能力"}
+   :eval {:label "验收评测" :icon :experiment :group "成果应用"}
+   :runs {:label "问数运营" :icon :fund :group "扩展能力"}
+   :users {:label "用户与角色" :icon :team :group "系统管理"}
+   :policies {:label "数据权限" :icon :safety :group "系统管理"}
+   :audit {:label "审计日志" :icon :audit :group "系统管理"}
+   :graph {:label "本体图谱" :icon :graph :group "本体与挖掘"}
+   :releases {:label "本体版本与发布" :icon :release :group "本体与挖掘"}})
 
 (defn- menu-items [perms]
   (let [item (fn [k] {:key (name k) :icon (ui/i (get-in pages [k :icon])) :label (get-in pages [k :label])})
-        data-pages (filter #(router/allowed? perms %) [:sources :ddl :parse :federation :guide :pipelines :kb])
-        model-pages (filter #(router/allowed? perms %) [:datasets :ontology :metrics :terms :graph :graphmine :releases])
-        admin-pages (filter #(router/allowed? perms %) [:eval :runs :users :policies :audit])]
-    (cond-> [(item :ask)]
-      (seq data-pages) (conj {:type "group" :key "data" :label "数据接入" :children (mapv item data-pages)})
-      (seq model-pages) (conj {:type "group" :key "model" :label "语义模型" :children (mapv item model-pages)})
-      (seq admin-pages) (conj {:type "group" :key "admin" :label "质量与管理" :children (mapv item admin-pages)}))))
+        access-pages (filter #(router/allowed? perms %) [:sources :parse :ddl])
+        governance-pages (filter #(router/allowed? perms %) [:pipelines :federation :guide])
+        ontology-pages (filter #(router/allowed? perms %) [:ontology :datasets :graph :graphmine :releases])
+        result-pages (filter #(router/allowed? perms %) [:ask :eval])
+        admin-pages (filter #(router/allowed? perms %) [:users :policies :audit])
+        submenu (fn [key label icon pages]
+                  {:key key :label label :icon (ui/i icon) :children (mapv item pages)})]
+    (cond-> []
+      (seq access-pages) (conj (submenu "group-access" "数据接入" :database access-pages))
+      (seq governance-pages) (conj (submenu "group-governance" "数据治理" :flow governance-pages))
+      (seq ontology-pages) (conj (submenu "group-ontology" "本体与挖掘" :cluster ontology-pages))
+      (seq result-pages) (conj (submenu "group-results" "成果应用" :rocket result-pages))
+      (seq admin-pages) (conj (submenu "group-admin" "系统管理" :safety admin-pages)))))
 
 (defn sider []
   (let [{:keys [name]} @(rf/subscribe [::subs/route])
@@ -101,6 +108,7 @@
                   :onCollapse #(rf/dispatch [::ev/toggle-sider])}
      [brand collapsed?]
      [:> ui/Menu {:theme "dark" :mode "inline" :aria-label "主导航"
+                  :defaultOpenKeys #js ["group-access" "group-governance" "group-ontology" "group-results" "group-admin"]
                   :selectedKeys #js [(clojure.core/name (router/section name name))]
                   :items (clj->js (menu-items (:permissions user)))
                   :onClick #(rf/dispatch [::ev/navigate (keyword (.-key %)) {}])}]]))

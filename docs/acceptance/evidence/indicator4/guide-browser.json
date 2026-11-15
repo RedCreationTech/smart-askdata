@@ -1,8 +1,8 @@
 {
-  "ran_at": "2026-10-27 17:20:27",
+  "ran_at": "2026-10-28 06:38:05",
   "base": "http://127.0.0.1:3110",
   "user": "admin",
-  "view_code": "cross_ui_guide_20261027171958",
+  "view_code": "cross_ui_guide_20261028063739",
   "sources": [
     "qms",
     "erp",
@@ -218,10 +218,10 @@
       "detail": {
         "row_count": 34,
         "摘要": [
-          "34 行 · 963 ms",
-          "erp · 直连",
-          "lims · 抽取",
-          "qms · 直连",
+          "34 行 · 588 ms",
+          "erp · 直连下推",
+          "lims · 抽取物化 600 行",
+          "qms · 直连下推",
           "feedback_id\tt0__order_no\tt0__batch_no\tt0__product_id\treported_at\tseverity\tsymptom\tt0__qty\thandling_cost\torder_id\tt1__order_no\torder_date\tcustomer_id\trep_id\tstatus\treceive_id\tsample_no\tt2__batch_no\tt2__product_id\treceived_at\tt2__qty\treceiver",
           "feedback_id"
         ]
@@ -252,7 +252,7 @@
       "name": "step6.saved_and_listed",
       "ok": true,
       "detail": {
-        "code": "cross_ui_guide_20261027171958"
+        "code": "cross_ui_guide_20261028063739"
       }
     },
     {
@@ -266,7 +266,7 @@
       "name": "cleanup.view_deleted",
       "ok": true,
       "detail": {
-        "id": 5
+        "id": 15
       }
     },
     {

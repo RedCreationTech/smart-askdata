@@ -128,11 +128,17 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
         except Exception:  # noqa: BLE001  版本差异 (SHOW CONSTRAINTS 字段不同) 不影响主流程
             pass
         for label in labels:
-            tb = {"schema": "graph", "name": label, "type": "node_label", "comment": None,
+            tb = {"schema": "graph", "name": label, "type": "node_label",
+                  "comment": "节点标签投影: node_id = Neo4j elementId, labels = 该节点的全部标签",
                   "row_estimate": None, "columns": []}
             try:
                 cur.execute(f"MATCH (n:{_ident(label)}) RETURN count(n) AS c")
                 tb["row_estimate"] = (cur.fetchone() or [None])[0]
+                tb["columns"] = [
+                    {"name": "node_id", "ordinal": 1, "data_type": "String", "nullable": False,
+                     "comment": "Neo4j elementId", "is_pk": True, "fk_ref": None},
+                    {"name": "labels", "ordinal": 2, "data_type": "List", "nullable": True,
+                     "comment": "节点全部标签", "is_pk": False, "fk_ref": None}]
                 samples: dict[str, list] = {}
                 if profile and tb["row_estimate"]:
                     cur.execute(f"MATCH (n:{_ident(label)}) RETURN properties(n) AS p LIMIT {PROFILE_ROWS}")
@@ -143,7 +149,10 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
                     cur.execute(f"MATCH (n:{_ident(label)}) UNWIND keys(n) AS k RETURN DISTINCT k LIMIT 200")
                     for (k,) in cur.fetchall():
                         samples.setdefault(k, [])
+                taken = {c["name"] for c in tb["columns"]}
                 for k in sorted(samples):
+                    if k in taken:
+                        continue                        # 同名属性让位于投影自带的标识列
                     vals = samples[k]
                     col = {"name": k, "ordinal": len(tb["columns"]) + 1,
                            "data_type": next((_py_type(v) for v in vals if v is not None), "String"),
@@ -156,8 +165,18 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
                 tb["profile_error"] = (str(e).strip().splitlines() or [type(e).__name__])[0][:300]
             out.append(tb)
         for rt in rel_types:
-            tb = {"schema": "graph", "name": f":{rt}", "type": "relationship", "comment": None,
-                  "row_estimate": None, "columns": []}
+            tb = {"schema": "graph", "name": f"edge_{rt}", "type": "relationship",
+                  "row_estimate": None, "columns": [
+                      {"name": "rel_id", "ordinal": 1, "data_type": "String", "nullable": False,
+                       "comment": "关系 elementId", "is_pk": True, "fk_ref": None},
+                      {"name": "start_id", "ordinal": 2, "data_type": "String", "nullable": False,
+                       "comment": "起点节点 elementId", "is_pk": False, "fk_ref": None},
+                      {"name": "end_id", "ordinal": 3, "data_type": "String", "nullable": False,
+                       "comment": "终点节点 elementId", "is_pk": False, "fk_ref": None},
+                      {"name": "start_label", "ordinal": 4, "data_type": "String", "nullable": True,
+                       "comment": "起点节点标签", "is_pk": False, "fk_ref": None},
+                      {"name": "end_label", "ordinal": 5, "data_type": "String", "nullable": True,
+                       "comment": "终点节点标签", "is_pk": False, "fk_ref": None}]}
             try:
                 cur.execute(f"MATCH ()-[r:{_ident(rt)}]->() RETURN count(r) AS c")
                 tb["row_estimate"] = (cur.fetchone() or [None])[0]
@@ -169,14 +188,18 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
                         ends = ", ".join(sorted({f"{p[0] or '?'}->{p[1] or '?'}" for p in pairs}))
                 except Exception:  # noqa: BLE001
                     pass
-                tb["comment"] = f"关系端点: {ends}" if ends else None
+                tb["comment"] = (f"关系类型 :{rt} 的邻接表; 关系端点: {ends}" if ends
+                                 else f"关系类型 :{rt} 的邻接表")
                 samples = {}
                 if tb["row_estimate"]:
                     cur.execute(f"MATCH ()-[r:{_ident(rt)}]->() RETURN properties(r) AS p LIMIT {PROFILE_ROWS}")
                     for (props,) in cur.fetchall():
                         for k, v in (props or {}).items():
                             samples.setdefault(k, []).append(v)
+                taken = {c["name"] for c in tb["columns"]}
                 for k in sorted(samples):
+                    if k in taken:
+                        continue                        # 同名属性让位于标识列
                     col = {"name": k, "ordinal": len(tb["columns"]) + 1,
                            "data_type": next((_py_type(v) for v in samples[k] if v is not None), "String"),
                            "nullable": True, "comment": None, "is_pk": False, "fk_ref": None}
@@ -190,20 +213,25 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
 
 def sample(conn, cfg: dict, schema: Optional[str], table: str, limit: int) -> dict:
     limit = max(1, min(int(limit), 100))
-    label = table[1:] if table.startswith(":") else table
+    if table.startswith("edge_") or table.startswith(":"):
+        rt = table[len("edge_"):] if table.startswith("edge_") else table[1:]
+        head = ["rel_id", "start_id", "end_id", "start_label", "end_label"]
+        cypher = (f"MATCH (a)-[r:{_ident(rt)}]->(b) RETURN elementId(r), elementId(a), elementId(b), "
+                  f"labels(a)[0], labels(b)[0], properties(r) AS p LIMIT {limit}")
+    else:
+        head = ["node_id", "labels"]
+        cypher = (f"MATCH (n:{_ident(table)}) RETURN elementId(n), labels(n), properties(n) AS p "
+                  f"LIMIT {limit}")
     with conn.cursor() as cur:
-        if table.startswith(":"):
-            cypher = f"MATCH ()-[r:{_ident(label)}]->() RETURN properties(r) AS p LIMIT {limit}"
-        else:
-            cypher = f"MATCH (n:{_ident(label)}) RETURN properties(n) AS p LIMIT {limit}"
         cur.execute(cypher)
-        rows_props = [(r[0] or {}) for r in cur.fetchall()]
-    names: list[str] = []
-    for p in rows_props:
-        for k in p:
+        recs = [list(r) for r in cur.fetchall()]
+    names: list[str] = list(head)
+    for r in recs:
+        for k in (r[-1] or {}):
             if k not in names:
                 names.append(k)
-    rows = [[json_value(p.get(k)) for k in names] for p in rows_props]
+    rows = [[json_value(v) for v in r[:-1]] + [json_value((r[-1] or {}).get(k)) for k in names[len(head):]]
+            for r in recs]
     return {"columns": names, "rows": rows, "sql": cypher}
 
 

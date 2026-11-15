@@ -26,3 +26,15 @@
                  (pipeline/compile-graph
                   (graph [{:id "d" :type "derive"
                            :config {:expressions "amount; DROP TABLE x AS hacked"}}]))))))
+
+(deftest compiles-saved-logical-view-as-publishable-input
+  (let [g {:nodes [{:id "v" :type "logical_view"
+                    :config {:sql "SELECT * FROM erp.public.orders WHERE region = $region"
+                             :sources ["erp" "qms"]}}
+                   {:id "o" :type "output"
+                    :config {:params [{:name "region" :type "string"}]}}]
+           :edges [{:id "e" :source "v" :target "o"}]}
+        out (pipeline/compile-graph g)]
+    (is (= ["erp" "qms"] (:sources out)))
+    (is (= ["region"] (mapv :name (:params out))))
+    (is (re-find #"SELECT \* FROM erp.public.orders WHERE region = \$region" (:sql out)))))

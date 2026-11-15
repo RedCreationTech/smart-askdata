@@ -13,8 +13,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import csv
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -653,26 +655,101 @@ def parse_run(req: ParseRunRequest):
         raise ApiError(422, e.code, e.message, logs=e.logs)
 
 
+def _full_parse(req) -> tuple[dict, dict]:
+    """入库/导出必须重新解析原始输入，绝不复用被裁剪的页面预览。"""
+    src = parse_files.to_text(req.text, req.file_name, req.content_base64)
+    if getattr(req, "code", None) and req.code.strip():
+        frame = parse_sandbox.run(req.code, src["text"],
+                                  timeout_ms=max(1000, min(getattr(req, "timeout_ms", 30000), 60000)))
+        meta = {"mode": "sandbox", "file_name": src["file_name"]}
+    else:
+        det = parse_detect_mod.detect(src["text"], src["meta"].get("encoding", "utf-8"))
+        fmt = getattr(req, "detected_format", None) or det["format"]
+        frame = parse_builtin.parse(fmt, src["text"], det["meta"])
+        if frame.get("requires_llm"):
+            raise parse_builtin.ParseError(
+                "parse.code_required", "该格式需要使用已确认的解析代码才能全量处理")
+        meta = {"mode": "builtin", "format": fmt, "file_name": src["file_name"]}
+    if frame.get("truncated"):
+        raise parse_builtin.ParseError(
+            "parse.full_result_truncated", "解析结果超过 50000 行，未执行入库或导出；请拆分文件后重试")
+    meta.update({"parsed_rows": len(frame.get("rows") or []), "full_parse": True})
+    return frame, meta
+
+
 class ParseLoadRequest(BaseModel):
     datasource: str
     table: str
     schema_name: Optional[str] = None
-    columns: list[str]
-    rows: list[list[Any]]
+    columns: Optional[list[str]] = None
+    rows: Optional[list[list[Any]]] = None
+    text: Optional[str] = None
+    file_name: Optional[str] = None
+    content_base64: Optional[str] = None
+    code: Optional[str] = None
+    detected_format: Optional[str] = None
+    timeout_ms: int = 30000
     create: bool = False
 
 
 @app.post("/internal/v1/parse/load", dependencies=[Depends(auth)])
 def parse_load_ep(req: ParseLoadRequest):
     try:
-        return parse_load.load(get_store().conns, req.datasource, req.table, req.columns, req.rows,
-                               schema=req.schema_name, create=req.create)
+        columns, rows, parse_meta = req.columns, req.rows, {"mode": "legacy_rows"}
+        if (req.text is not None and req.text.strip()) or req.content_base64:
+            frame, parse_meta = _full_parse(req)
+            columns, rows = frame.get("columns"), frame.get("rows")
+        if not columns or not rows:
+            raise parse_builtin.ParseError("parse.no_rows", "没有可写入的完整解析结果")
+        out = parse_load.load(get_store().conns, req.datasource, req.table, columns, rows,
+                              schema=req.schema_name, create=req.create)
+        return {**out, "parse": parse_meta}
     except parse_load.LoadError as e:
         raise ApiError(502 if e.code.startswith("datasource.") else 422, e.code, e.message)
+    except parse_builtin.ParseError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_files.InputError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_sandbox.SandboxError as e:
+        raise ApiError(422, e.code, e.message, logs=e.logs)
     except ExecutionError as e:
         raise ApiError(502, e.code, e.message)
     except Exception as e:  # noqa: BLE001
         raise ApiError(502, "parse.load_error", ds_mod._err(e))
+
+
+class ParseExportRequest(ParseInput):
+    code: Optional[str] = None
+    detected_format: Optional[str] = None
+    output_format: str = "csv"
+    timeout_ms: int = 30000
+
+
+@app.post("/internal/v1/parse/export", dependencies=[Depends(auth)])
+def parse_export_ep(req: ParseExportRequest):
+    try:
+        frame, meta = _full_parse(req)
+        fmt = req.output_format.lower()
+        if fmt == "csv":
+            buf = io.StringIO(newline="")
+            writer = csv.writer(buf)
+            writer.writerow(frame["columns"])
+            writer.writerows(frame["rows"])
+            content, mime, ext = "\ufeff" + buf.getvalue(), "text/csv;charset=utf-8", "csv"
+        elif fmt == "json":
+            records = [dict(zip(frame["columns"], row)) for row in frame["rows"]]
+            content, mime, ext = json.dumps(records, ensure_ascii=False, indent=2), "application/json;charset=utf-8", "json"
+        else:
+            raise parse_builtin.ParseError("parse.export_format", "只支持导出 CSV 或 JSON")
+        base = os.path.splitext(req.file_name or "parsed_data")[0] or "parsed_data"
+        return {"file_name": f"{base}.{ext}", "mime": mime, "content": content,
+                "row_count": len(frame["rows"]), "columns": frame["columns"], "parse": meta}
+    except parse_builtin.ParseError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_files.InputError as e:
+        raise ApiError(422, e.code, e.message)
+    except parse_sandbox.SandboxError as e:
+        raise ApiError(422, e.code, e.message, logs=e.logs)
 
 
 # ============================================================================ 跨源逻辑视图 (指标 4)
@@ -738,11 +815,24 @@ class GraphPath(BaseModel):
     max_depth: int = 10
 
 
+class GraphAllPaths(BaseModel):
+    datasource: str
+    from_id: str
+    to_id: str
+    max_depth: int = 6
+    max_paths: int = 20
+
+
 class GraphCommunities(BaseModel):
     datasource: str
     label: str = ""
     limit: int = 600
     min_size: int = 2
+
+
+class GraphPatterns(BaseModel):
+    datasource: str
+    limit: int = 200
 
 
 class GraphCypher(BaseModel):
@@ -789,14 +879,32 @@ def graph_shortest_path(req: GraphPath):
     return _graph_call(gm.shortest_path, req.datasource, req.from_id, req.to_id, max_depth=req.max_depth)
 
 
+@app.post("/internal/v1/graph/all-paths", dependencies=[Depends(auth)])
+def graph_all_paths(req: GraphAllPaths):
+    return _graph_call(gm.all_simple_paths, req.datasource, req.from_id, req.to_id,
+                       max_depth=req.max_depth, max_paths=req.max_paths)
+
+
 @app.post("/internal/v1/graph/communities", dependencies=[Depends(auth)])
 def graph_communities(req: GraphCommunities):
     return _graph_call(gm.communities, req.datasource, label=req.label, limit=req.limit, min_size=req.min_size)
 
 
+class GraphCypher(BaseModel):
+    datasource: str
+    cypher: str
+    params: dict[str, Any] = {}
+    limit: int = 200
+
+
 @app.post("/internal/v1/graph/cypher", dependencies=[Depends(auth)])
 def graph_cypher(req: GraphCypher):
     return _graph_call(gm.run_cypher, req.datasource, req.cypher, params=req.params, limit=req.limit)
+
+
+@app.post("/internal/v1/graph/patterns", dependencies=[Depends(auth)])
+def graph_patterns(req: GraphPatterns):
+    return _graph_call(gm.relationship_patterns, req.datasource, limit=req.limit)
 
 
 # ============================================================================ 知识库 (05 §3.6, 由 Core 调用)

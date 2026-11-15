@@ -1,7 +1,7 @@
 {
-  "ran_at": "2026-10-27 14:54:30",
-  "base": "http://localhost:3110",
-  "dameng_table": "zz_e2e_batch_10271454",
+  "ran_at": "2026-10-28 14:35:59",
+  "base": "http://127.0.0.1:3110",
+  "dameng_table": "zz_e2e_batch_10281435",
   "datasources": {
     "lims": 5,
     "lims_ddl": 6
@@ -27,10 +27,10 @@
     ],
     "sql": "WITH \"g1\" AS (\n  SELECT\n    \"lab_task\".\"state\" AS \"state\",\n    COUNT(\"lab_task\".\"task_id\") AS \"e2e_lab_task_count\"\n  FROM \"SYSDBA\".\"lab_task\" AS \"lab_task\"\n  WHERE\n    \"lab_task\".\"created_at\" >= :p1 AND \"lab_task\".\"created_at\" < :p2\n  GROUP BY\n    \"lab_task\".\"state\"\n)\nSELECT\n  \"state\",\n  \"e2e_lab_task_count\" AS \"e2e_lab_task_count\"\nFROM \"g1\"\nORDER BY\n  \"e2e_lab_task_count\" DESC NULLS LAST,\n  \"state\" ASC\nLIMIT 51",
     "params": {
-      "p2": "2026-10-28",
+      "p2": "2026-10-29",
       "p1": "2026-01-01"
     },
-    "exec_ms": 74
+    "exec_ms": 72
   },
   "checks": [
     {
@@ -46,7 +46,7 @@
     {
       "name": "gateway.open",
       "ok": true,
-      "detail": "HTTP 200 handle=a0c7b187-43e3-487b-81eb-1f9d4568fd22"
+      "detail": "HTTP 200 handle=bedfa1b2-c77b-4f7d-afcd-7e29f4e8e0a7"
     },
     {
       "name": "gateway.readonly_session",
@@ -79,7 +79,7 @@
       "detail": {
         "readonly_detail": "账号只有读权限",
         "readonly": true,
-        "latency_ms": 38,
+        "latency_ms": 27,
         "ok": true,
         "version": "DM Database Server 64 V8"
       }
@@ -95,7 +95,7 @@
       "detail": {
         "version": "DM Database Server 64 V8",
         "readonly": true,
-        "latency_ms": 48
+        "latency_ms": 26
       }
     },
     {
@@ -118,7 +118,7 @@
       "detail": {
         "version": "DM Database Server 64 V8",
         "readonly": false,
-        "latency_ms": 100
+        "latency_ms": 22
       }
     },
     {
@@ -135,7 +135,7 @@
       "ok": true,
       "detail": {
         "impacts": 0,
-        "duration_ms": 781,
+        "duration_ms": 536,
         "columns": 63,
         "tables": 10,
         "changes": 0,
@@ -190,10 +190,10 @@
       "detail": {
         "行数": 4,
         "参数": {
-          "p2": "2026-10-28",
+          "p2": "2026-10-29",
           "p1": "2026-01-01"
         },
-        "exec_ms": 74,
+        "exec_ms": 72,
         "结果": [
           [
             "完成",
@@ -222,7 +222,7 @@
     {
       "name": "ask.chinese_narration",
       "ok": true,
-      "detail": "2026年1月1日–10月27日检验任务数 (达梦)最高的state依次是：完成（203）、复核（107）、待检（101）；合计 509。"
+      "detail": "2026年1月1日–10月28日检验任务数 (达梦)最高的state依次是：完成（203）、复核（107）、待检（101）；合计 509。"
     },
     {
       "name": "ddl.dry_run",
@@ -287,10 +287,10 @@
       "ok": true,
       "detail": {
         "impacts": 0,
-        "duration_ms": 643,
-        "columns": 68,
-        "tables": 11,
-        "changes": 4,
+        "duration_ms": 472,
+        "columns": 73,
+        "tables": 12,
+        "changes": 1,
         "profile_errors": []
       }
     },

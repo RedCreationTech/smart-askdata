@@ -64,6 +64,11 @@
   (is (= "object.ref" (:code (first (ws/shape-errors "metric" {:ref "dim.a" :label "A" :type "simple"})))))
   (is (= "object.schema" (:code (first (ws/shape-errors "metric" {:ref "metric.a" :label "A" :type "magic"}))))))
 
+(deftest executable-ontology-action-shape
+  (is (empty? (ws/shape-errors "action" {:ref "action.query_order" :label "查询订单"
+                                          :entity "entity.order" :kind "query"
+                                          :pipeline_id 12 :params {:region "华东"}}))))
+
 (deftest used-by-finds-dependents
   (let [u (ws/used-by (snap) "metric.sales_revenue")]
     (is (= #{"metric.avg_order_value" "metric.gross_margin" "metric.return_rate" "metric.target_attainment"}

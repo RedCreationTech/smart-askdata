@@ -183,7 +183,7 @@ WHERE d.tenant_id = :tenant_id AND t.id = :id
 
 -- :name list-schema-table-index :? :*
 -- 数据集页: 按 (数据源编码, schema, 表名) 找到扫描结果, 用于从字段添加维度
-SELECT t.id, t.datasource_id, d.code AS datasource, t.schema_name, t.table_name, t.comment
+SELECT t.id, t.datasource_id, d.code AS datasource, t.schema_name, t.table_name, t.table_type, t.comment
 FROM schema_table t JOIN datasource d ON d.id = t.datasource_id WHERE d.tenant_id = :tenant_id
 
 -- :name list-schema-columns :? :*
@@ -793,3 +793,48 @@ UPDATE data_api SET status = :status, updated_at = now() WHERE tenant_id = :tena
 
 -- :name touch-data-api! :! :n
 UPDATE data_api SET call_count = call_count + 1, last_called_at = now() WHERE id = :id
+
+-- ================================================================ 编排调度
+-- :name get-pipeline-schedule :? :1
+SELECT s.id, s.pipeline_id, s.interval_minutes, CAST(s.params AS text) AS params, s.enabled,
+       s.next_run_at, s.last_started_at, s.last_finished_at, s.last_status, s.last_error,
+       s.last_row_count, s.run_count, s.created_by, s.updated_at
+FROM data_pipeline_schedule s
+WHERE s.tenant_id = :tenant_id AND s.pipeline_id = :pipeline_id
+
+-- :name upsert-pipeline-schedule! :<! :1
+INSERT INTO data_pipeline_schedule (tenant_id, pipeline_id, interval_minutes, params, enabled, next_run_at, created_by)
+VALUES (:tenant_id, :pipeline_id, :interval_minutes, CAST(:params AS jsonb), :enabled,
+        now() + make_interval(mins => CAST(:interval_minutes AS integer)), :user_id)
+ON CONFLICT (tenant_id, pipeline_id) DO UPDATE
+SET interval_minutes = EXCLUDED.interval_minutes, params = EXCLUDED.params, enabled = EXCLUDED.enabled,
+    next_run_at = CASE WHEN EXCLUDED.enabled THEN now() + make_interval(mins => EXCLUDED.interval_minutes)
+                       ELSE data_pipeline_schedule.next_run_at END,
+    created_by = EXCLUDED.created_by, updated_at = now()
+RETURNING id
+
+-- :name delete-pipeline-schedule! :! :n
+DELETE FROM data_pipeline_schedule WHERE tenant_id = :tenant_id AND pipeline_id = :pipeline_id
+
+-- :name list-due-pipeline-schedules :? :*
+SELECT id, tenant_id, pipeline_id, interval_minutes, CAST(params AS text) AS params, created_by
+FROM data_pipeline_schedule
+WHERE enabled = true AND next_run_at <= now()
+  AND (last_status IS DISTINCT FROM 'running'
+       OR last_started_at < now() - interval '30 minutes')
+ORDER BY next_run_at LIMIT 20
+
+-- :name claim-pipeline-schedule! :<! :1
+UPDATE data_pipeline_schedule
+SET last_started_at = now(), last_status = 'running', last_error = NULL,
+    next_run_at = now() + make_interval(mins => interval_minutes), updated_at = now()
+WHERE id = :id AND enabled = true AND next_run_at <= now()
+  AND (last_status IS DISTINCT FROM 'running'
+       OR last_started_at < now() - interval '30 minutes')
+RETURNING id, tenant_id, pipeline_id, interval_minutes, CAST(params AS text) AS params, created_by
+
+-- :name finish-pipeline-schedule! :! :n
+UPDATE data_pipeline_schedule
+SET last_finished_at = now(), last_status = :status, last_error = :error,
+    last_row_count = :row_count, run_count = run_count + 1, updated_at = now()
+WHERE id = :id

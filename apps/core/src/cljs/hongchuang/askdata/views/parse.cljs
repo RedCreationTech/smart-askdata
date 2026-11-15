@@ -33,7 +33,7 @@
 
 (defn- source-card [{:keys [text file detecting?]}]
   [:> ui/Card {:title (step-title 1 "输入文本或文件"
-                                 "支持 CSV / JSON / JSONL / 日志 / Markdown / 键值对, 以及 PDF、Word、Excel 等文档")
+                                 "支持 CSV / JSON / JSONL / YAML / XML / 日志 / Markdown / 键值对, 以及 PDF、Word、Excel 等文档")
                :class "parse-card"}
    [:> ui/TextArea {:rows 8 :value text :class "mono" :aria-label "待解析的文本"
                     :placeholder "粘贴要解析的文本, 例如试验报告、设备日志、接口返回的一段 JSON…"
@@ -72,10 +72,11 @@
        :columns (clj->js (map-indexed (fn [i c]
                                         {:title c :dataIndex (str "c" i) :key (str "c" i) :ellipsis true})
                                       columns))}]
-     (when truncated
-       [:> ui/Text {:type "warning"} "结果超过预览上限, 写入时只包含上面的行。"])]))
+     (when (or truncated (and row_count (> row_count (count rows))))
+       [:> ui/Text {:type "warning"}
+        "这里只展示预览行；写入时后端会用原始输入和已确认解析器重新全量解析，不会把预览当全量。"])]))
 
-(defn- detect-card [{:keys [detect source file_name requires_llm]}]
+(defn- detect-card [{:keys [detect source parse file_name requires_llm]}]
   (when detect
     [:> ui/Card {:title (step-title 2 "识别结果" (when file_name (str "· " file_name)))
                  :class "parse-card"}
@@ -94,7 +95,7 @@
        [:> ui/Alert {:type "warning" :showIcon true :class "parse-alert"
                      :title "内置规则拿不准这个格式"
                      :description "可以用下方“生成解析代码”: 大模型写出 def parse(text), 在沙箱里试跑通过后才返回。"}])
-     [frame-table (:parse detect)]]))
+     [frame-table parse]]))
 
 (defn- logs-view [logs elapsed_ms]
   (when (or (seq logs) (some? elapsed_ms))
@@ -132,7 +133,7 @@
    (when-let [frame (or (:run p) (:preview codegen))]
      [frame-table frame])])
 
-(defn- load-card [{:keys [load-result loading?] :as p} datasources manage?]
+(defn- load-card [{:keys [load-result loading? exporting?] :as p} datasources manage?]
   (let [{:keys [datasource-id schema table create]} (:load p)
         frame @(rf/subscribe [::p/frame])
         options (for [d datasources
@@ -141,6 +142,15 @@
         n (count (:rows frame))]
     [:> ui/Card {:title (step-title 4 "写入数据源" (when (pos? n) (str "· 将写入 " n " 行")))
                  :class "parse-card"}
+     (when (pos? n)
+       [:div.parse-load-bar
+        [:> ui/Text {:type "secondary"}
+         (str "页面预览 " n " 行；导出和写入都会在后端重新全量解析原始输入。")]
+        [:> ui/Space
+         [:> ui/Button {:icon (ui/i :download) :loading (= "csv" exporting?)
+                        :onClick #(rf/dispatch [::p/export "csv"])} "导出全量 CSV"]
+         [:> ui/Button {:icon (ui/i :download) :loading (= "json" exporting?)
+                        :onClick #(rf/dispatch [::p/export "json"])} "导出全量 JSON"]]])
      (when-not manage?
        [:> ui/Alert {:type "info" :showIcon true :class "parse-alert"
                      :title "写入数据源需要管理员权限"
@@ -174,6 +184,12 @@
                                  (:schema load-result) "." (:table load-result))
                      :description (ui/el [:div
                                           [:div (str "表内现有 " (:total_rows load-result) " 行")]
+                                          (when-let [g (:governance load-result)]
+                                            [:div (if (:ok g)
+                                                    (str "已自动刷新元数据并完成全量画像："
+                                                         (get-in g [:profile :row_count] 0) " 行 / "
+                                                         (get-in g [:profile :column_count] 0) " 列")
+                                                    (:warning g))])
                                           [:pre.parse-sql (:sql load-result)]])}])])]))
 
 (defn page []

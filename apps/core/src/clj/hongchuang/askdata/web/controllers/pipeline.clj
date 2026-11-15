@@ -42,6 +42,19 @@
   (guarded deps req "ask"
            (fn [u] (http/ok (pipe/run-saved deps u (id-param req) (get-in req [:parameters :body]))))))
 
+(defn get-schedule [deps req]
+  (guarded deps req "ask"
+           (fn [u] (http/ok {:schedule (pipe/get-schedule deps u (id-param req))}))))
+
+(defn save-schedule [deps req]
+  (guarded deps req "model.edit"
+           (fn [u] (http/ok (pipe/save-schedule! deps u (id-param req)
+                                                 (get-in req [:parameters :body]))))))
+
+(defn delete-schedule [deps req]
+  (guarded deps req "model.edit"
+           (fn [u] (http/ok (pipe/delete-schedule! deps u (id-param req))))))
+
 ;; ---------------------------------------------------------------- 数据 API 管理
 (defn list-apis [deps req]
   (guarded deps req "ask"

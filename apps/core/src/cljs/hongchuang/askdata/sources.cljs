@@ -308,7 +308,12 @@
               (str "扫描完成: " tables " 张表, " columns " 个字段"
                    (when changed? (str "; 表结构有 " changes " 处变化" (when (pos? (or impacts 0)) (str ", " impacts " 个语义对象受影响"))))
                    (when (seq profile_errors) (str "; " (count profile_errors) " 张表未能取样")))]
-      :fx [[:dispatch [::load-detail id]]]})))
+      :fx (cond-> [[:dispatch [::load-detail id]]]
+            (seq (:changes scan))
+            (conj [:http {:method "POST" :url "/semantic/ontology/evolution"
+                          :body {:changes (:changes scan) :impacts (vec (:impacts scan))}
+                          :on-ok [::evolution-loaded (:id scan)]
+                          :on-err [::evolution-failed]}]))})))
 
 (rf/reg-event-fx
  ::load-scans
@@ -328,7 +333,26 @@
 
 (rf/reg-event-db ::show-scans (fn [db [_ on?]] (assoc-in db [:sources :detail :scans-open?] on?)))
 
-(rf/reg-event-db ::view-scan (fn [db [_ scan]] (assoc-in db [:sources :detail :scan-view] scan)))
+(rf/reg-event-fx
+ ::view-scan
+ (fn [{:keys [db]} [_ scan]]
+   (cond-> {:db (assoc-in db [:sources :detail :scan-view] scan)}
+     (and scan (seq (:changes scan)) (nil? (:evolution scan)))
+     (assoc :http {:method "POST" :url "/semantic/ontology/evolution"
+                   :body {:changes (:changes scan) :impacts (vec (:impacts scan))}
+                   :on-ok [::evolution-loaded (:id scan)]
+                   :on-err [::evolution-failed]}))))
+
+(rf/reg-event-db
+ ::evolution-loaded
+ (fn [db [_ scan-id plan]]
+   (if (= scan-id (get-in db [:sources :detail :scan-view :id]))
+     (assoc-in db [:sources :detail :scan-view :evolution] plan)
+     db)))
+
+(rf/reg-event-fx
+ ::evolution-failed
+ (fn [_ [_ e]] {:toast [:error (str "本体演进提案生成失败: " (err-msg e))]}))
 
 (rf/reg-event-fx
  ::scan-failed

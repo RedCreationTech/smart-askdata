@@ -32,6 +32,7 @@
   (parse-detect! [this req] "格式识别 + 内置解析: {:text} 或 {:file_name :content_base64} → {:detect :parse :requires_llm}")
   (parse-codegen! [this req] "LLM 生成并试跑解析代码 → {:code :preview :attempts :fixed :logs}")
   (parse-run! [this req] "沙箱运行解析代码: {:code :text} → {:columns :rows :logs}")
+  (parse-export! [this req] "基于原始输入全量重跑解析器并导出 CSV/JSON")
   (parse-load! [this req] "解析结果落库: {:datasource :table :columns :rows :create} → {:total_rows}")
   (federation-validate! [this req] "联邦视图 SQL 校验: {:sql :sources} → {:sql :params :sources [{:code :type :label :tables}]}")
   (federation-query! [this req] "跨源联邦查询: {:sql :sources :params :limit :timeout_ms} → {:columns :rows :row_count :truncated :sources :warnings}")
@@ -39,7 +40,8 @@
   (graph-search! [this req] "实体检索: {:datasource :label :keyword :limit} → {:items [node]}")
   (graph-neighbors! [this req] "邻居展开: {:datasource :node_id :depth :limit} → {:root :nodes :edges}")
   (graph-path! [this req] "最短路径: {:datasource :from_id :to_id :max_depth} → {:found :nodes :edges :length}")
-  (graph-communities! [this req] "社区发现: {:datasource :label :limit :min_size} → {:algorithm :modularity :communities :assignment :nodes :edges}")
+  (graph-all-paths! [this req] "全部简单路径: {:datasource :from_id :to_id :max_depth :max_paths} → {:found :paths [{:nodes :names :length}] :path_count :truncated :hop_spread :graph_nodes :reachable_nodes}")
+  (graph-patterns! [this req] "关系模式发现: {:datasource :limit} → {:patterns [{:from_label :rel_type :to_label :count :sample}] :pattern_count :graph_nodes :graph_relationships}")  (graph-communities! [this req] "社区发现: {:datasource :label :limit :min_size} → {:algorithm :modularity :communities :assignment :nodes :edges}")
   (graph-cypher! [this req] "只读 Cypher: {:datasource :cypher :params :limit} → {:columns :rows :row_count :truncated}"))
 
 (defn- decode [s] (json/read-value s json/keyword-keys-object-mapper))
@@ -89,6 +91,7 @@
   (parse-detect! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/parse/detect" req nil))
   (parse-codegen! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/parse/codegen" req nil))
   (parse-run! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/parse/run" req nil))
+  (parse-export! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/parse/export" req nil))
   (parse-load! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/parse/load" req nil))
   (federation-validate! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/federation/validate" req nil))
   (federation-query! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/federation/query" req nil))
@@ -96,8 +99,9 @@
   (graph-search! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/search" req nil))
   (graph-neighbors! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/neighbors" req nil))
   (graph-path! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/shortest-path" req nil))
-  (graph-communities! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/graph/communities" req nil))
-  (graph-cypher! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/cypher" req nil))
+  (graph-all-paths! [_ req] (call (assoc opts :timeout-ms 120000) "/internal/v1/graph/all-paths" req nil))
+  (graph-patterns! [_ req] (call (assoc opts :timeout-ms 120000) "/internal/v1/graph/patterns" req nil))
+  (graph-communities! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/graph/communities" req nil))  (graph-cypher! [_ req] (call (assoc opts :timeout-ms 60000) "/internal/v1/graph/cypher" req nil))
   (health! [_]
     (let [{:keys [base-url http]} opts
           resp (hc/get (str base-url "/internal/v1/health") {:http-client http :timeout 5000 :throw-exceptions? false})]

@@ -117,6 +117,7 @@ def _profile_all(conn, tables: dict) -> None:
 
 
 spec = ConnectorSpec(type="kingbase", label="金仓 KingbaseES", default_port=54321,
-                     dialect="postgres", queryable=False,   # 问数链路待 M2 方言验证后再放开
+                     # V8R3 已完成连接、元数据、预览、联邦和真实 DDL 验证；问数复用已验证的 PostgreSQL 方言守卫。
+                     dialect="postgres", queryable=True,
                      opener=pg.open, probe=probe, introspector=introspect,
                      sampler=make_sql_sampler("postgres", schema_prefix=True))

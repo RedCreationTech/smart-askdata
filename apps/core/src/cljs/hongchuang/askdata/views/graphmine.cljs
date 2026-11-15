@@ -22,9 +22,26 @@
   [{:value "search" :label "实体检索"}
    {:value "path" :label "最短路径"}
    {:value "communities" :label "社区发现"}
+   {:value "patterns" :label "模式回写"}
    {:value "cypher" :label "只读 Cypher"}])
 
-(defn- comm-color [idx] (get palette (mod (or idx 0) (count palette))))
+(defn- hex2 [v] (-> v (.toString 16) (.padStart 2 "0")))
+
+(defn- hsl->hex ^string [h s l]
+  (let [a (/ (* s (min l (- 100 l))) 100)
+        chan (fn [n]
+               (let [k (mod (+ n (/ h 30)) 12)
+                     v (- l (* a (max -1 (min (- k 3) (- 9 k) 1))))]
+                 (Math/round (* v 2.55))))]
+    (str "#" (hex2 (chan 0)) (hex2 (chan 8)) (hex2 (chan 4)))))
+
+(defn- comm-color
+  "社区配色: 社区数可以超过色板长度, 超出部分用黄金角色相加三档明度生成, 保证任意两个社区不同色。"
+  [idx]
+  (let [i (max 0 (or idx 0))]
+    (or (get palette i)
+        (hsl->hex (mod (* i 137.508) 360) 62 (case (mod i 3) 0 46 1 58 68)))))
+
 (defn- label-color [l] (get label-colors l "#8A94A6"))
 
 (defn- degree [edges]
@@ -178,6 +195,116 @@
        "结果按节点类型排序, 最多返回 30 条")]]
    [results-panel s]])
 
+(defn- scope-note
+  "如实披露本次计算的口径: 全图规模 vs 实际参与计算的节点/边数。"
+  [{:keys [graph_nodes graph_relationships scanned_nodes scanned_edges sampled truncated]}]
+  (when graph_nodes
+    [:> ui/Space {:wrap true :size 6 :class "gm-result-meta"}
+     [:> ui/Tag {:color "gray"} (str "全图 " graph_nodes " 节点"
+                                     (when graph_relationships (str " / " graph_relationships " 关系")))]
+     (when scanned_nodes
+       [:> ui/Tag {:color (if sampled "orange" "green")}
+        (if sampled
+          (str "采样子图: 本次参与 " scanned_nodes " 节点"
+               (when scanned_edges (str " / " scanned_edges " 边")))
+          (str "全量参与 " scanned_nodes " 节点"
+               (when scanned_edges (str " / " scanned_edges " 边"))))])
+     (when truncated [:> ui/Tag {:color "orange"} "结果已达返回上限"])]))
+
+(defn- all-paths-result [s]
+  (when-let [ap (:all-paths s)]
+    (if-not (:found ap)
+      [:> ui/Alert {:type "warning" :showIcon true
+                    :title (or (:message ap) "在最大深度内没有找到连通路径")
+                    :description (str "起点 " (:max_depth ap) " 跳内可达 " (:reachable_nodes ap) " 个节点, 全图 "
+                                      (:graph_nodes ap) " 个节点; 提高深度上限可扩大搜索范围")}]
+      [:div.gm-paths
+       [:> ui/Space {:wrap true :size 6 :class "gm-result-meta"}
+        [:> ui/Tag {:color "green"} (str (:path_count ap) " 条简单路径")]
+        [:> ui/Tag {} (str "跳数分布 " (str/join " / " (:hop_spread ap)))]
+        [:> ui/Tag {:color "gray"} (str "深度上限 " (:max_depth ap) " · 条数上限 " (:max_paths ap))]
+        [:> ui/Tag {:color "gray"} (str "可达 " (:reachable_nodes ap) " / 全图 " (:graph_nodes ap) " 节点")]
+        (when (:truncated ap) [:> ui/Tag {:color "orange"} "已达上限, 路径可能不止这些"])
+        [:> ui/Tag {} (str "耗时 " (:elapsed_ms ap) " ms")]]
+       (for [[i p] (map-indexed vector (:paths ap))]
+         ^{:key i}
+         [:div.gm-path-chain
+          [:span.gm-path-node [:b (str "路径 " (inc i) " · " (:length p) " 跳")]]
+          (for [[j n] (map-indexed vector (:nodes p))]
+            ^{:key (:id n)}
+            [:span.gm-path-node
+             [:span.gm-node-dot {:style {:background (label-color (:label n))}}]
+             (:name n)
+             (when (< j (dec (count (:nodes p)))) [:span.gm-path-arrow "→"])])])])))
+
+(defn- writeback-report [{:keys [dry_run discovered selected graph would_create created reused skipped reference_errors]}]
+  (let [items (if dry_run would_create created)]
+    [:div.gm-writeback
+     [:> ui/Alert {:type (if (seq reference_errors) "warning" "success") :showIcon true
+                   :title (if dry_run
+                            (str "演练清单: 将创建 " (count items) " 个治理草稿 (图谱投影数据集 / 维度 / 实体 / 实体关系)")
+                            (str "已写入 " (count items) " 个草稿 · 复用 " (count reused) " · 跳过 " (count skipped)))
+                   :description (str "素材口径: 全图 " (:nodes graph) " 节点 / " (:relationships graph) " 关系 · "
+                                     "共发现 " discovered " 种关系模式, 本次选用 " selected " 种"
+                                     (if dry_run "; 未确认前不会落库。" "; 已按确认写入语义工作区草稿。"))}]
+     (when (seq items)
+       [:div.gm-wb-list
+        (for [i items]
+          ^{:key (:ref i)}
+          [:div.gm-wb-item [:> ui/Tag {} (:kind i)] (str (:label i) " · " (:ref i))])])
+     (when (seq skipped)
+       [:div.gm-wb-skipped
+        [:> ui/Text {:type "secondary"} (str "未写入 " (count skipped) " 项 (已存在 / 名称无法转成对象 / 结构不合法)")]
+        (for [i (take 8 skipped)]
+          ^{:key (str (:kind i) ":" (:ref i))}
+          [:div.gm-wb-item [:> ui/Tag {:color "orange"} (or (:reason i) "skipped")]
+           (str (:kind i) " · " (:ref i) " — " (:message i))])])
+     (when (seq reference_errors)
+       [:> ui/Alert {:type "warning" :showIcon true :class "gm-wb-errs"
+                     :title (str "写入后引用校验新增 " (count reference_errors) " 处问题")
+                     :description (str/join "; " (map #(str (:ref %) " " (:message %)) (take 5 reference_errors)))}])
+     (when-not dry_run
+       [:> ui/Text {:type "secondary"} "草稿已进入语义工作区, 可在「业务本体」页查看血缘, 在「语义模型」页复核后发布。"])]))
+
+(defn- patterns-panel [s can-model?]
+  [:> ui/Space {:orientation "vertical" :size 12 :style {:width "100%"}}
+   [:div.gm-inline
+    [:> ui/Button {:type "primary" :icon (ui/i :graph) :loading (= :patterns (:busy s))
+                   :onClick #(rf/dispatch [::gm/patterns])} "发现关系模式"]
+    [:> ui/Text {:type "secondary"} "按 (源标签)-[关系类型]->(目标标签) 聚合全图, 作为本体回写素材"]]
+   (when-let [p (:patterns s)]
+     [:> ui/Space {:orientation "vertical" :size 10 :style {:width "100%"}}
+      (scope-note (assoc p :scanned_nodes nil))
+      [:> ui/Space {:wrap true :size 6 :class "gm-result-meta"}
+       [:> ui/Tag {:color "blue"} (str (:pattern_count p) " 种模式")]
+       [:> ui/Tag {} (str "耗时 " (:elapsed_ms p) " ms")]
+       (when (:truncated p) [:> ui/Tag {:color "orange"} "模式数已达上限, 可能存在未列出的模式"])]
+      [:> ui/Table {:rowKey "k" :size "small" :scroll #js {:x "max-content"}
+                    :pagination {:pageSize 8 :hideOnSinglePage true}
+                    :dataSource (clj->js (map-indexed (fn [i x] (assoc x "k" i)) (:patterns p)))
+                    :columns (clj->js [{:title "源标签" :dataIndex "from_label" :width 110}
+                                 {:title "关系类型" :dataIndex "rel_type" :width 140}
+                                 {:title "目标标签" :dataIndex "to_label" :width 110}
+                                 {:title "边数" :dataIndex "count" :width 70}
+                                 {:title "基数" :dataIndex "cardinality" :width 120}
+                                 {:title "推断依据" :dataIndex "cardinality_reason" :ellipsis true}])}]
+      (if-not can-model?
+        [:> ui/Text {:type "secondary"} "回写本体需要「模型编辑」权限, 当前账号只能查看挖掘结果。"]
+        [:div.gm-inline
+         [:> ui/Button {:loading (= :writeback (:busy s))
+                        :onClick #(rf/dispatch [::gm/writeback false])} "预览回写清单"]
+         (when-let [w (:writeback s)]
+           [:> ui/Button {:type "primary" :loading (= :writeback (:busy s))
+                          :disabled (zero? (count (:would_create w)))
+                          :onClick #(rf/dispatch [::gm/writeback true])}
+            (str "确认写入 " (count (:would_create w)) " 个草稿")])])
+      (when-let [w (or (:writeback s) (:writeback-result s))]
+        [writeback-report w])
+     ])
+   (when-not (:patterns s)
+     [:> ui/Text {:type "secondary"}
+      "关系模式发现会统计每种 (标签)-[关系]->(标签) 的边数与端点真实度数, 据此推断基数约束; 预览不落库, 确认后才写入语义工作区草稿。"])])
+
 (defn- endpoint-box [label node side]
   [:div.gm-endpoint
    [:> ui/Text {:type "secondary"} label]
@@ -193,15 +320,29 @@
    [:div.gm-endpoints
     [endpoint-box "起点" (:from s) :from]
     [endpoint-box "终点" (:to s) :to]]
+   [:> ui/Segmented {:value (:path-mode s) :block true
+                     :options (clj->js [{:value "shortest" :label "最短路径"}
+                                        {:value "all" :label "全部简单路径"}])
+                     :onChange #(sync! [::gm/set :path-mode %])}]
    [:div.gm-inline
     [:> ui/Text {:type "secondary"} "最大深度"]
-    [:> ui/InputNumber {:value (:max-depth s) :min 1 :max 10 :style {:width 110}
+    [:> ui/InputNumber {:value (:max-depth s) :min 1 :max (if (= "all" (:path-mode s)) 8 10)
+                        :style {:width 110}
                         :onChange #(sync! [::gm/set :max-depth %])}]
-    [:> ui/Button {:type "primary" :icon (ui/i :search) :loading (= :path (:busy s))
-                   :onClick #(rf/dispatch [::gm/shortest-path])} "查找最短路径"]]
+    (when (= "all" (:path-mode s))
+      [:<>
+       [:> ui/Text {:type "secondary"} "条数上限"]
+       [:> ui/InputNumber {:value (:max-paths s) :min 1 :max 200 :style {:width 110}
+                           :onChange #(sync! [::gm/set :max-paths %])}]])
+    (if (= "all" (:path-mode s))
+      [:> ui/Button {:type "primary" :icon (ui/i :search) :loading (= :all-paths (:busy s))
+                     :onClick #(rf/dispatch [::gm/all-paths])} "枚举全部路径"]
+      [:> ui/Button {:type "primary" :icon (ui/i :search) :loading (= :path (:busy s))
+                     :onClick #(rf/dispatch [::gm/shortest-path])} "查找最短路径"])]
    [:> ui/Divider {:plain true :class "gm-slim-divider"}]
    [search-box s]
    [results-panel s]
+   [all-paths-result s]
    (when-let [p (:path s)]
      (if (:found p)
        [:div.gm-path
@@ -216,7 +357,10 @@
             [:span.gm-node-dot {:style {:background (label-color (:label n))}}]
             (:name n)
             (when (< i (dec (count (:nodes p)))) [:span.gm-path-arrow "→"])])]]
-       [:> ui/Alert {:type "warning" :showIcon true :title "在最大深度内没有找到连通路径"}]))])
+       [:> ui/Alert {:type "warning" :showIcon true
+                     :title (or (:message p) "在最大深度内没有找到连通路径")
+                     :description (str "按无向边搜索, 深度上限 " (:max-depth s) " 跳; 全图 "
+                                       (:graph_nodes p) " 个节点")}]))])
 
 (defn- communities-panel [s]
   [:> ui/Space {:orientation "vertical" :size 12 :style {:width "100%"}}
@@ -234,6 +378,10 @@
                    :onClick #(rf/dispatch [::gm/communities])} "发现社区"]]
    (if-let [c (:communities s)]
      [:div
+      (scope-note c)
+      (when-not (empty? (:label_filter c))
+        [:> ui/Text {:type "secondary"}
+         (str "分析范围限定节点标签 " (:label_filter c) ", 提高「上限」可扩大参与计算的规模")])
       [:> ui/Space {:wrap true :size 6 :class "gm-result-meta"}
        [:> ui/Tag {:color "blue"} (str (count (:communities c)) " 个社区")]
        [:> ui/Tag {} (str "模块度 " (:modularity c))]
@@ -328,13 +476,22 @@
           l])])))
 
 (defn- canvas-card [s]
-  (let [g (:graph s)]
+  (let [g (:graph s)
+        sc (:scope g)]
     [:> ui/Card {:title "关系画布" :class "gm-canvas-card"
                  :extra (ui/el
-                         [:> ui/Space {:size 8 :wrap true}
-                          [:> ui/Text {:type "secondary"}
-                           (str (count (:nodes g)) " 节点 · " (count (:edges g)) " 关系")]
-                          (when (seq (:nodes g)) [legend s])])}
+                         [:> ui/Text {:type "secondary"}
+                          (str (count (:nodes g)) " 节点 · " (count (:edges g)) " 关系")])}
+     (when (seq (:nodes g))
+       [:div.gm-canvas-head
+        (scope-note sc)
+        (when-let [d (:depth sc)] [:> ui/Tag {:color "blue"} (str "展开深度 " d " 跳")])
+        (when-let [lf (not-empty (:label_filter sc))] [:> ui/Tag {:color "blue"} (str "限定标签 " lf)])
+        (when (:sampled sc)
+          [:> ui/Text {:type "secondary"} "画布只呈现本次查询命中的子图, 不是全图快照"])])
+     ;; 图例单独占一行: 放在卡片 extra 里会把「关系画布」标题挤成省略号
+     (when (seq (:nodes g))
+       [:div.gm-legend [legend s]])
      [:div.gm-canvas-wrap
       (if (seq (:nodes g))
         [canvas g (:assignment s) (= "path" (:mode s))
@@ -360,7 +517,7 @@
      [:div.page-head
       [:h2.page-title "图关系挖掘"]
       [:> ui/Text {:type "secondary"}
-       "质量追溯知识图谱: 实体检索、邻居展开、最短路径、社区发现与只读 Cypher"]]
+       "质量追溯知识图谱: 实体检索、邻居展开、最短路径与全部简单路径、社区发现、关系模式回写与只读 Cypher"]]
      [:> ui/Row {:gutter 16}
       [:> ui/Col {:xs 24 :xl 9}
        [:> ui/Card {:title "查询" :class "gm-query-card"
@@ -374,6 +531,7 @@
         (case (:mode s)
           "path" [path-panel s]
           "communities" [communities-panel s]
+          "patterns" [patterns-panel s can-cypher?]
           "cypher" [cypher-panel s]
           [search-panel s])]]
       [:> ui/Col {:xs 24 :xl 15}

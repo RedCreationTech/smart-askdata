@@ -1,0 +1,725 @@
+{
+  "indicator": "指标4 4-B2 Neo4j 图数据与关系表同视图联合查询",
+  "generated_at": "2026-10-28T06:13:09+00:00",
+  "base": "http://127.0.0.1:3110",
+  "demo_data_origin": "demo/generate_sources.py (eam=PostgreSQL, wms=MySQL, trace=Neo4j, 同一批主数据与业务键)",
+  "datasource_ids": {
+    "trace": 11,
+    "eam": 12,
+    "wms": 13
+  },
+  "scanned_tables": {
+    "trace": 15,
+    "eam": 16,
+    "wms": 12
+  },
+  "graph_projection": {
+    "node_labels": [
+      "Batch",
+      "Deviation",
+      "Equipment",
+      "Material",
+      "Product",
+      "ProductionLine",
+      "RootCause",
+      "Supplier"
+    ],
+    "relationship_types": [
+      "edge_OCCURRED_ON",
+      "edge_ON_LINE",
+      "edge_PRODUCED_OF",
+      "edge_ROOT_CAUSE",
+      "edge_RUN_ON",
+      "edge_SUPPLIES",
+      "edge_USED_MATERIAL"
+    ],
+    "batch_columns": [
+      "node_id",
+      "labels",
+      "batch_no",
+      "line_id",
+      "plan_date",
+      "product_id"
+    ],
+    "edge_columns": [
+      "rel_id",
+      "start_id",
+      "end_id",
+      "start_label",
+      "end_label"
+    ]
+  },
+  "cases": [
+    {
+      "name": "JOIN 图谱设备×PG维保",
+      "sql": "SELECT e.equip_code, e.equip_name, m.order_no, m.downtime_hours FROM trace.graph.Equipment e JOIN eam.public.maint_order m ON m.equip_code = e.equip_code ORDER BY e.equip_code, m.order_no",
+      "rows": 300
+    },
+    {
+      "name": "聚合 图谱供货关系×MySQL入库",
+      "sql": "SELECT s.supplier_code, s.supplier_name, count(*) AS line_cnt, sum(l.qty) AS total_qty FROM trace.graph.edge_SUPPLIES sp JOIN trace.graph.Supplier s ON s.node_id = sp.start_id JOIN trace.graph.Material mt ON mt.node_id = sp.end_id JOIN wms.zz.inbound_line l ON l.material_code = mt.material_code GROUP BY 1, 2 ORDER BY 1",
+      "rows": 16
+    },
+    {
+      "name": "UNION 图谱投影×PG台账",
+      "sql": "SELECT 'graph' AS src, e.equip_code AS code FROM trace.graph.Equipment e UNION ALL SELECT 'ledger' AS src, m.equip_code AS code FROM eam.public.equipment m ORDER BY src, code",
+      "rows": 40
+    },
+    {
+      "name": "三源子查询 图谱偏差×PG报警×MySQL领料",
+      "sql": "SELECT d.deviation_id, d.level, b.batch_no, al.alarms, ob.out_lines, ob.out_qty FROM trace.graph.edge_OCCURRED_ON r JOIN trace.graph.Deviation d ON d.node_id = r.start_id JOIN trace.graph.Batch b ON b.node_id = r.end_id JOIN (SELECT batch_no, count(*) AS alarms FROM eam.public.alarm_event GROUP BY batch_no) al ON al.batch_no = b.batch_no JOIN (SELECT batch_no, count(*) AS out_lines, sum(qty) AS out_qty FROM wms.zz.outbound_line GROUP BY batch_no) ob ON ob.batch_no = b.batch_no ORDER BY b.batch_no, d.deviation_id",
+      "rows": 9
+    },
+    {
+      "name": "LEFT JOIN 聚合 图谱批次产品×PG报警",
+      "sql": "SELECT p.product_name, count(DISTINCT b.batch_no) AS batches, count(a.alarm_id) AS alarms FROM trace.graph.edge_PRODUCED_OF q JOIN trace.graph.Product p ON p.node_id = q.end_id JOIN trace.graph.Batch b ON b.node_id = q.start_id LEFT JOIN eam.public.alarm_event a ON a.batch_no = b.batch_no GROUP BY 1 ORDER BY 1",
+      "rows": 24
+    },
+    {
+      "name": "跨源向导生成的图×表视图",
+      "sql": "SELECT t0.batch_no AS t0__batch_no, t1.batch_no AS t1__batch_no, COUNT(t1.alarm_id) AS alarm_id, t1.alarm_level AS alarm_level\nFROM \"trace\".\"graph\".\"Batch\" AS t0\nJOIN \"eam\".\"public\".\"alarm_event\" AS t1 ON t1.batch_no = t0.batch_no\nWHERE t1.alarm_level >= $f0\nGROUP BY t0.batch_no, t1.batch_no, t1.alarm_level",
+      "rows": 133
+    },
+    {
+      "name": "三方言 JOIN 达梦OOS×PG报警×MySQL领料",
+      "sql": "SELECT o.batch_no, o.oos_no, al.alarms, ob.out_lines FROM lims.SYSDBA.oos_record o JOIN (SELECT batch_no, count(*) AS alarms FROM eam.public.alarm_event GROUP BY batch_no) al ON al.batch_no = o.batch_no JOIN (SELECT batch_no, count(*) AS out_lines FROM wms.zz.outbound_line GROUP BY batch_no) ob ON ob.batch_no = o.batch_no ORDER BY o.batch_no, o.oos_no",
+      "rows": 63
+    }
+  ],
+  "view": {
+    "id": 11,
+    "code": "trace_graph_quality",
+    "sources": [
+      "eam",
+      "trace",
+      "wms"
+    ]
+  },
+  "checks": [
+    {
+      "name": "datasource.registered",
+      "ok": true,
+      "detail": {
+        "ids": {
+          "trace": 11,
+          "eam": 12,
+          "wms": 13
+        },
+        "types": {
+          "trace": "neo4j",
+          "eam": "postgresql",
+          "wms": "mysql"
+        }
+      }
+    },
+    {
+      "name": "scan.table_counts",
+      "ok": true,
+      "detail": {
+        "trace": 15,
+        "eam": 16,
+        "wms": 12
+      }
+    },
+    {
+      "name": "catalog.graph_entities",
+      "ok": true,
+      "detail": {
+        "node_labels": [
+          "Batch",
+          "Deviation",
+          "Equipment",
+          "Material",
+          "Product",
+          "ProductionLine",
+          "RootCause",
+          "Supplier"
+        ],
+        "relationship_types": [
+          "edge_OCCURRED_ON",
+          "edge_ON_LINE",
+          "edge_PRODUCED_OF",
+          "edge_ROOT_CAUSE",
+          "edge_RUN_ON",
+          "edge_SUPPLIES",
+          "edge_USED_MATERIAL"
+        ]
+      }
+    },
+    {
+      "name": "catalog.projection_columns",
+      "ok": true,
+      "detail": {
+        "Batch": [
+          "node_id",
+          "labels",
+          "batch_no",
+          "line_id",
+          "plan_date",
+          "product_id"
+        ],
+        "edge_PRODUCED_OF": [
+          "rel_id",
+          "start_id",
+          "end_id",
+          "start_label",
+          "end_label"
+        ]
+      }
+    },
+    {
+      "name": "join.graph_x_postgres",
+      "ok": true,
+      "detail": {
+        "rows": 300,
+        "sample": [
+          [
+            "EQ0001",
+            "湿法制粒机",
+            "MO25010400220",
+            17.5
+          ],
+          [
+            "EQ0001",
+            "湿法制粒机",
+            "MO25051500180",
+            26.0
+          ],
+          [
+            "EQ0001",
+            "湿法制粒机",
+            "MO25060200100",
+            8.0
+          ]
+        ],
+        "expected_rows": 300,
+        "modes": {
+          "eam": "attach",
+          "trace": "materialize"
+        }
+      }
+    },
+    {
+      "name": "aggregate.graph_x_mysql",
+      "ok": true,
+      "detail": {
+        "suppliers": 16,
+        "top": [
+          [
+            "SUP0001",
+            "华峰原料药有限公司",
+            800,
+            1904065.0
+          ],
+          [
+            "SUP0002",
+            "康元辅料厂",
+            700,
+            1639419.1
+          ],
+          [
+            "SUP0003",
+            "正泰包装材料有限公司",
+            900,
+            2151158.4
+          ]
+        ],
+        "expected": [
+          [
+            "SUP0001",
+            "华峰原料药有限公司",
+            800,
+            1904065.0
+          ],
+          [
+            "SUP0002",
+            "康元辅料厂",
+            700,
+            1639419.1
+          ],
+          [
+            "SUP0003",
+            "正泰包装材料有限公司",
+            900,
+            2151158.4
+          ]
+        ]
+      }
+    },
+    {
+      "name": "union.graph_and_ledger",
+      "ok": true,
+      "detail": {
+        "rows": 40,
+        "graph_only": [],
+        "ledger_only": []
+      }
+    },
+    {
+      "name": "join.three_sources_with_subquery",
+      "ok": true,
+      "detail": {
+        "rows": 9,
+        "rows_detail": [
+          [
+            "DEV25010000",
+            "轻微",
+            "B25013001",
+            1,
+            2,
+            2918.5
+          ],
+          [
+            "DEV25020046",
+            "主要",
+            "B25021002",
+            1,
+            3,
+            2831.9
+          ],
+          [
+            "DEV25050092",
+            "严重",
+            "B25056001",
+            1,
+            3,
+            3891.1
+          ]
+        ],
+        "expected": [
+          [
+            "DEV25010000",
+            "轻微",
+            "B25013001",
+            1,
+            2,
+            2918.5
+          ],
+          [
+            "DEV25020046",
+            "主要",
+            "B25021002",
+            1,
+            3,
+            2831.9
+          ],
+          [
+            "DEV25050092",
+            "严重",
+            "B25056001",
+            1,
+            3,
+            3891.1
+          ]
+        ],
+        "sources": [
+          {
+            "mode": "attach",
+            "type": "postgresql",
+            "code": "eam"
+          },
+          {
+            "mode": "materialize",
+            "type": "neo4j",
+            "code": "trace"
+          },
+          {
+            "mode": "attach",
+            "type": "mysql",
+            "code": "wms"
+          }
+        ]
+      }
+    },
+    {
+      "name": "aggregate.graph_left_join_postgres",
+      "ok": true,
+      "detail": {
+        "products": 24,
+        "top": [
+          [
+            "磷酸奥司他韦胶囊",
+            27,
+            25
+          ],
+          [
+            "葡萄糖注射液",
+            27,
+            24
+          ],
+          [
+            "氯化钠注射液",
+            27,
+            23
+          ]
+        ]
+      }
+    },
+    {
+      "name": "mode.graph_materialize_relational_attach",
+      "ok": true,
+      "detail": {
+        "trace": {
+          "mode": "materialize",
+          "tables": [
+            {
+              "schema": "graph",
+              "table": "Batch",
+              "rows": 466,
+              "kind": "node_label",
+              "truncated": false
+            },
+            {
+              "schema": "graph",
+              "table": "Deviation",
+              "rows": 21,
+              "kind": "node_label",
+              "truncated": false
+            },
+            {
+              "schema": "graph",
+              "table": "edge_OCCURRED_ON",
+              "rows": 21,
+              "kind": "relationship",
+              "truncated": false
+            }
+          ]
+        },
+        "eam": "attach",
+        "wms": "attach"
+      }
+    },
+    {
+      "name": "error.graph_entity_missing",
+      "ok": true,
+      "detail": {
+        "status": 422,
+        "error": {
+          "code": "federation.table_missing",
+          "message": "数据源 trace 中找不到表 graph.NoSuchLabel (或所选账号无权访问)"
+        }
+      }
+    },
+    {
+      "name": "wizard.graph_entity_sql",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "sql": "SELECT t0.batch_no AS t0__batch_no, t1.batch_no AS t1__batch_no, COUNT(t1.alarm_id) AS alarm_id, t1.alarm_level AS alarm_level\nFROM \"trace\".\"graph\".\"Batch\" AS t0\nJOIN \"eam\".\"public\".\"alarm_event\" AS t1 ON t1.batch_no = t0.batch_no\nWHERE t1.alarm_level >= $f0\nGROUP BY t0.batch_no, t1.batch_no, t1.alarm_level",
+        "params": {
+          "f0": "3"
+        },
+        "sources": [
+          "trace",
+          "eam"
+        ]
+      }
+    },
+    {
+      "name": "wizard.graph_x_postgres_rows",
+      "ok": true,
+      "detail": {
+        "columns": [
+          "t0__batch_no",
+          "t1__batch_no",
+          "alarm_id",
+          "alarm_level"
+        ],
+        "rows": 133,
+        "count_column_index": 2,
+        "first": [
+          [
+            "B25011003",
+            1
+          ],
+          [
+            "B25012001",
+            1
+          ],
+          [
+            "B25012002",
+            1
+          ]
+        ],
+        "baseline_first": [
+          [
+            "B25011003",
+            1
+          ],
+          [
+            "B25012001",
+            1
+          ],
+          [
+            "B25012002",
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "name": "view.query_through_single_endpoint",
+      "ok": true,
+      "detail": {
+        "view_id": 11,
+        "sources": [
+          "eam",
+          "trace",
+          "wms"
+        ],
+        "rows": 9,
+        "first": [
+          [
+            "DEV25010000",
+            "轻微",
+            "B25013001",
+            1,
+            2,
+            2918.5
+          ],
+          [
+            "DEV25020046",
+            "主要",
+            "B25021002",
+            1,
+            3,
+            2831.9
+          ]
+        ],
+        "elapsed_ms": 390
+      }
+    },
+    {
+      "name": "freshness.view_reflects_new_rows",
+      "ok": true,
+      "detail": {
+        "batch_no": "B25013001",
+        "alarms_before": 1,
+        "alarms_after_insert": 2,
+        "probe_alarm_id": 900001
+      }
+    },
+    {
+      "name": "freshness.probe_removed_and_view_back_to_baseline",
+      "ok": true,
+      "detail": {
+        "deleted_rows": 1,
+        "rows_after_delete": 9,
+        "identical_to_baseline": true
+      }
+    },
+    {
+      "name": "catalog.dameng_available",
+      "ok": true,
+      "detail": {
+        "lims_tables": [
+          "SYSDBA.coc_release",
+          "SYSDBA.instrument",
+          "SYSDBA.lab_result",
+          "SYSDBA.lab_task",
+          "SYSDBA.oos_record",
+          "SYSDBA.reagent_lot",
+          "SYSDBA.sample_receive",
+          "SYSDBA.test_item",
+          "SYSDBA.test_method",
+          "SYSDBA.tester_cert"
+        ]
+      }
+    },
+    {
+      "name": "join.dameng_pg_mysql_three_dialects",
+      "ok": true,
+      "detail": {
+        "rows": 63,
+        "sample": [
+          [
+            "B25011002",
+            "OOS202600020",
+            1,
+            3
+          ],
+          [
+            "B25012002",
+            "OOS202600010",
+            1,
+            3
+          ],
+          [
+            "B25012003",
+            "OOS202600016",
+            2,
+            3
+          ]
+        ],
+        "modes": {
+          "eam": "attach",
+          "lims": "materialize",
+          "wms": "attach"
+        },
+        "truncated": false,
+        "elapsed_ms": 346,
+        "baseline_method": "PG/MySQL 侧用 psycopg2/pymysql 直连算分组计数; 达梦侧无 Python 驱动, 由平台单源投影取 batch_no/oos_no 后在本地做等价 JOIN (口径如实标注)"
+      }
+    },
+    {
+      "name": "browser.guide_three_source_graph_join",
+      "ok": true,
+      "detail": {
+        "rows": 174,
+        "baseline_rows": 174,
+        "tags": [
+          "trace · 图谱抽取 466 行",
+          "eam · 直连下推",
+          "wms · 直连下推"
+        ]
+      }
+    },
+    {
+      "name": "browser.views_unified_entrypoint",
+      "ok": true,
+      "detail": {
+        "trace_eam_wms_alarm_out": 174,
+        "trace_graph_quality": 9
+      }
+    }
+  ],
+  "browser_walkthrough": {
+    "verified_at": "2026-10-28T03:30:46+00:00",
+    "method": "真实浏览器 (http://localhost:3110) 逐步点击, reagent flush 后读回 DOM 与 re-frame app-db",
+    "guide": {
+      "step1_sources_options": [
+        "erp",
+        "mes",
+        "qms",
+        "kg",
+        "trace (Neo4j)",
+        "eam (PostgreSQL)",
+        "wms (MySQL)"
+      ],
+      "step1_selected": [
+        "trace",
+        "eam",
+        "wms"
+      ],
+      "step2_trace_group_label": "15 个已扫描的图谱投影 (节点标签/关系类型)",
+      "step2_projection_options": [
+        "graph.Batch · 图谱节点",
+        "graph.Equipment · 图谱节点",
+        "graph.edge_PRODUCED_OF · 关系类型"
+      ],
+      "step2_entities": [
+        {
+          "source": "trace",
+          "table": "Batch",
+          "table_type": "node_label",
+          "badge": "图谱节点"
+        },
+        {
+          "source": "eam",
+          "table": "alarm_event",
+          "table_type": "table"
+        },
+        {
+          "source": "wms",
+          "table": "outbound_line",
+          "table_type": "table"
+        }
+      ],
+      "step3_joins": [
+        {
+          "left": "t0 · trace.graph.Batch.batch_no · String",
+          "right": "t1 · eam.public.alarm_event.batch_no · character varying(20)",
+          "type": "inner"
+        },
+        {
+          "left": "t0 · trace.graph.Batch.batch_no · String",
+          "right": "t2 · wms.zz.outbound_line.batch_no · varchar(20)",
+          "type": "inner"
+        }
+      ],
+      "step4_filter": "t1 · eam.public.alarm_event · alarm_level · 大于等于 · 3",
+      "step5_generated_sql_head": "SELECT t0.node_id ..., t2.qty FROM \"trace\".\"graph\".\"Batch\" AS t0 JOIN \"eam\".\"public\".\"alarm_event\" AS t1 ON t1.batch_no = t0.batch_no JOIN \"wms\".\"zz\".\"outbound_line\" AS t2 ON t2.batch_no = t0.batch_no WHERE t1.alarm_level >= $f0",
+      "step5_named_params": {
+        "f0": "3"
+      },
+      "step5_preview": {
+        "rows": 174,
+        "elapsed_ms": 1021,
+        "source_tags": [
+          "trace · 图谱抽取 466 行",
+          "eam · 直连下推",
+          "wms · 直连下推"
+        ]
+      },
+      "step5_baseline": "直连驱动核算 (Neo4j 466 个 Batch + PG alarm_level>=3 167 行 + MySQL outbound_line 1200 行) = 174 行, 与界面完全一致",
+      "step6_saved_view": {
+        "code": "trace_eam_wms_alarm_out",
+        "toast": "已保存视图 图谱批次 × 设备报警 × 出库明细 (浏览器走查)"
+      }
+    },
+    "federation_page": {
+      "views_listed": [
+        "trace_eam_wms_alarm_out",
+        "trace_graph_quality"
+      ],
+      "unified_entrypoint": "视图行 → 查询 → 参数 $f0=3 → 执行 (单一入口 /federation/views/:id/query)",
+      "trace_eam_wms_alarm_out": {
+        "rows": 174,
+        "elapsed_ms": 832,
+        "tags": [
+          "eam · 直连",
+          "trace · 抽取",
+          "wms · 直连"
+        ]
+      },
+      "trace_graph_quality": {
+        "rows": 9,
+        "elapsed_ms": 750,
+        "columns": [
+          "deviation_id",
+          "level",
+          "batch_no",
+          "alarms",
+          "out_lines",
+          "out_qty"
+        ],
+        "first_rows": [
+          [
+            "DEV25010000",
+            "轻微",
+            "B25013001",
+            1,
+            2,
+            2918.5
+          ],
+          [
+            "DEV25050092",
+            "严重",
+            "B25056001",
+            1,
+            3,
+            3891.1
+          ]
+        ]
+      }
+    },
+    "sources_page": {
+      "trace": {
+        "type": "Neo4j 图数据库",
+        "status": "可用",
+        "scanned": 15
+      },
+      "eam": {
+        "type": "PostgreSQL",
+        "status": "可用",
+        "scanned": 16
+      },
+      "wms": {
+        "type": "MySQL",
+        "status": "可用",
+        "scanned": 12
+      }
+    },
+    "screenshot": "未附: 会话内浏览器处于隐藏视口, take_screenshot 报 NATIVE_BROWSER_VIEWPORT_UNAVAILABLE; 走查证据以上述 DOM/app-db 回读为准"
+  }
+}

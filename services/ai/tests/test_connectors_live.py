@@ -92,11 +92,13 @@ def test_neo4j_live_connection_introspect_sample():
     try:
         tables = {t["name"]: t for t in ds.introspect(conns, "g")["tables"]}
         assert tables["ZZTest"]["type"] == "node_label"
-        assert {c["name"] for c in tables["ZZTest"]["columns"]} == {"k"}
-        assert tables[":ZZRel"]["type"] == "relationship"
+        # 采集结果在属性之外固定投影 node_id / labels 两列 (便于图内定位节点、展示多标签)
+        assert {"k", "node_id", "labels"} <= {c["name"] for c in tables["ZZTest"]["columns"]}
+        assert tables["edge_ZZRel"]["type"] == "relationship"
+        assert {"rel_id", "start_id", "end_id"} <= {c["name"] for c in tables["edge_ZZRel"]["columns"]}
 
         s = ds.sample(conns, "g", schema="graph", table="ZZTest", limit=10)
-        assert s["columns"] == ["k"] and len(s["rows"]) >= 2
+        assert {"k", "node_id", "labels"} <= set(s["columns"]) and len(s["rows"]) >= 2
     finally:
         with conn.cursor() as cur:
             cur.execute("MATCH (n:ZZTest) DETACH DELETE n")

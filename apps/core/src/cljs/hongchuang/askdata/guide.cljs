@@ -88,13 +88,13 @@
 
 (defn- add-entity
   "把一张表作为实体加入配置 (同一张表不重复加入)。"
-  [g {:keys [source schema table id columns]}]
+  [g {:keys [source schema table id columns table_type]}]
   (if (some #(and (= source (:source %)) (= table (:table %))) (:entities g))
     g
     (update g :entities
             (fn [es]
               (conj (vec (or es []))
-                    {:source source :schema schema :table table :id id
+                    {:source source :schema schema :table table :id id :table_type table_type
                      :columns (mapv (fn [c] {:name (:name c) :type (:type c) :pk (:pk c)}) columns)
                      :selected (mapv :name columns)
                      :aggs {}})))))

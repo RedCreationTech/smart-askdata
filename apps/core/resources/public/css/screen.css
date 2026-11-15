@@ -415,6 +415,13 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .gm-prop-k { color: var(--muted); flex: none; min-width: 72px; }
 .gm-prop-v { word-break: break-all; }
 .gm-legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.gm-legend { margin-bottom: 8px; }
+.gm-paths { display: flex; flex-direction: column; gap: 8px; }
+.gm-canvas-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
+.gm-canvas-head .gm-result-meta { margin-top: 0; }
+.gm-writeback { display: flex; flex-direction: column; gap: 8px; }
+.gm-wb-list, .gm-wb-skipped { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.gm-wb-item { display: flex; align-items: center; gap: 6px; font-size: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 2px; }
 @media (max-width: 1200px) { .gm-canvas-wrap { height: 480px; } }
 
 /* ---------------------------------------------------------------- 拖拽编排与数据 API (智治引擎 M6, 指标 6) */

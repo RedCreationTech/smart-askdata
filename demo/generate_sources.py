@@ -546,6 +546,26 @@ def dm_existing_tables(names: list[str]) -> set[str]:
     return found
 
 
+def ensure_dameng_ro():
+    """建达梦只读账号并对 SYSDBA 下所有表授权 (幂等)。
+
+    达梦没有 CREATE USER IF NOT EXISTS, 所以先查 DBA_USERS 再决定是否建号;
+    重复 GRANT 是空操作, 因此每次灌数后都重跑一遍, 新表也能拿到授权。
+    """
+    out = dm_script("SELECT 'U_' || USERNAME FROM DBA_USERS WHERE USERNAME = 'ASKDATA_RO';")
+    user_exists = any(p == "U_ASKDATA_RO" for ln in out.splitlines() for p in ln.split())
+    out = dm_script("SELECT 'T_' || TABLE_NAME FROM ALL_TABLES WHERE OWNER = 'SYSDBA';")
+    tables = sorted({p[2:] for ln in out.splitlines() for p in ln.split() if p.startswith("T_")})
+    stmts = []
+    if not user_exists:
+        stmts += ['CREATE USER "askdata_ro" IDENTIFIED BY "askdata_ro";',
+                  'GRANT "PUBLIC" TO "askdata_ro";']
+    stmts += [f'GRANT SELECT ON "SYSDBA"."{t}" TO "askdata_ro";' for t in tables]
+    if stmts:
+        dm_script("\n".join(stmts + ["COMMIT;"]))
+    print(f"  lims  达梦只读账号 askdata_ro {'已存在' if user_exists else '已创建'}, 授权 {len(tables)} 张表")
+
+
 def dm_literal(v):
     if v is None:
         return "NULL"
@@ -847,9 +867,11 @@ def main():
                                                                "label": "人员培训"}
             made, rows_done, total = seed_sql_source(code, cfg, tables, args.force)
             db = cfg["type"]
-        flag = "" if rows_done == expect else f"  ! 与预期 {expect} 行不符"
+        flag = "" if (rows_done == expect or (made == 0 and not args.force)) else f"  ! 与预期 {expect} 行不符"
         print(f"  {code:<5} {SOURCES.get(code, {'label': '人员培训'})['label']:<8} {db:<11} "
               f"建表 {made} 张 / 写入 {rows_done} 行 / 库内 {total} 张表{flag}")
+    if not only or "lims" in only:
+        ensure_dameng_ro()
     if not only or "trace" in only:
         print(f"  trace 质量追溯图谱   neo4j        {seed_graph(args.force)}")
 

@@ -41,6 +41,31 @@ macOS 上也可以在访达里双击 `tools/local/start.command` / `stop.command
 - 日志在 `tools/local/.run/` (core.log、ai.log、cljs.log)。拉取镜像失败时, 在 OrbStack / Docker Desktop 里配置镜像加速后重试。
 - 这是开发模式 (dev 配置、默认密钥), 只监听 127.0.0.1, 不要直接用于生产。
 
+### 交付验证平台: 一键起 + 一键自检
+
+验证机只需要 Docker (OrbStack / Docker Desktop, 已启动)、JDK 17+、Clojure CLI、Node 18+、Python 3.10+:
+
+```bash
+DEEPSEEK_API_KEY=<key> tools/local/up.sh   # 起全部容器 → 灌 Demo 与靶实例数据 → 登记数据源 → 整个系统就绪
+tools/local/verify.sh                      # smoke (~1 分钟): Core/AI 健康 + 数据源连通 + YAML/XML 确定性解析
+tools/local/verify.sh --full               # 加: AI 测试套件、跨源联合查询、图挖掘、五方言建表实跑
+tools/local/verify.sh --full --llm         # 再加: 大模型依赖项 (37 样本解析 + 15 条自然语言建表)
+```
+
+- `up.sh` 会起两组容器: `tools/local/compose.yml` (元数据库 + Demo ERP/MES/QMS + Demo 图) 与
+  `tools/local/zz-test.yml` (PostgreSQL / MySQL / 金仓 / 达梦 / Neo4j 五个待对接靶实例), 然后自动执行
+  `demo/generate_sources.py` 灌靶实例数据 (每库 10+ 张表, 达梦/金仓走真实方言 DDL, 并建达梦只读账号),
+  Core 就绪后由 `tools/local/seed_sources.py` 幂等登记 eam / wms / lims / lims_ddl / srm / trace 六个数据源,
+  逐个测试连接并首次扫描。重复运行安全, 已有数据不覆盖。
+- 不要大模型也能跑: 不设 `DEEPSEEK_API_KEY` 时规则规划可用, `verify.sh --full` 仍然全通过; `--llm` 会明确报出
+  “AI Plane 未加载大模型”, 不会伪造结果。
+- `verify.sh` 的结果写入 `tools/local/.run/verify.json` (逐项 PASS / FAIL / SKIP、时间、端口), 有失败项时退出码非 0;
+  每步完整日志在 `tools/local/.run/verify-<n>.log`。
+- `--full` 会在靶实例里建随机命名的临时表并回读元数据 (结束即清理); 达梦的临时表不自动删除 —— 达梦走 Core 的
+  受限 JDBC 通道, 该通道按安全白名单只允许 CREATE / INDEX / COMMENT, 不放开 DROP。用 `--no-ddl-live` 可跳过这一步。
+- 端口冲突时, `up.sh` 与 `verify.sh` 用同一组覆盖参数, 例如
+  `CORE_PORT=3001 AI_PORT=8101 tools/local/up.sh` 之后 `CORE_PORT=3001 AI_PORT=8101 tools/local/verify.sh --full`。
+
 **部署到服务器**: `tools/deploy/` (全部跑在 Docker 里, 服务器不需要 Java / Python / Node)。先构建 Core
 (`cd apps/core && clojure -T:build all`), 再 `tools/deploy/push.sh <ssh 主机> /mnt/smart-data`: 上传后在服务器上生成随机密钥、
 导入 Demo 数据、把 Demo 账号改成随机密码 (`config/accounts.txt`), 通过 nginx 对外开放 3300 端口; 部署后用

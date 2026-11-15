@@ -1,11 +1,27 @@
 {
-  "ran_at": "2026-10-27 17:20:05",
+  "ran_at": "2026-10-28 07:27:06",
   "base": "http://127.0.0.1:3110",
   "user": "admin",
-  "table": "zz_ui_ddl_20261027171958",
+  "table": "zz_ui_ddl_20261028072657",
   "statements": [
-    "CREATE TABLE \"zz_ui_ddl_20261027171958\" (\n  \"batch_no\" varchar(18) NOT NULL,\n  \"product_name\" varchar(16) NOT NULL,\n  \"made_at\" date NOT NULL,\n  \"yield_rate\" decimal(7,4) NOT NULL,\n  \"qty\" int NOT NULL\n)"
+    "CREATE TABLE \"zz_ui_ddl_20261028072657\" (\n  \"batch_no\" varchar(18) NOT NULL,\n  \"product_name\" varchar(16) NOT NULL,\n  \"made_at\" date NOT NULL,\n  \"yield_rate\" decimal(7,4) NOT NULL,\n  \"qty\" int NOT NULL\n)"
   ],
+  "nl": {
+    "intent": "一张批次放行记录表, 记录批次号(文本, 唯一)、产品名称、生产日期、收率(小数, 保留4位)、放行数量(整数)",
+    "table": "zz_nl_ddl_20261028072701",
+    "statements": [
+      "CREATE TABLE \"zz_nl_ddl_20261028072701\" (\n  \"id\" bigint IDENTITY(1,1) NOT NULL,\n  \"batch_no\" varchar(64) NOT NULL,\n  \"product_name\" varchar(128) NOT NULL,\n  \"production_date\" date NOT NULL,\n  \"yield_rate\" decimal(10,4),\n  \"release_quantity\" int,\n  CONSTRAINT \"pk_zz_nl_ddl_20261028072701\" PRIMARY KEY (\"id\"),\n  CONSTRAINT \"uq_zz_nl_ddl_20261028072701_batch_no\" UNIQUE (\"batch_no\")\n)",
+      "COMMENT ON TABLE \"zz_nl_ddl_20261028072701\" IS '批次放行记录表'",
+      "COMMENT ON COLUMN \"zz_nl_ddl_20261028072701\".\"id\" IS '主键ID'",
+      "COMMENT ON COLUMN \"zz_nl_ddl_20261028072701\".\"batch_no\" IS '批次号'",
+      "COMMENT ON COLUMN \"zz_nl_ddl_20261028072701\".\"product_name\" IS '产品名称'",
+      "COMMENT ON COLUMN \"zz_nl_ddl_20261028072701\".\"production_date\" IS '生产日期'",
+      "COMMENT ON COLUMN \"zz_nl_ddl_20261028072701\".\"yield_rate\" IS '收率(保留4位小数)'",
+      "COMMENT ON COLUMN \"zz_nl_ddl_20261028072701\".\"release_quantity\" IS '放行数量'",
+      "CREATE UNIQUE INDEX \"idx_zz_nl_ddl_20261028072701_batch_no\" ON \"zz_nl_ddl_20261028072701\" (\"batch_no\")",
+      "CREATE INDEX \"idx_zz_nl_ddl_20261028072701_production_date\" ON \"zz_nl_ddl_20261028072701\" (\"production_date\")"
+    ]
+  },
   "steps": [
     {
       "name": "login",
@@ -44,10 +60,53 @@
       }
     },
     {
+      "name": "nl.input",
+      "ok": true,
+      "detail": {
+        "intent": "一张批次放行记录表, 记录批次号(文本, 唯一)、产品名称、生产日期、收率(小数, 保留4位)、放行数量(整数)",
+        "table": "zz_nl_ddl_20261028072701"
+      }
+    },
+    {
+      "name": "nl.draft_generated",
+      "ok": true,
+      "detail": {
+        "statements": 10
+      }
+    },
+    {
+      "name": "nl.model_used",
+      "ok": true,
+      "detail": {
+        "title": "2 逻辑结构与目标库语句 目标方言 达梦 DM8 · 大模型生成 (deepseek-chat)"
+      }
+    },
+    {
+      "name": "nl.dialect",
+      "ok": true,
+      "detail": {
+        "title": "2 逻辑结构与目标库语句 目标方言 达梦 DM8 · 大模型生成 (deepseek-chat)"
+      }
+    },
+    {
+      "name": "nl.guard",
+      "ok": true,
+      "detail": {
+        "sql_head": "CREATE TABLE \"zz_nl_ddl_20261028072701\" (\n  \"id\" bigint IDENTITY(1,1) NOT NULL,\n  \"batch_no\" varchar(64) NOT NULL,\n  \"product_name\" varchar(128) NOT NULL,\n  \"production_date\" date NOT NULL,\n  \"yield_r"
+      }
+    },
+    {
+      "name": "shot.nl_draft",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/indicator3/screenshots/02-ddl-nl-draft.png"
+      }
+    },
+    {
       "name": "input.sample",
       "ok": true,
       "detail": {
-        "table": "zz_ui_ddl_20261027171958",
+        "table": "zz_ui_ddl_20261028072657",
         "rows": 3
       }
     },
@@ -88,7 +147,7 @@
       "name": "shot.draft",
       "ok": true,
       "detail": {
-        "file": "docs/acceptance/evidence/indicator3/screenshots/02-ddl-draft.png"
+        "file": "docs/acceptance/evidence/indicator3/screenshots/03-ddl-draft.png"
       }
     },
     {
@@ -99,7 +158,7 @@
           "目标 达梦 DM8",
           "未执行",
           "CREATE TABLE × 1",
-          "CREATE TABLE \"zz_ui_ddl_20261027171958\" ("
+          "CREATE TABLE \"zz_ui_ddl_20261028072657\" ("
         ]
       }
     },
@@ -107,7 +166,7 @@
       "name": "shot.preview",
       "ok": true,
       "detail": {
-        "file": "docs/acceptance/evidence/indicator3/screenshots/03-ddl-preview.png"
+        "file": "docs/acceptance/evidence/indicator3/screenshots/04-ddl-preview.png"
       }
     },
     {
@@ -121,7 +180,7 @@
       "detail": {
         "popconfirm": [
           "在 检验实验室·建表账号 (达梦) 上真实执行?",
-          "将执行 1 条语句建表 zz_ui_ddl_20261027171958, 不可回滚。",
+          "将执行 1 条语句建表 zz_ui_ddl_20261028072657, 不可回滚。",
           "再想想",
           "执行"
         ]
@@ -133,8 +192,8 @@
       "detail": {
         "alert": [
           "已执行 1 条语句 · 回读校验通过",
-          "耗时 1204 ms",
-          "回读表: SYSDBA.zz_ui_ddl_20261027171958",
+          "耗时 741 ms",
+          "回读表: SYSDBA.zz_ui_ddl_20261028072657",
           "字段 5/5 类型一致"
         ]
       }
@@ -143,14 +202,14 @@
       "name": "execute.readback_detail",
       "ok": true,
       "detail": {
-        "readback": "回读表: SYSDBA.zz_ui_ddl_20261027171958\n字段 5/5 类型一致"
+        "readback": "回读表: SYSDBA.zz_ui_ddl_20261028072657\n字段 5/5 类型一致"
       }
     },
     {
       "name": "shot.applied",
       "ok": true,
       "detail": {
-        "file": "docs/acceptance/evidence/indicator3/screenshots/04-ddl-applied.png"
+        "file": "docs/acceptance/evidence/indicator3/screenshots/05-ddl-applied.png"
       }
     },
     {
@@ -165,7 +224,7 @@
       "name": "shot.ask",
       "ok": true,
       "detail": {
-        "file": "docs/acceptance/evidence/indicator3/screenshots/05-ask-shortcut.png"
+        "file": "docs/acceptance/evidence/indicator3/screenshots/06-ask-shortcut.png"
       }
     },
     {
@@ -203,6 +262,6 @@
       }
     }
   ],
-  "pass": 24,
-  "total": 24
+  "pass": 30,
+  "total": 30
 }

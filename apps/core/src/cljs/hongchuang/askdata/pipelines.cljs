@@ -33,6 +33,7 @@
    :tables {}
    :preview nil :preview-open? false :preview-loading? false :preview-params {}
    :publish-open? false :publish-form nil :published nil
+   :schedule-open? false :schedule nil :schedule-form {:interval_minutes 60 :enabled true :params-text "{}"}
    :apis nil :apis-loading? false :api-token nil
    :busy nil :error nil})
 
@@ -214,7 +215,9 @@
             (assoc-in [:pipelines :draft] {:id (:id p) :code (:code p) :name (:name p)
                                           :description (:description p)
                                           :status (:status p) :graph (:graph p)}))
-    :fx (mapv (fn [code] [:dispatch [::load-tables code]]) (or (:sources p) []))}))
+    :fx (into (mapv (fn [code] [:dispatch [::load-tables code]]) (or (:sources p) []))
+              [[:http {:url (str "/pipelines/" (:id p) "/schedule")
+                       :on-ok [::schedule-loaded]}]])}))
 
 (rf/reg-event-db
  ::open-failed
@@ -232,6 +235,72 @@
  ::set-draft
  (fn [db [_ k v]]
    (assoc-in db [:pipelines :draft k] v)))
+
+;; ---------------------------------------------------------------- 调度
+(rf/reg-event-fx
+ ::open-schedule
+ (fn [{:keys [db]} _]
+   (let [id (get-in db [:pipelines :draft :id])]
+     (if id
+       {:db (assoc-in db [:pipelines :schedule-open?] true)
+        :http {:url (str "/pipelines/" id "/schedule") :on-ok [::schedule-loaded] :on-err [::schedule-failed]}}
+       {:toast [:warning "请先保存编排"]}))))
+
+(rf/reg-event-db
+ ::schedule-loaded
+ (fn [db [_ r]]
+   (let [s (:schedule r)]
+     (-> db
+         (assoc-in [:pipelines :schedule] s)
+         (assoc-in [:pipelines :schedule-form]
+                   {:interval_minutes (or (:interval_minutes s) 60)
+                    :enabled (if (nil? s) true (:enabled s))
+                    :params-text (js/JSON.stringify (clj->js (or (:params s) {})) nil 2)})))))
+
+(rf/reg-event-db ::close-schedule (fn [db _] (assoc-in db [:pipelines :schedule-open?] false)))
+(rf/reg-event-db ::schedule-edit (fn [db [_ k v]] (assoc-in db [:pipelines :schedule-form k] v)))
+
+(rf/reg-event-fx
+ ::save-schedule
+ (fn [{:keys [db]} _]
+   (let [id (get-in db [:pipelines :draft :id])
+         f (get-in db [:pipelines :schedule-form])]
+     (try
+       (let [params (js->clj (js/JSON.parse (or (:params-text f) "{}")) :keywordize-keys true)]
+         {:db (assoc-in db [:pipelines :busy] :schedule)
+          :http {:method "PUT" :url (str "/pipelines/" id "/schedule")
+                 :body {:interval_minutes (:interval_minutes f) :enabled (:enabled f) :params params}
+                 :on-ok [::schedule-saved] :on-err [::schedule-failed]}})
+       (catch :default _ {:toast [:error "调度参数必须是合法 JSON 对象"]})))))
+
+(rf/reg-event-fx
+ ::schedule-saved
+ (fn [{:keys [db]} [_ s]]
+   {:db (-> db (assoc-in [:pipelines :busy] nil)
+            (assoc-in [:pipelines :schedule-open?] false)
+            (assoc-in [:pipelines :schedule] s))
+    :toast [:success "编排调度已保存"]}))
+
+(rf/reg-event-fx
+ ::delete-schedule
+ (fn [{:keys [db]} _]
+   (let [id (get-in db [:pipelines :draft :id])]
+     {:http {:method "DELETE" :url (str "/pipelines/" id "/schedule")
+             :on-ok [::schedule-deleted] :on-err [::schedule-failed]}})))
+
+(rf/reg-event-fx
+ ::schedule-deleted
+ (fn [{:keys [db]} _]
+   {:db (-> db (assoc-in [:pipelines :schedule] nil)
+            (assoc-in [:pipelines :schedule-open?] false))
+    :toast [:success "编排调度已删除"]}))
+
+(rf/reg-event-fx
+ ::schedule-failed
+ (fn [{:keys [db]} [_ e]]
+   (let [msg (err-msg e)]
+     {:db (-> db (assoc-in [:pipelines :busy] nil) (assoc-in [:pipelines :error] msg))
+      :toast [:error msg]})))
 
 (rf/reg-event-db
  ::select-node

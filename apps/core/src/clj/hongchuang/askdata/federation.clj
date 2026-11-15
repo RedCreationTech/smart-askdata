@@ -215,7 +215,7 @@
         by-table (group-by :table_id cols)]
     (vec (for [t rows]
            {:id (:id t) :source (:datasource t) :schema (:schema_name t) :table (:table_name t)
-            :comment (:comment t)
+            :table_type (:table_type t) :comment (:comment t)
             :columns (vec (for [c (get by-table (:id t))]
                             {:name (:column_name c) :type (:data_type c) :pk (boolean (:is_pk c))}))}))))
 
@@ -231,7 +231,7 @@
                  :let [ts (filter #(= (:code c) (:source %)) tables)]]
              {:code (:code c) :name (:name c) :type (:type c) :status (:status c)
               :tables (vec (map (fn [t] {:id (:id t) :schema (:schema t) :table (:table t)
-                                         :comment (:comment t) :columns (:columns t)})
+                                         :table_type (:table_type t) :comment (:comment t) :columns (:columns t)})
                                  ts))}))}))
 
 (defn- check-entities!

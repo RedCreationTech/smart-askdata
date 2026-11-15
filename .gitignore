@@ -20,3 +20,14 @@ Claude outputs/
 
 # 本地验收输出 (demo/verify_parse.py 等)
 /var/
+
+# 本地演示制作环境和生成的媒体成品（源代码和验收证据仍纳入版本管理）
+.venv-ppt-master/
+/artifacts/
+/projects/
+/videos/
+/docs/智治引擎 — 基于大模型的低代码多模态数据治理平台.mp4
+/docs/智治引擎 — 基于大模型的低代码多模态数据治理平台.zip
+/docs/智治引擎 — 基于大模型的低代码多模态数据治理平台方案介绍_含Logo.pptx
+/docs/智治引擎 — 基于大模型的低代码多模态数据治理平台解决方案报告.docx
+/docs/智治引擎 — 基于大模型的低代码多模态数据治理平台解决方案报告.pdf

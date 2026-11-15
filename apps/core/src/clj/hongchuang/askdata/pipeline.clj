@@ -11,10 +11,12 @@
   * 对外 API 使用 Bearer 令牌 (库里只存 SHA-256), 调用按发布者权限执行并写审计。"
   (:require
    [clojure.string :as str]
+   [clojure.tools.logging :as log]
    [clojure.walk :as walk]
    [hongchuang.askdata.ai.client :as ai]
    [hongchuang.askdata.ask :as ask]
    [hongchuang.askdata.federation :as federation]
+   [integrant.core :as ig]
    [jsonista.core :as json])
   (:import
    (java.nio.charset StandardCharsets)
@@ -25,7 +27,7 @@
 (def slug-re #"^[a-z][a-z0-9_-]{1,48}$")
 (def pipeline-statuses #{"draft" "active" "disabled"})
 (def api-statuses #{"published" "disabled"})
-(def node-types #{"source" "filter" "quality" "select" "derive" "deduplicate"
+(def node-types #{"source" "logical_view" "filter" "quality" "select" "derive" "deduplicate"
                   "join" "aggregate" "sort" "output"})
 (def param-types #{"string" "integer" "number" "boolean"})
 (def max-rows-limit 5000)
@@ -131,7 +133,7 @@
               o (count (get outs (:id n)))
               t (:type n)]
           (case t
-            "source" (when (pos? i) (graph-error! (str "数据源节点不能有输入: " (:id n))))
+            ("source" "logical_view") (when (pos? i) (graph-error! (str "数据入口节点不能有输入: " (:id n))))
             "join" (when-not (= 2 i) (graph-error! (str "关联节点需要两个输入: " (:id n))))
             ("filter" "quality" "select" "derive" "deduplicate" "aggregate" "sort" "output")
             (when-not (= 1 i) (graph-error! (str t " 节点需要一个输入: " (:id n))))
@@ -260,6 +262,13 @@
       (fail 422 "pipeline.source" "请填写表名 (只允许字母、数字、下划线)"))
     (str "SELECT * FROM " (str/join "." (remove nil? [ds schema table])))))
 
+(defn- logical-view-sql [config]
+  (let [sql (text (:sql config)) sources (vec (remove str/blank? (:sources config)))]
+    (when-not sql (fail 422 "pipeline.logical_view" "逻辑视图快照缺少 SQL"))
+    (when (empty? sources) (fail 422 "pipeline.logical_view" "逻辑视图快照缺少数据源"))
+    ;; 真正的 SELECT 白名单、参数和数据源引用仍由 federation-validate! 做最终校验。
+    sql))
+
 (defn- join-sql [config inputs]
   (let [how (case (str/lower-case (str (or (:how config) "inner")))
               "left" "LEFT JOIN" "right" "RIGHT JOIN" "inner" "JOIN"
@@ -310,6 +319,7 @@
   (let [c (:config node)]
     (case (:type node)
       "source" (source-sql c)
+      "logical_view" (logical-view-sql c)
       "filter" (str "SELECT * FROM " (:in inputs) " WHERE " (check-condition! (:condition c)))
       "quality" (str "SELECT * FROM " (:in inputs) " WHERE " (check-condition! (:condition c)))
       "select" (str "SELECT " (str/join ", " (parse-columns! (:columns c) "选择列"))
@@ -373,7 +383,7 @@
                   (do
                     (vswap! visiting conj id)
                     (let [nm (case (:type node)
-                               "source" (emit! node {})
+                               ("source" "logical_view") (emit! node {})
                                "join" (let [es (vec (get ins id))
                                             [l r] (sort-by #(case (:target_handle %) "left" 0 "right" 2 1) es)
                                             ln (visit (by-id (:source l)))
@@ -394,7 +404,13 @@
         (when-let [unused (seq (remove used declared))]
           (fail 422 "pipeline.param" (str "输出节点声明的参数 " (str/join ", " (sort unused)) " 未在编排中使用")))
         {:sql sql
-         :sources (vec (sort (distinct (keep #(text (get-in % [:config :datasource])) nodes))))
+         :sources (vec (sort (distinct
+                              (remove str/blank?
+                                      (mapcat (fn [n]
+                                                (case (:type n)
+                                                  "source" [(text (get-in n [:config :datasource]))]
+                                                  "logical_view" (get-in n [:config :sources])
+                                                  [])) nodes)))))
          :params params}))))
 
 ;; ---------------------------------------------------------------- 权限 / 执行
@@ -565,6 +581,66 @@
     (audit! query-fn user "pipeline.run" id
             {:code (:code p) :row_count (:row_count out) :elapsed_ms (:elapsed_ms out)})
     (assoc out :sql (:sql compiled) :sources (:sources compiled))))
+
+;; ---------------------------------------------------------------- 定时编排
+(defn- schedule-view [row]
+  (when row (update row :params #(or (<-json %) {}))))
+
+(defn get-schedule [{:keys [query-fn] :as deps} user pipeline-id]
+  (get-one deps user pipeline-id)
+  (schedule-view (query-fn :get-pipeline-schedule {:tenant_id tenant-id :pipeline_id pipeline-id})))
+
+(defn save-schedule! [{:keys [query-fn] :as deps} user pipeline-id
+                      {:keys [interval_minutes params enabled]}]
+  (get-one deps user pipeline-id)
+  (let [minutes (long (or interval_minutes 60))]
+    (when-not (<= 5 minutes 10080)
+      (fail 422 "pipeline.schedule_interval" "调度间隔必须是 5–10080 分钟"))
+    (when-not (or (nil? params) (map? params))
+      (fail 422 "pipeline.schedule_params" "调度参数必须是对象"))
+    (query-fn :upsert-pipeline-schedule!
+              {:tenant_id tenant-id :pipeline_id pipeline-id :interval_minutes minutes
+               :params (->json (or params {})) :enabled (not= false enabled) :user_id (:id user)})
+    (audit! query-fn user "pipeline.schedule" pipeline-id
+            {:interval_minutes minutes :enabled (not= false enabled)})
+    (get-schedule deps user pipeline-id)))
+
+(defn delete-schedule! [{:keys [query-fn] :as deps} user pipeline-id]
+  (get-one deps user pipeline-id)
+  (query-fn :delete-pipeline-schedule! {:tenant_id tenant-id :pipeline_id pipeline-id})
+  (audit! query-fn user "pipeline.schedule_delete" pipeline-id {})
+  {:pipeline_id pipeline-id :deleted true})
+
+(defn run-due-schedules!
+  "认领到期任务并顺序执行。认领条件防止多实例重复；每次运行仍重新校验权限、策略与数据源。"
+  [{:keys [query-fn] :as deps}]
+  (doseq [candidate (query-fn :list-due-pipeline-schedules {})]
+    (when-let [job (query-fn :claim-pipeline-schedule! {:id (:id candidate)})]
+      (try
+        (let [user (ask/load-user query-fn (:created_by job))]
+          (when-not user (fail 403 "pipeline.schedule_owner_missing" "调度创建人已不存在"))
+          (let [out (run-saved deps user (:pipeline_id job)
+                               {:params (or (<-json (:params job)) {}) :limit max-rows-limit})]
+            (query-fn :finish-pipeline-schedule!
+                      {:id (:id job) :status "succeeded" :error nil
+                       :row_count (long (or (:row_count out) 0))})))
+        (catch Throwable e
+          (log/error e "编排调度失败" (:pipeline_id job))
+          (query-fn :finish-pipeline-schedule!
+                    {:id (:id job) :status "failed" :error (subs (str (ex-message e)) 0 (min 1000 (count (str (ex-message e)))))
+                     :row_count nil}))))))
+
+(defmethod ig/init-key :askdata/pipeline-scheduler [_ {:keys [interval-seconds] :as deps}]
+  (let [seconds (max 10 (try (Long/parseLong (str (or interval-seconds 60)))
+                             (catch Exception _ 60)))
+        ex (java.util.concurrent.Executors/newSingleThreadScheduledExecutor)]
+    (.scheduleAtFixedRate ex ^Runnable #(try (run-due-schedules! deps)
+                                              (catch Throwable e (log/error e "编排调度器轮询失败")))
+                          10 seconds java.util.concurrent.TimeUnit/SECONDS)
+    ex))
+
+(defmethod ig/halt-key! :askdata/pipeline-scheduler [_ ex]
+  (when ex (.shutdownNow ^java.util.concurrent.ExecutorService ex)))
 
 ;; ---------------------------------------------------------------- 发布 / 令牌
 (defn- api-view [row]

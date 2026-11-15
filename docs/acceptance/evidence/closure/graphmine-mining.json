@@ -1,0 +1,467 @@
+{
+  "generated_at": "2026-10-28 14:04:15",
+  "base": "http://127.0.0.1:3110",
+  "datasource": "kg",
+  "graph": {
+    "nodes": 629,
+    "relationships": 1683
+  },
+  "steps": [
+    {
+      "name": "datasource.authorized",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "codes": [
+          "kg",
+          "trace"
+        ]
+      }
+    },
+    {
+      "name": "overview.graph_totals",
+      "ok": true,
+      "detail": {
+        "nodes": 629,
+        "relationships": 1683,
+        "labels": [
+          "Process",
+          "Batch",
+          "Defect",
+          "Component",
+          "Worker",
+          "Device",
+          "Supplier",
+          "Equipment"
+        ]
+      }
+    },
+    {
+      "name": "search.equipment_nodes",
+      "ok": true,
+      "detail": {
+        "count": 5,
+        "first": "军用电源模块"
+      }
+    },
+    {
+      "name": "neighbors.scope_disclosed",
+      "ok": true,
+      "detail": {
+        "graph_nodes": 629,
+        "graph_relationships": 1683,
+        "scanned_nodes": 17,
+        "scanned_edges": 16,
+        "sampled": true,
+        "truncated": false,
+        "depth": 1
+      }
+    },
+    {
+      "name": "neighbors.has_adjacent_node",
+      "ok": true,
+      "detail": {
+        "count": 16
+      }
+    },
+    {
+      "name": "neighbors.two_hop_set_matches_neo4j",
+      "ok": true,
+      "detail": {
+        "depth": 2,
+        "platform_nodes": 136,
+        "neo4j_two_hop_nodes": 135,
+        "max_hops_in_returned_set": 2,
+        "sampled": true,
+        "truncated": false,
+        "missing_in_platform": [],
+        "extra_in_platform": []
+      }
+    },
+    {
+      "name": "all_paths.enumerated_and_renderable",
+      "ok": true,
+      "detail": {
+        "path_count": 2,
+        "hop_spread": [
+          1,
+          2
+        ],
+        "max_depth": 3,
+        "max_paths": 5,
+        "nodes": 3,
+        "edges": 3,
+        "reachable_nodes": 240,
+        "graph_nodes": 629,
+        "truncated": false
+      }
+    },
+    {
+      "name": "all_paths.scope_disclosed",
+      "ok": true,
+      "detail": {
+        "graph_nodes": 629,
+        "graph_relationships": 1683,
+        "scanned_nodes": 240,
+        "scanned_edges": 432,
+        "render_edges": 3,
+        "sampled": false
+      }
+    },
+    {
+      "name": "all_paths.cap_disclosed",
+      "ok": true,
+      "detail": {
+        "path_count": 1,
+        "truncated": true
+      }
+    },
+    {
+      "name": "all_paths.same_endpoint_rejected",
+      "ok": true,
+      "detail": {
+        "status": 422,
+        "error": {
+          "error": {
+            "code": "graph.path_same_node",
+            "message": "起点和终点不能是同一个节点"
+          }
+        }
+      }
+    },
+    {
+      "name": "shortest_path.baseline_pair_is_multi_hop",
+      "ok": true,
+      "detail": {
+        "hops": 4,
+        "from": "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:4",
+        "to": "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:7"
+      }
+    },
+    {
+      "name": "shortest_path.matches_neo4j_official",
+      "ok": true,
+      "detail": {
+        "platform_hops": 4,
+        "neo4j_shortestPath_hops": 4,
+        "max_depth": 10,
+        "nodes": 5,
+        "edges": 4,
+        "same_sequence_as_official": true,
+        "platform_ids": [
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:4",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:9",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:89",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:2",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:7"
+        ],
+        "neo4j_ids": [
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:4",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:9",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:89",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:2",
+          "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:7"
+        ],
+        "unconnected_hops": []
+      }
+    },
+    {
+      "name": "shortest_path.max_depth_is_enforced",
+      "ok": true,
+      "detail": {
+        "official_hops": 4,
+        "found_at_depth_minus_one": false,
+        "message_at_depth_minus_one": "在最大深度 3 跳内没有连通路径",
+        "length_at_exact_depth": 4,
+        "max_depth_echo": 4
+      }
+    },
+    {
+      "name": "patterns.cardinality_from_real_degrees",
+      "ok": true,
+      "detail": {
+        "pattern_count": 10,
+        "graph_nodes": 629,
+        "graph_relationships": 1683,
+        "truncated": false,
+        "mismatched": [],
+        "missing_evidence": 0,
+        "sample": [
+          {
+            "from_label": "Batch",
+            "rel_type": "UNDERGOES",
+            "to_label": "Process",
+            "count": 480,
+            "max_out": 8,
+            "max_in": 1,
+            "cardinality": "one_to_many",
+            "reason": "依据真实度数: 源节点最大出度 8 (平均 8.0), 目标节点最大入度 1 (平均 1.0), 共 480 条边"
+          }
+        ]
+      }
+    },
+    {
+      "name": "community.sampled_scope_disclosed",
+      "ok": true,
+      "detail": {
+        "scope_limit": 600,
+        "scanned_nodes": 600,
+        "graph_nodes": 629,
+        "sampled": true
+      }
+    },
+    {
+      "name": "community.louvain_on_full_real_graph",
+      "ok": true,
+      "detail": {
+        "algorithm": "networkx-louvain",
+        "graph_nodes": 629,
+        "graph_relationships": 1683,
+        "scanned_nodes": 629,
+        "scanned_edges": 1683,
+        "scope_limit": 2000,
+        "sampled": false,
+        "community_count": 15,
+        "top_sizes": [
+          92,
+          62,
+          60,
+          58,
+          48
+        ],
+        "modularity": 0.4076,
+        "elapsed_ms": 95
+      }
+    },
+    {
+      "name": "community.three_sampled_communities_verified_against_neo4j",
+      "ok": true,
+      "detail": {
+        "samples": [
+          {
+            "community": 0,
+            "name": "Process · 92 节点",
+            "size": 92,
+            "internal_edges_neo4j": 141,
+            "sample_pair_hops": 4,
+            "members_found_in_neo4j": 92,
+            "members_expected": 92
+          },
+          {
+            "community": 1,
+            "name": "Process · 62 节点",
+            "size": 62,
+            "internal_edges_neo4j": 84,
+            "sample_pair_hops": 4,
+            "members_found_in_neo4j": 62,
+            "members_expected": 62
+          },
+          {
+            "community": 2,
+            "name": "Process · 60 节点",
+            "size": 60,
+            "internal_edges_neo4j": 88,
+            "sample_pair_hops": 4,
+            "members_found_in_neo4j": 60,
+            "members_expected": 60
+          }
+        ],
+        "口径": "内部边与成员存在性由 Neo4j 驱动独立统计; 抽样两点的跳数用官方 shortestPath 计算"
+      }
+    },
+    {
+      "name": "workspace.listed",
+      "ok": true,
+      "detail": {
+        "count": 193
+      }
+    },
+    {
+      "name": "writeback.permission_required",
+      "ok": true,
+      "detail": {
+        "status": 403,
+        "error": {
+          "error": {
+            "code": "auth.forbidden",
+            "message": "没有该操作的权限"
+          }
+        }
+      }
+    },
+    {
+      "name": "writeback.dry_run_preview",
+      "ok": true,
+      "detail": {
+        "dry_run": true,
+        "discovered": 10,
+        "selected": 10,
+        "graph": {
+          "nodes": 629,
+          "relationships": 1683
+        },
+        "expect_new": false,
+        "fresh_patterns": 0,
+        "would_create": 0,
+        "kinds": [],
+        "reused": 8,
+        "skipped": [
+          {
+            "kind": "entity_relationship",
+            "ref": "ontrel.batch__undergoes__process",
+            "reason": "object.exists",
+            "message": "该实体关系已在工作区中, 未重复创建"
+          },
+          {
+            "kind": "entity_relationship",
+            "ref": "ontrel.process__operated_by__worker",
+            "reason": "object.exists",
+            "message": "该实体关系已在工作区中, 未重复创建"
+          },
+          {
+            "kind": "entity_relationship",
+            "ref": "ontrel.process__uses_device__device",
+            "reason": "object.exists",
+            "message": "该实体关系已在工作区中, 未重复创建"
+          }
+        ],
+        "would_refs": []
+      }
+    },
+    {
+      "name": "writeback.created_drafts",
+      "ok": true,
+      "detail": {
+        "created": 0,
+        "reused": 8,
+        "skipped": 10,
+        "reference_errors": [],
+        "workspace_errors": 0,
+        "created_refs": []
+      }
+    },
+    {
+      "name": "writeback.visible_in_workspace",
+      "ok": true,
+      "detail": {
+        "new_refs": [],
+        "missing": []
+      }
+    },
+    {
+      "name": "writeback.visible_in_ontology_with_provenance",
+      "ok": true,
+      "detail": {
+        "expected_refs": [
+          "entity.batch",
+          "entity.component",
+          "entity.defect",
+          "entity.device",
+          "entity.equipment",
+          "entity.process",
+          "entity.supplier",
+          "entity.worker",
+          "ontrel.batch__undergoes__process",
+          "ontrel.process__operated_by__worker",
+          "ontrel.process__uses_device__device",
+          "ontrel.batch__assembled_into__equipment",
+          "ontrel.batch__makes__component",
+          "ontrel.batch__has_defect__defect",
+          "ontrel.defect__related_device__device",
+          "ontrel.defect__traced_to__process",
+          "ontrel.component__supplied_by__supplier",
+          "ontrel.equipment__has_component__component"
+        ],
+        "missing": [],
+        "ontology_objects": 49,
+        "graph_mining_objects": 17,
+        "graph_mining_kinds": {
+          "entity": 7,
+          "entity_relationship": 10
+        },
+        "without_origin": [],
+        "without_sample": []
+      }
+    },
+    {
+      "name": "writeback.idempotent_no_duplicates",
+      "ok": true,
+      "detail": {
+        "would_create": 0,
+        "reused": 8,
+        "skipped": 10,
+        "uncovered": [],
+        "ontrel_skips": [
+          {
+            "kind": "entity_relationship",
+            "ref": "ontrel.batch__undergoes__process",
+            "reason": "object.exists",
+            "message": "该实体关系已在工作区中, 未重复创建"
+          },
+          {
+            "kind": "entity_relationship",
+            "ref": "ontrel.process__operated_by__worker",
+            "reason": "object.exists",
+            "message": "该实体关系已在工作区中, 未重复创建"
+          },
+          {
+            "kind": "entity_relationship",
+            "ref": "ontrel.process__uses_device__device",
+            "reason": "object.exists",
+            "message": "该实体关系已在工作区中, 未重复创建"
+          }
+        ]
+      }
+    },
+    {
+      "name": "cypher.readonly_rows",
+      "ok": true,
+      "detail": {
+        "row_count": 5
+      }
+    },
+    {
+      "name": "cypher.write_rejected",
+      "ok": true,
+      "detail": {
+        "status": 422,
+        "error": {
+          "error": {
+            "code": "graph.cypher_readonly",
+            "message": "只允许只读 Cypher (MATCH/WITH/RETURN), 不允许写入或调用非 db/gds 过程"
+          }
+        }
+      }
+    }
+  ],
+  "all_passed": true,
+  "browser_walkthrough": {
+    "verified_at": "2026-10-28T03:34:50+00:00",
+    "page": "http://localhost:3110/#/graphmine (菜单「图关系挖掘」真实点击, 非脚本直达)",
+    "method": "真实浏览器逐步点击 + reagent flush 后回读 DOM 与 re-frame app-db",
+    "datasource": {
+      "code": "kg",
+      "overview": "629 节点 / 1683 关系 / 5.26.32 · community"
+    },
+    "steps": [
+      "模式页签切到「最短路径」→ app-db :mode = \"path\"",
+      "实体检索按 Batch · 60 类型检索, 结果列表出现 展开/起点/终点 按钮",
+      "点 B001 行「起点」→ :from = B001; 点 B005 行「终点」→ :to = B005",
+      "切「全部简单路径」→ :path-mode = \"all\", 面板新增「条数上限」输入与「枚举全部路径」按钮",
+      "点「枚举全部路径」→ :all-paths 返回并在关系画布上方渲染路径列表"
+    ],
+    "disclosure_rendered": {
+      "count_line": "20 条简单路径 · 跳数分布 6 / 7 / 8",
+      "limits": "深度上限 8 · 条数上限 20",
+      "scope": "可达 521 / 全图 629 节点 (app-db: scanned_nodes=521, graph_nodes=629, sampled=true)",
+      "truncation": "已达上限, 路径可能不止这些 (app-db: truncated=true)",
+      "elapsed": "耗时 873 ms"
+    },
+    "sample_paths": [
+      "路径 1 · 7 跳: B001 → 天线阵面 → 相控阵雷达 → 变压器 → 恒信线缆 → 结构件 → 军用电源模块 → B005",
+      "路径 3 · 7 跳: B001 → 天线阵面 → 相控阵雷达 → 变压器 → B045 → 军用电源模块 → 结构件 → B005",
+      "路径 5 · 8 跳: B001 → 天线阵面 → 相控阵雷达 → 变压器 → B045 → 波峰焊 → 自动光学检测 AOI-3 → 气密性检测 → B005"
+    ],
+    "screenshot": "未附: 会话内浏览器视口隐藏, take_screenshot 报 NATIVE_BROWSER_VIEWPORT_UNAVAILABLE; 以 DOM/app-db 回读为准"
+  }
+}

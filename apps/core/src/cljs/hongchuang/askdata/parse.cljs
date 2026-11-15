@@ -9,7 +9,7 @@
   (or (get-in e [:error :message]) (when (:humanized e) "请求参数不正确") "请求失败"))
 
 (def formats {"json" "JSON" "jsonl" "JSON Lines" "markdown" "Markdown 表格" "log" "结构化日志"
-              "csv" "CSV / 分隔符文本" "kv" "键值对" "text" "自由文本"})
+              "csv" "CSV / 分隔符文本" "kv" "键值对" "yaml" "YAML" "xml" "XML" "text" "自由文本"})
 (defn format-label [f] (get formats f (or f "未知")))
 
 (def blank
@@ -17,7 +17,7 @@
    :detect nil :detecting? false
    :instruction "" :codegen nil :generating? false
    :code nil :run nil :running? false
-   :error nil :loading? false :load-result nil
+   :error nil :loading? false :load-result nil :exporting? nil
    :load {:datasource-id nil :schema "" :table "" :create true}})
 
 (defn- source-body [p]
@@ -120,6 +120,49 @@
 (defn current-frame [p]
   (or (:run p) (:preview (:codegen p)) (:parse (:detect p))))
 
+(rf/reg-fx
+ ::download-file
+ (fn [{:keys [file_name mime content]}]
+   (let [blob (js/Blob. #js [content] #js {:type mime})
+         url (js/URL.createObjectURL blob)
+         a (.createElement js/document "a")]
+     (set! (.-href a) url)
+     (set! (.-download a) file_name)
+     (.appendChild (.-body js/document) a)
+     (.click a)
+     (.remove a)
+     (js/setTimeout #(js/URL.revokeObjectURL url) 1000))))
+
+(rf/reg-event-fx
+ ::export
+ (fn [{:keys [db]} [_ output-format]]
+   (let [p (or (:parse db) blank)
+         frame (current-frame p)]
+     (if (empty? (:columns frame))
+       {:toast [:warning "没有可导出的解析结果"]}
+       {:db (assoc-in db [:parse :exporting?] output-format)
+        :http {:method "POST" :url "/parse/export"
+               :body (merge (source-body p)
+                            {:code (not-empty (str/trim (:code p)))
+                             :detected_format (get-in p [:detect :detect :format])
+                             :output_format output-format
+                             :timeout_ms 30000})
+               :on-ok [::exported] :on-err [::export-failed]}}))))
+
+(rf/reg-event-fx
+ ::exported
+ (fn [{:keys [db]} [_ out]]
+   {:db (assoc-in db [:parse :exporting?] nil)
+    ::download-file out
+    :toast [:success (str "已导出全量 " (:row_count out) " 行 → " (:file_name out))]}))
+
+(rf/reg-event-fx
+ ::export-failed
+ (fn [{:keys [db]} [_ e]]
+   (let [msg (err-msg e)]
+     {:db (-> db (assoc-in [:parse :exporting?] nil) (assoc-in [:parse :error] msg))
+      :toast [:error msg]})))
+
 (rf/reg-event-fx
  ::load
  (fn [{:keys [db]} _]
@@ -133,11 +176,14 @@
        :else
        {:db (update db :parse merge {:loading? true :error nil :load-result nil})
         :http {:method "POST" :url (str "/datasources/" datasource-id "/parse/load")
-               :body {:table (str/trim table)
-                      :schema_name (not-empty (str/trim schema))
-                      :columns (:columns frame)
-                      :rows (:rows frame)
-                      :create (boolean create)}
+               :body (merge (source-body p)
+                            {:table (str/trim table)
+                             :schema_name (not-empty (str/trim schema))
+                             :columns (:columns frame)
+                             :code (not-empty (str/trim (:code p)))
+                             :detected_format (get-in p [:detect :detect :format])
+                             :timeout_ms 30000
+                             :create (boolean create)})
                :on-ok [::loaded] :on-err [::load-failed]}}))))
 
 (rf/reg-event-fx

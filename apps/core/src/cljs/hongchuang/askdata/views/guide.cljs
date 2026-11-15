@@ -60,6 +60,20 @@
                        (when (:pk c) " · PK"))})
         (:columns e)))
 
+(defn- kind-label
+  "图谱投影在向导里的中文标注, 与元数据采集的 table_type 口径一致。"
+  [x]
+  (get {"node_label" "图谱节点" "relationship" "关系类型"} (:table_type x)))
+
+(defn- source-mode-label [s]
+  "结果里每个数据源的取数方式: 关系源直连下推, 图/非直连源抽取到联邦引擎, 并如实报出抽取行数。"
+  (let [rows (reduce + 0 (keep :rows (:tables s)))]
+    (str (:code s) " · "
+         (if (= "attach" (:mode s))
+           "直连下推"
+           (str (if (= "neo4j" (:type s)) "图谱抽取" "抽取物化")
+                (when (pos? rows) (str " " rows " 行")))))))
+
 (defn- result-table [{:keys [columns rows]}]
   [:> ui/Table
    {:rowKey "__i" :size "small" :scroll #js {:x "max-content"} :pagination false
@@ -87,7 +101,7 @@
       [:> ui/Tag {:color "blue"} (str (:row_count result) " 行 · " (:elapsed_ms result) " ms")]
       (map-indexed (fn [i s]
                      ^{:key i}
-                     [:> ui/Tag {} (str (:code s) " · " (if (= "attach" (:mode s)) "直连" "抽取"))])
+                     [:> ui/Tag {} (source-mode-label s)])
                    (:sources result))]
      (when (seq (:warnings result))
        [:<> (map-indexed (fn [i w]
@@ -166,6 +180,7 @@
    [:> ui/Space {:size 8 :wrap true}
     [:> ui/Tag {:color "geekblue"} (str "t" idx)]
     [:> ui/Text {:strong true} (str (:source e) "." (:schema e) "." (:table e))]
+    (when-let [k (kind-label e)] [:> ui/Tag {:color "purple"} k])
     [:> ui/Tag {} (str (count (selected-cols e)) " 个字段")]
     [:> ui/Button {:size "small" :type "text" :danger true :icon (ui/i :delete)
                    :onClick #(rf/dispatch [::g/remove-entity idx])} "移除"]]
@@ -182,14 +197,17 @@
 (defn- table-option [t]
   {:value (:table t)
    :label (str (:schema t) "." (:table t)
-               (when (:comment t) (str " · " (:comment t))))})
+               (if-let [k (kind-label t)]
+                 (str " · " k)
+                 (when (:comment t) (str " · " (:comment t)))))})
 
 (defn- swap-tables [code tables d]
   (let [chosen (set tables)]
     (rf/dispatch [::g/set-source-tables
                   {:source code
                    :tables (vec tables)
-                   :meta (mapv (fn [t] {:schema (:schema t) :table (:table t) :id (:id t) :columns (:columns t)})
+                   :meta (mapv (fn [t] {:schema (:schema t) :table (:table t) :id (:id t)
+                                        :table_type (:table_type t) :columns (:columns t)})
                                (filter #(contains? chosen (:table %)) (:tables d)))}])))
 
 (defn- pick-tables [d entities]
@@ -197,10 +215,15 @@
     [:div.guide-pick
      [:> ui/Space {:size 8}
       [:> ui/Tag {:color "blue"} code]
-      [:> ui/Text {:type "secondary"} (str (count (:tables d)) " 张已扫描的表")]]
+      [:> ui/Text {:type "secondary"}
+       (str (count (:tables d))
+            (if (= "neo4j" (:type d)) " 个已扫描的图谱投影 (节点标签/关系类型)" " 张已扫描的表"))]]
      [:> ui/Select {:mode "multiple"
                     :style {:width "100%"}
-                    :placeholder (if (empty? (:tables d)) "该数据源还没有扫描过 Schema" "选择要整合的表")
+                    :placeholder (cond
+                                   (empty? (:tables d)) "该数据源还没有扫描过 Schema"
+                                   (= "neo4j" (:type d)) "选择要整合的图谱投影 (节点标签 / 关系类型)"
+                                   :else "选择要整合的表")
                     :disabled (empty? (:tables d))
                     :value (clj->js (mapv :table (filter #(= code (:source %)) entities)))
                     :options (clj->js (map table-option (:tables d)))

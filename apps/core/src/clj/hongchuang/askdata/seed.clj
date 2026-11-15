@@ -47,6 +47,10 @@
        (query-fn :clear-datasource-grants! {:tenant_id tenant-id})
        (doseq [[role dss] datasource_grants, ds dss]
          (query-fn :add-datasource-grant! {:tenant_id tenant-id :role (name role) :datasource ds}))
+       ;; 演示环境可能已通过数据源页登记更多异构库；重放种子不能把这些库从管理员/建模师权限中抹掉。
+       (doseq [ds (query-fn :list-datasource-cards {:tenant_id tenant-id})
+               role ["admin" "modeler"]]
+         (query-fn :grant-datasource-to-role! {:tenant_id tenant-id :role role :datasource_id (:id ds)}))
        (query-fn :clear-metric-grants! {:tenant_id tenant-id})
        ;; admin / modeler 默认可见全部指标
        (doseq [role ["admin" "modeler"]]

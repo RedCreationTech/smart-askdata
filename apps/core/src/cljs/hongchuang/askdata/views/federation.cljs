@@ -131,7 +131,7 @@
        [:> ui/Button {:onClick #(rf/dispatch [::f/close])} "取消"]]]
      [result-block (:result editor)]]))
 
-(defn- view-table [items loading? can-edit?]
+(defn- view-table [items loading? can-edit? publishing]
   [:> ui/Table
    {:rowKey "id" :size "middle" :loading (boolean loading?) :dataSource (clj->js (or items []))
     :pagination {:pageSize 10 :hideOnSinglePage true}
@@ -177,13 +177,20 @@
                            [:div (or (fmt/datetime (:updated_at v)) "—")]
                            [:> ui/Text {:type "secondary" :class "cell-sub"}
                             (str "修订 " (:revision v) (when (:updated_by_name v) (str " · " (:updated_by_name v))))]])))}
-      {:title "" :key "actions" :width 230 :align "right"
+      {:title "" :key "actions" :width 330 :align "right"
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el
                     [:> ui/Space {:size 4}
                      [:> ui/Button {:size "small" :icon (ui/i :play)
                                     :onClick #(rf/dispatch [::f/open-query v])} "查询"]
+                     (when can-edit?
+                       [:> ui/Popconfirm {:title (str "把 “" (:name v) "” 发布为只读数据 API?")
+                                          :description "将冻结当前 SQL 与参数，并生成 Bearer 令牌、在线文档和 OpenAPI。"
+                                          :okText "发布" :cancelText "取消"
+                                          :onConfirm #(rf/dispatch [::f/publish v])}
+                        [:> ui/Button {:size "small" :type "primary" :icon (ui/i :rocket)
+                                       :loading (= publishing (:id v))} "发布 API"]])
                      (when can-edit?
                        [:> ui/Button {:size "small" :icon (ui/i :edit)
                                       :onClick #(rf/dispatch [::f/edit (:id v)])} "编辑"])
@@ -214,7 +221,7 @@
         [result-block result]]])))
 
 (defn page []
-  (let [{:keys [items loading? error editor]} @(rf/subscribe [::f/state])
+  (let [{:keys [items loading? error editor publishing published]} @(rf/subscribe [::f/state])
         q @(rf/subscribe [::f/query])
         datasources (:items @(rf/subscribe [::s/sources]))
         can-edit? @(rf/subscribe [::subs/can? "model.edit"])]
@@ -225,15 +232,25 @@
       [:span.grow]
       [:> ui/Button {:icon (ui/i :swap)
                      :onClick #(rf/dispatch [:hongchuang.askdata.events/navigate :guide {}])} "跨源向导"]]
-     [:> ui/Alert {:type "warning" :showIcon true :class "page-alert"
-                   :title "联邦 SQL 不受语义层行级/列级策略约束"
-                   :description "视图只能引用当前角色已授权的数据源; 需要行级隔离的数据请改用问数或数据集, 或收紧视图涉及的数据源授权。"}]
+     [:> ui/Alert {:type "success" :showIcon true :class "page-alert"
+                   :title "联邦视图与已发布 API 均在每次执行前重新下推行级/列级策略"
+                   :description "策略无法映射到物理表或字段时会 fail closed；发布快照不会绕过当前数据源授权与审计。"}]
+     (when published
+       [:> ui/Alert {:type "success" :showIcon true :closable true :class "page-alert"
+                     :title (str "已发布 /api/open/v1/" (:slug published) " · v" (:version published))
+                     :description (ui/el
+                                   [:div
+                                    (when-let [token (:token published)]
+                                      [:div [:b "Bearer 令牌仅显示一次："] [:code token]])
+                                    [:div [:a {:href "/api/open/docs" :target "_blank"} "在线文档"] " · "
+                                     [:a {:href "/api/open/openapi.json" :target "_blank"} "OpenAPI 3.1"]]])
+                     :onClose #(rf/dispatch [::f/dismiss-published])}])
      (when error [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title error}])
      [:> ui/Card {:title (str "视图 (" (count items) ")")
                   :extra (when can-edit?
                            (ui/el [:> ui/Button {:type "primary" :icon (ui/i :plus)
                                                  :onClick #(rf/dispatch [::f/new])} "新建视图"]))}
-      [view-table items loading? can-edit?]]
+      [view-table items loading? can-edit? publishing]]
      (when editor
        [editor-card editor (filter #(not= "disabled" (:status %)) datasources)])
      [query-modal q]]))

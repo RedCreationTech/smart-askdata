@@ -318,6 +318,22 @@
     out))
 
 ;; ---------------------------------------------------------------- 智能建表 (06 §4)
+(defn- table-governance-closure
+  "真实写入后刷新元数据并对目标关系表生成全量画像。闭环失败不能伪装主操作失败，结构化返回告警。"
+  [{:keys [query-fn] :as deps} user datasource-id table-name]
+  (try
+    (let [{:keys [summary]} (introspect! deps user datasource-id)
+          candidates (query-fn :list-schema-tables {:tenant_id tenant-id
+                                                     :datasource_id datasource-id
+                                                     :q table-name})
+          table (first (filter #(= (str/lower-case (str table-name))
+                                   (str/lower-case (str (:table_name %)))) candidates))]
+      (if table
+        {:ok true :scan summary :table_id (:id table) :profile (profile! deps user (:id table))}
+        {:ok false :scan summary :warning "元数据已刷新，但未找到新建表，未生成画像"}))
+    (catch Exception e
+      {:ok false :warning (str "主操作已成功，但自动重扫/画像失败: " (ex-message e))})))
+
 (defn ddl-draft
   "自然语言或数据样本 → 方言无关 IR → 目标库 DDL; 不落库, 供确认与预览。"
   [{:keys [ai query-fn] :as deps} user id body]
@@ -337,7 +353,12 @@
             (fail 409 "datasource.inactive" "数据源未启用, 不能执行建表"))
         out (ai/ddl-apply! ai {:datasource (:code d) :ir (:ir body)
                                :dry_run (if (contains? body :dry_run) (boolean (:dry_run body)) true)
-                               :confirm (true? (:confirm body))})]
+                               :confirm (true? (:confirm body))})
+        governance (when (and (pos? (or (:executed out) 0))
+                              (true? (get-in out [:readback :ok]))
+                              (not= "neo4j" (:type d)))
+                     (table-governance-closure deps user id (get-in body [:ir :table])))
+        out (cond-> out governance (assoc :governance governance))]
     (audit! query-fn user "datasource.ddl_apply" id {:table (get-in body [:ir :table])
                                                      :statements (count (:statements out))
                                                      :dry_run (:dry_run out) :executed (:executed out)
@@ -365,15 +386,26 @@
   [{:keys [ai]} _user body]
   (ai/parse-run! ai (assoc (parse-input body) :code (:code body))))
 
+(defn parse-export
+  "基于原始输入全量重跑已确认解析器，返回 CSV/JSON；不复用页面预览行。"
+  [{:keys [ai]} _user body]
+  (ai/parse-export! ai (merge (parse-input body)
+                              (select-keys body [:code :detected_format :output_format]))))
+
 (defn parse-load
-  "把解析结果写入指定数据源; create=true 时按数据样本自动建表 (走 DDL Guard 与回读)。"
+  "基于原始输入和已确认解析器重新做全量解析后写入；预览 rows 只为兼容旧客户端。"
   [{:keys [ai query-fn] :as deps} user id body]
   (let [d (get-one deps id)
         _ (when-not (= "active" (:status d))
             (fail 409 "datasource.inactive" "数据源未启用, 不能写入解析结果"))
-        out (ai/parse-load! ai {:datasource (:code d) :table (:table body) :schema_name (:schema_name body)
-                                :columns (vec (:columns body)) :rows (vec (:rows body))
-                                :create (true? (:create body))})]
+        out (ai/parse-load! ai (merge
+                                {:datasource (:code d) :table (:table body) :schema_name (:schema_name body)
+                                 :columns (some-> (:columns body) vec) :rows (some-> (:rows body) vec)
+                                 :create (true? (:create body))}
+                                (select-keys body [:text :file_name :content_base64 :code :detected_format :timeout_ms])))
+        governance (when (pos? (or (:inserted out) 0))
+                     (table-governance-closure deps user id (:table body)))
+        out (cond-> out governance (assoc :governance governance))]
     (audit! query-fn user "datasource.parse_load" id {:table (:table body) :inserted (:inserted out)
                                                       :total_rows (:total_rows out) :create (true? (:create body))})
     out))

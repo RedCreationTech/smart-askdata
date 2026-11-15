@@ -135,6 +135,11 @@ def _neo4j_constraint_names(spec: DdlSpec) -> list[str]:
             names.append(f"uq_{spec.table}_{c.name}")
     for idx in spec.indexes:
         names.append(idx.name or f"idx_{spec.table}_{'_'.join(idx.columns)}")
+    for rel in spec.relationships:
+        for prop in rel.properties:
+            names.append(f"idx_rel_{rel.type}_{prop}")
+    if not names and spec.columns:
+        names.append(f"idx_{spec.table}_{spec.columns[0].name}")
     return names
 
 
@@ -151,6 +156,18 @@ def _compile_neo4j(spec: DdlSpec) -> list[str]:
         for col in idx.columns:
             stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS"
                          f" FOR (n:{label}) ON (n.{quote(col, 'neo4j')})")
+    for rel in spec.relationships:
+        rel_type = quote(rel.type, "neo4j")
+        for prop in rel.properties:
+            name = f"idx_rel_{rel.type}_{prop}"
+            stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS"
+                         f" FOR ()-[r:{rel_type}]-() ON (r.{quote(prop, 'neo4j')})")
+    # Neo4j 是 schema-optional；即使需求没有主键/索引，也必须留下可验证的标签 schema 工件，不能 0 语句假成功。
+    if not stmts and spec.columns:
+        col = spec.columns[0].name
+        name = f"idx_{spec.table}_{col}"
+        stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS"
+                     f" FOR (n:{label}) ON (n.{quote(col, 'neo4j')})")
     return stmts
 
 

@@ -59,6 +59,11 @@ def context_for(model: SemanticModel, base_datasets: Iterable[str], injected: li
     for f in injected:
         dim = model.dimensions[f.ref]
         src = model.datasets[dim["dataset"]]["source"]
+        if src.get("kind", "table") != "table":
+            # 策略无法落到物理表时宁可拒绝查询, 也不能静默放行 (否则等于没脱敏)
+            raise GuardViolation(
+                "guard.policy_unsupported",
+                f"权限策略维度 {f.ref} 所在数据集 {dim['dataset']} 不是物理表, 无法注入约束")
         scope = frozenset(model.datasets[d]["source"]["table"].lower() for d in model.datasets
                           if model.datasets[d]["source"].get("kind", "table") == "table"
                           and model.path(d, dim["dataset"]) is not None)

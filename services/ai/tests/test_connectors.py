@@ -9,9 +9,9 @@ def test_registry_has_five_types():
     assert set(connectors.types()) >= {"postgresql", "mysql", "dameng", "kingbase", "neo4j"}
 
 
-def test_relational_query_chain_includes_verified_dameng():
-    assert set(connectors.query_dialects()) == {"postgresql", "mysql", "dameng"}
-    assert connectors.get("kingbase").queryable is False
+def test_relational_query_chain_includes_verified_dameng_and_kingbase():
+    assert set(connectors.query_dialects()) == {"postgresql", "mysql", "dameng", "kingbase"}
+    assert connectors.get("kingbase").queryable is True
     assert connectors.get("dameng").queryable is True
     assert connectors.get("neo4j").queryable is False
 

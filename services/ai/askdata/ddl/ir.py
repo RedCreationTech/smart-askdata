@@ -45,12 +45,21 @@ class Index:
 
 
 @dataclass
+class GraphRelationship:
+    type: str
+    from_label: str
+    to_label: str
+    properties: list[str] = field(default_factory=list)
+
+
+@dataclass
 class DdlSpec:
     table: str
     schema: Optional[str] = None
     comment: Optional[str] = None
     columns: list[Column] = field(default_factory=list)
     indexes: list[Index] = field(default_factory=list)
+    relationships: list[GraphRelationship] = field(default_factory=list)
 
     @property
     def pk(self) -> list[str]:
@@ -132,6 +141,19 @@ def parse(obj: dict) -> DdlSpec:
         if iname is not None:
             _check_name("索引", iname)
         idxs.append(Index(columns=list(raw["columns"]), name=iname, unique=bool(raw.get("unique", False))))
+    graph_relationships: list[GraphRelationship] = []
+    for raw in obj.get("relationships") or []:
+        if not isinstance(raw, dict):
+            raise DdlError("ddl.invalid_ir", "relationships 的每一项必须是对象")
+        rel_type = _check_name("关系类型", raw.get("type"))
+        from_label = _check_name("关系起点标签", raw.get("from_label") or table)
+        to_label = _check_name("关系终点标签", raw.get("to_label"))
+        props = raw.get("properties") or []
+        if not isinstance(props, list) or len(props) > 50:
+            raise DdlError("ddl.invalid_ir", "关系 properties 必须是不超过 50 项的数组")
+        graph_relationships.append(GraphRelationship(
+            type=rel_type, from_label=from_label, to_label=to_label,
+            properties=[_check_name("关系属性", p) for p in props]))
     pk_cols = [c for c in cols if c.pk]
     if len(pk_cols) > 1:
         for c in pk_cols:
@@ -141,17 +163,85 @@ def parse(obj: dict) -> DdlSpec:
             c.nullable = False
         if c.autoincrement and not c.pk:
             raise DdlError("ddl.invalid_ir", f"自增列 {c.name} 必须是主键")
-    return DdlSpec(table=table, schema=schema, comment=comment, columns=cols, indexes=idxs)
+    return DdlSpec(table=table, schema=schema, comment=comment, columns=cols, indexes=idxs,
+                   relationships=graph_relationships)
 
 
 def to_dict(spec: DdlSpec) -> dict:
     return {"table": spec.table, "schema": spec.schema, "comment": spec.comment,
             "columns": [{k: v for k, v in c.__dict__.items() if v is not None and v is not False}
                         for c in spec.columns],
-            "indexes": [{"columns": i.columns, "name": i.name, "unique": i.unique} for i in spec.indexes]}
+            "indexes": [{"columns": i.columns, "name": i.name, "unique": i.unique} for i in spec.indexes],
+            "relationships": [r.__dict__ for r in spec.relationships]}
 
 
 # ============================================================================ 从数据样本推断 (不依赖模型)
+_SAMPLE_HEADER_EXACT_COMMENTS = {
+    "id": "主键ID",
+    "batch_no": "批次号",
+    "product_name": "产品名称",
+    "made_at": "生产日期",
+    "yield_rate": "收率",
+    "qty": "数量",
+    "quantity": "数量",
+    "created_at": "创建时间",
+    "updated_at": "更新时间",
+}
+
+_SAMPLE_HEADER_TOKEN_COMMENTS = {
+    "student": "学生",
+    "batch": "批次",
+    "product": "产品",
+    "name": "名称",
+    "no": "号",
+    "code": "编码",
+    "id": "ID",
+    "date": "日期",
+    "time": "时间",
+    "at": "时间",
+    "rate": "率",
+    "yield": "收率",
+    "qty": "数量",
+    "quantity": "数量",
+    "created": "创建",
+    "updated": "更新",
+}
+
+
+def _header_comment(name: str) -> Optional[str]:
+    """从常见英文业务字段名生成保守的中文注释；不能完整识别时不臆造。"""
+    normalized = name.lower()
+    if normalized in _SAMPLE_HEADER_EXACT_COMMENTS:
+        return _SAMPLE_HEADER_EXACT_COMMENTS[normalized]
+    parts = normalized.split("_")
+    if parts and all(part in _SAMPLE_HEADER_TOKEN_COMMENTS for part in parts):
+        return "".join(_SAMPLE_HEADER_TOKEN_COMMENTS[part] for part in parts)
+    return None
+
+
+def _sample_header(raw: Any, position: int) -> tuple[str, Optional[str]]:
+    """解析样本表头，支持 ``field（注释）``、``field:注释`` 与中文表头。"""
+    original = str(raw).strip()
+    base, explicit_comment = original, None
+
+    bracketed = re.fullmatch(r"\s*(.+?)\s*[（(]\s*([^()（）]+?)\s*[)）]\s*", original)
+    if bracketed:
+        base, explicit_comment = bracketed.group(1), bracketed.group(2)
+    else:
+        separated = re.fullmatch(r"\s*([^:：|]+?)\s*[:：|]\s*(.+?)\s*", original)
+        if separated:
+            base, explicit_comment = separated.group(1), separated.group(2)
+
+    safe = re.sub(r"[^A-Za-z0-9_]", "_", base).strip("_") or f"col_{position}"
+    if not NAME_RE.match(safe):
+        safe = f"col_{position}"
+
+    # 中文表头不能直接作为跨库列名时，保留为业务注释，避免语义丢失。
+    contains_cjk = bool(re.search(r"[\u3400-\u9fff]", original))
+    comment = explicit_comment or (original if safe.startswith("col_") and contains_cjk else None)
+    return safe, comment or _header_comment(safe)
+
+
 def _infer_type(values: list) -> tuple[str, Optional[int], Optional[int], Optional[int]]:
     import datetime as dt
 
@@ -198,17 +288,21 @@ def _infer_type(values: list) -> tuple[str, Optional[int], Optional[int], Option
 
 def from_sample(columns: list[str], rows: list[list], table: str, schema: Optional[str] = None,
                 pk: Optional[str] = None) -> DdlSpec:
-    """按样本列值与列名推断 IR。列名 *_id 且值全为整数的列默认为主键候选 (首个)。"""
+    """按样本列值与列名推断 IR，并从表头保留或生成字段注释。
+
+    表头可写成 ``field_name（中文注释）``、``field_name:中文注释``；纯中文表头会
+    转为安全列名并将原表头保存在注释中。常见英文业务字段会生成保守的中文注释。
+    列名 *_id 且值全为整数的列默认为主键候选 (首个)。
+    """
     if not columns:
         raise DdlError("ddl.invalid_sample", "样本没有列")
     cols = []
     for i, name in enumerate(columns):
         t, ln, p, s = _infer_type([r[i] if i < len(r) else None for r in rows])
-        safe = re.sub(r"[^A-Za-z0-9_]", "_", str(name)).strip("_") or f"col_{i + 1}"
-        if not NAME_RE.match(safe):
-            safe = f"col_{i + 1}"
+        safe, comment = _sample_header(name, i + 1)
         cols.append({"name": safe, "type": t, "nullable": any((r[i] if i < len(r) else None) is None for r in rows),
-                     **({"length": ln} if ln else {}), **({"precision": p, "scale": s} if p else {})})
+                     **({"length": ln} if ln else {}), **({"precision": p, "scale": s} if p else {}),
+                     **({"comment": comment} if comment else {})})
     pk_name = None
     if pk and any(c["name"] == pk for c in cols):
         pk_name = pk

@@ -406,7 +406,7 @@
 (def impact-kinds {"dataset" ["数据集" "gold"] "dimension" ["维度" "green"] "relationship" ["关系" "blue"] "metric" ["指标" "purple"]})
 
 (defn- scan-changes-modal [{:keys [scan-view]}]
-  (let [{:keys [changes impacts started_at started_by]} scan-view
+  (let [{:keys [changes impacts evolution started_at started_by]} scan-view
         {:keys [tables_added tables_removed columns_added columns_removed columns_changed]} changes
         tbl (fn [{:keys [schema table]}] (str schema "." table))
         section (fn [title xs render]
@@ -446,7 +446,23 @@
                                                                                                      (rf/dispatch [::ev/navigate :datasets {}])))}
                                                                        "去处理"]))}])}]]
           (when (seq (remove empty? (vals changes)))
-            [:> ui/Alert {:type "info" :showIcon true :title "已建模的对象都不受影响"}]))]])))
+            [:> ui/Alert {:type "info" :showIcon true :title "已建模的对象都不受影响"}]))
+        (when (seq (remove empty? (vals changes)))
+          [:> ui/Card {:size "small" :title "动态本体演进提案"}
+           (if evolution
+             [:div
+              [:> ui/Alert {:type (if (:requires_review evolution) "warning" "success") :showIcon true
+                            :title (if (:requires_review evolution) "需要人工复核后进入本体草稿" "变化不会破坏现有本体")
+                            :description (str "受影响对象 " (count (:affected_refs evolution)) " 个；系统不会绕过草稿、发布和回滚流程。") }]
+              (into [:> ui/Space {:orientation "vertical" :style {:width "100%"}}]
+                    (for [{:keys [action count message]} (:steps evolution)]
+                      ^{:key action} [:> ui/Alert {:type "info" :showIcon true
+                                                   :title message :description (str count " 项") }]))
+              [:> ui/Button {:type "primary" :icon (ui/i :graph)
+                             :onClick #(do (rf/dispatch [::s/view-scan nil])
+                                           (rf/dispatch [::ev/navigate :ontology {}]))}
+               "进入动态本体复核"]]
+             [:div.boot [:> ui/Spin {:size "small"}] " 正在生成演进提案…"])])]])))
 
 (def scan-status {"running" ["processing" "扫描中"] "succeeded" ["success" "完成"] "failed" ["error" "失败"]})
 

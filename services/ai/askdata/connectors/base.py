@@ -7,7 +7,8 @@
   sampler(conn, cfg, schema, table, limit) -> {columns, rows, sql}   数据预览
 
 kind="graph" 的数据源 (Neo4j) 的 "表" 是节点标签 / 关系类型的投影, schema 固定为 "graph"。
-queryable=True 才允许进入 自然语言→SQL 问数链路; 其余类型当前仅支持 接入/采集/预览/DDL。
+queryable=True 才允许进入 自然语言→SQL 问数链路。
+kind="sql" 与 kind="graph" 的数据源都能进入跨源联邦 (指标4): 关系源直连下推, 图源抽取为投影表。
 """
 from __future__ import annotations
 

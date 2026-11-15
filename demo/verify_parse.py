@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""指标 2 验收: 24 个文本样本的格式识别与字段提取准确率 (需求 2-A1/2-A2/2-B2/2-C1)。
+"""指标 2 验收: 37 个文本样本的格式识别与字段提取准确率 (需求 2-A1/2-A2/2-B2/2-C1)。
 
     services/ai/.venv/bin/python demo/verify_parse.py            # 需要 AI Plane 在 8101
     services/ai/.venv/bin/python demo/verify_parse.py --out var/parse-accuracy.json
 
 样本在内存中生成 (含 GBK/BOM/CRLF/空行等脏数据, 不经 Git 存二进制), 以 content_base64
-发给 AI Plane, 与内置的 ground truth 逐单元格比对。自由文本与 XML 走大模型生成解析代码。
+发给 AI Plane, 与内置的 ground truth 逐单元格比对。CSV/JSON/日志/Markdown/键值对与加分项
+YAML、XML 走确定性规则; 自由文本、报告类和未预置格式走大模型生成解析代码 (需要模型密钥)。
 """
 from __future__ import annotations
 
@@ -60,6 +61,41 @@ XML = """<records>
   <record><id>1</id><name>液压泵</name><qty>3</qty></record>
   <record><id>2</id><name>伺服阀</name><qty>5</qty></record>
 </records>
+"""
+XML_NS = """<ns:batchList xmlns:ns="http://hongchuang.example/zz">
+  <ns:batch code="B1"><ns:item>甲</ns:item><ns:item>乙</ns:item></ns:batch>
+  <ns:batch code="B2"><ns:item>丙</ns:item></ns:batch>
+</ns:batchList>
+"""
+XML_TREE = '<config><server host="10.0.0.1"><port>8080</port><tls>true</tls></server></config>'
+YAML_RECORDS = """# 产线批次清单
+batches:
+  - batch_no: B25010001
+    product: 液压泵
+    qty: 3
+    note: "含, 逗号"
+  - batch_no: B25010002
+    product: 伺服阀
+    qty: 5
+"""
+YAML_LIST = """- 批次号: B25010001
+  数量: 3
+  备注: null
+- 批次号: B25010002
+  数量: 5
+"""
+YAML_CONFIG = """service:
+  name: 智治引擎
+  limits:
+    cpu: 2
+    mem: 4G
+  features:
+    - federation
+    - graphmine
+"""
+FIXED_WIDTH = """名称          数量  交期
+液压泵          3   2026-10-30
+伺服阀          5   2026-11-02
 """
 
 # ---------------------------------------------------------------- 样本与 ground truth
@@ -170,6 +206,31 @@ add("kv/equals.kv", "kv", "utf-8",
     "host=10.0.0.21\nuser=askdata_ro\nmode=readonly\n", "kv",
     ["key", "value"], [["host", "10.0.0.21"], ["user", "askdata_ro"], ["mode", "readonly"]])
 
+# 加分项: YAML / XML 走确定性规则, 与 JSON/CSV 一样逐格比对, 不调用大模型
+add("yaml/records.yaml", "yaml", "utf-8", YAML_RECORDS, "yaml",
+    ["batch_no", "product", "qty", "note"],
+    [["B25010001", "液压泵", 3, "含, 逗号"], ["B25010002", "伺服阀", 5, None]])
+add("yaml/chinese_keys.yaml", "yaml", "utf-8", YAML_LIST, "yaml",
+    ["批次号", "数量", "备注"], [["B25010001", 3, None], ["B25010002", 5, None]])
+add("yaml/config_tree.yaml", "yaml", "utf-8", YAML_CONFIG, "yaml",
+    ["path", "value"],
+    [["service.name", "智治引擎"], ["service.limits.cpu", 2], ["service.limits.mem", "4G"],
+     ["service.features[0]", "federation"], ["service.features[1]", "graphmine"]])
+add("yaml/gbk.yaml", "yaml", "gbk", YAML_LIST, "yaml",
+    ["批次号", "数量", "备注"], [["B25010001", 3, None], ["B25010002", 5, None]])
+add("yaml/bom_crlf.yml", "yaml", "utf-8-sig", YAML_LIST.replace("\n", "\r\n"), "yaml",
+    ["批次号", "数量", "备注"], [["B25010001", 3, None], ["B25010002", 5, None]])
+add("xml/records.xml", "xml", "utf-8", XML, "xml",
+    ["id", "name", "qty"], [["1", "液压泵", "3"], ["2", "伺服阀", "5"]])
+add("xml/namespaced.xml", "xml", "utf-8", XML_NS, "xml",
+    ["code", "item"], [["B1", '["甲", "乙"]'], ["B2", "丙"]])
+add("xml/config_tree.xml", "xml", "utf-8", XML_TREE, "xml",
+    ["path", "value"],
+    [["/config/server@host", "10.0.0.1"], ["/config/server/port", "8080"],
+     ["/config/server/tls", "true"]])
+add("xml/gbk.xml", "xml", "gbk", XML, "xml",
+    ["id", "name", "qty"], [["1", "液压泵", "3"], ["2", "伺服阀", "5"]])
+
 # 试验报告/归零报告: 规则识别为键值对, 但重复字段块需要大模型按"每台样机/每份报告一行"重组
 add("text/trial_report.txt", "report", "utf-8", TRIAL, "kv",
     instruction="每台样机一行, 从中文标签提取数值",
@@ -198,10 +259,10 @@ add("text/test_plan.txt", "text", "utf-8",
     cols_for_llm=["product", "samples", "cycle_hours", "cycles", "owner", "start"],
     rows=[["XX-3液压泵", "3", "12", "50", "王强", "2026年11月5日"]])
 
-XML_CASE = dict(name="text/records.xml", cls="text", encoding="utf-8", text=XML, fmt="text",
-                instruction="这是 XML 记录文件, 每条 record 一行, 提取 id/name/qty",
-                cols_for_llm=["id", "name", "qty"],
-                rows=[["1", "液压泵", "3"], ["2", "伺服阀", "5"]])
+UNPRESET_CASE = dict(name="text/fixed_width.txt", cls="text", encoding="utf-8", text=FIXED_WIDTH, fmt="text",
+                     instruction="这是定宽报表, 按列宽切分成 名称/数量/交期 三列, 每行一条",
+                     cols_for_llm=["name", "qty", "due"],
+                     rows=[["液压泵", "3", "2026-10-30"], ["伺服阀", "5", "2026-11-02"]])
 
 # ---------------------------------------------------------------- HTTP
 
@@ -310,10 +371,15 @@ def main():
         print(f"{flag} {r['name']:<28} {r.get('format','?'):<9} "
               f"cells {r.get('cell_hit',0)}/{r.get('cell_total',0)} {extra}", flush=True)
 
-    # 2-A1 的四类文本: Markdown 表格与键值对同属"表格类", 合并统计
+    # 2-A1 的四类文本: Markdown 表格与键值对同属"表格类"合并统计; YAML/XML 是加分项, 合并按"新格式"统计
+    def class_key(cls):
+        if cls in ("markdown", "kv"):
+            return "markdown+kv"
+        return "yaml+xml" if cls in ("yaml", "xml") else cls
+
     classes = {}
     for r in results:
-        key = "markdown+kv" if r["class"] in ("markdown", "kv") else r["class"]
+        key = class_key(r["class"])
         c = classes.setdefault(key, {"n": 0, "fmt": 0, "cells": 0, "hits": 0, "ok": 0})
         c["n"] += 1
         c["fmt"] += 1 if r.get("format_ok") else 0
@@ -322,8 +388,8 @@ def main():
         c["hits"] += r.get("cell_hit", 0)
 
     # 2-A1 识别率 ≥90%; 2-A2 结构化 100%, 半结构化/自由文本 ≥85%
-    fmt_min = {"csv": .9, "json": .9, "log": .9, "markdown+kv": .9}
-    cell_min = {"csv": 1.0, "json": 1.0, "markdown+kv": 1.0,
+    fmt_min = {"csv": .9, "json": .9, "log": .9, "markdown+kv": .9, "yaml+xml": 1.0}
+    cell_min = {"csv": 1.0, "json": 1.0, "markdown+kv": 1.0, "yaml+xml": 1.0,
                 "log": .85, "report": .85, "text": .85}
     failures = []
     print("\n类别           样本  格式识别   字段准确率   全部正确   门槛")
@@ -336,14 +402,15 @@ def main():
         print(f"{name:<14} {c['n']:>3}   {c['fmt']:>4}/{c['n']:<4}  {cacc:>9.1%}   "
               f"{c['ok']:>4}/{c['n']}   {'通过' if ok else '未通过'}")
 
-    xml = run_sample(XML_CASE)
-    print(f"\n2-C1 XML(未预置格式, 大模型生成代码): "
-          f"{'OK' if xml.get('ok') else 'FAIL'} rows={xml.get('row_count')} attempts={xml.get('attempts')}")
+    unpreset = run_sample(UNPRESET_CASE)
+    print(f"\n2-C1 未预置格式(定宽报表, 大模型生成代码): "
+          f"{'OK' if unpreset.get('ok') else 'FAIL'} rows={unpreset.get('row_count')} "
+          f"attempts={unpreset.get('attempts')}")
     print(f"2-B1 自动修复案例: 大模型重试路径由 tests/test_parse.py 覆盖; "
           f"本次自由文本最大尝试次数 {max([r.get('attempts', 0) for r in results] or [0])}")
 
     out = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ai": AI,
-           "classes": classes, "samples": results, "xml_c1": xml}
+           "classes": classes, "samples": results, "unpreset_c1": unpreset}
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
@@ -351,8 +418,8 @@ def main():
     failed = [r["name"] for r in results if not r.get("ok")]
     if failed:
         print("未逐格命中的样本:", ", ".join(failed))
-    if failures or not xml.get("ok"):
-        print("未达标:", ", ".join(failures + ([] if xml.get("ok") else ["xml-2-C1"])))
+    if failures or not unpreset.get("ok"):
+        print("未达标:", ", ".join(failures + ([] if unpreset.get("ok") else ["unpreset-2-C1"])))
         sys.exit(1)
 
 

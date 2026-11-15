@@ -1,6 +1,7 @@
-"""确定性解析器 (指标 2-A1/A2/A3): CSV / JSON / JSONL / 日志 / Markdown 表格 / 键值对。
+"""确定性解析器 (指标 2-A1/A2/A3): CSV / JSON / JSONL / YAML / XML / 日志 / Markdown 表格 / 键值对。
 
 结构化数据不走大模型 — 规则解析的准确率与稳定性都更高; 只有自由文本/未知格式才交给 LLM 生成代码。
+YAML 与 JSON 共用同一套"对象 → 表"规则; XML 与 YAML 配置树共用"路径-值"兜底, 保证同类结构同类结果。
 """
 from __future__ import annotations
 
@@ -9,6 +10,9 @@ import io
 import json
 import math
 import re
+import xml.etree.ElementTree as ElementTree
+
+import yaml
 
 from askdata.parse.detect import LOG_LINE
 
@@ -89,8 +93,8 @@ def _records_frame(records: list) -> dict:
     return _frame([f"col_{i + 1}" for i in range(width)], rows)
 
 
-def parse_json(text: str, meta: dict) -> dict:
-    obj = json.loads(text)
+def _object_frame(obj) -> dict:
+    """对象 → 表: 数组按记录, 包装对象按其中的记录数组, 其余按列或单行。"""
     if isinstance(obj, list):
         return _records_frame(obj)
     if isinstance(obj, dict):
@@ -106,9 +110,139 @@ def parse_json(text: str, meta: dict) -> dict:
     return _frame(["value"], [[obj]])
 
 
+def parse_json(text: str, meta: dict) -> dict:
+    return _object_frame(json.loads(text))
+
+
 def parse_jsonl(text: str, meta: dict) -> dict:
     records = [json.loads(ln.strip().rstrip(",")) for ln in text.splitlines() if ln.strip()]
     return _records_frame(records)
+
+
+# ---------------------------------------------------------------- YAML
+def _frame_of(f: dict, **extra) -> dict:
+    """把已有 frame 的附注 (如 root) 带过来, 再补新的说明字段。"""
+    keep = {k: v for k, v in f.items() if k not in ("columns", "rows", "row_count", "truncated")}
+    return _frame(f["columns"], f["rows"], **{**keep, **extra})
+
+
+def _tree_rows(node, prefix: str = "", sep: str = ".", rows: list | None = None) -> list:
+    """嵌套结构 → 路径/值 两列 (配置树兜底, 不丢字段)。"""
+    rows = [] if rows is None else rows
+    if isinstance(node, dict):
+        if not node:
+            rows.append([prefix, None])
+        for k, v in node.items():
+            _tree_rows(v, f"{prefix}{sep}{k}" if prefix else str(k), sep, rows)
+    elif isinstance(node, list):
+        if not node:
+            rows.append([prefix, None])
+        for i, v in enumerate(node):
+            _tree_rows(v, f"{prefix}[{i}]", sep, rows)
+    else:
+        rows.append([prefix, _cell(node)])
+    return rows
+
+
+def _has_records(obj) -> bool:
+    if isinstance(obj, list):
+        return bool(obj)
+    if isinstance(obj, dict):
+        return any(isinstance(v, list) and v for v in obj.values())
+    return True
+
+
+def parse_yaml(text: str, meta: dict) -> dict:
+    try:
+        docs = [d for d in list(yaml.safe_load_all(text)) if d is not None]
+    except yaml.YAMLError as e:
+        raise ParseError("parse.yaml_invalid", f"YAML 语法错误: {str(e).splitlines()[0]}") from None
+    if not docs:
+        raise ParseError("parse.empty", "YAML 没有内容")
+    if len(docs) > 1:
+        if all(isinstance(d, dict) for d in docs):
+            records = docs  # 每个文档一条记录
+        elif all(isinstance(d, list) and d and all(isinstance(x, dict) for x in d) for d in docs):
+            records = [x for d in docs for x in d]  # 每个文档是一批记录 → 汇总
+        else:
+            records = docs
+        return _frame_of(_records_frame(records), documents=len(docs))
+    doc = docs[0]
+    if isinstance(doc, dict) and not _has_records(doc):
+        return _frame(["path", "value"], _tree_rows(doc), shape="config_tree")
+    return _frame_of(_object_frame(doc), documents=1)
+
+
+# ---------------------------------------------------------------- XML
+def _local(tag: str) -> str:
+    """去掉命名空间, 列名只留元素名。"""
+    return tag.split("}", 1)[-1]
+
+
+def _xml_value(el) -> object:
+    kids = list(el)
+    if not kids:
+        return (el.text or "").strip() or None
+    out = {}
+    for k, v in el.attrib.items():
+        out[_local(k)] = v
+    for ch in kids:
+        name = _local(ch.tag)
+        val = _xml_value(ch)
+        if name in out:  # 同名子元素重复时汇成列表, 不覆盖
+            prev = out[name]
+            out[name] = (prev if isinstance(prev, list) else [prev]) + [val]
+        else:
+            out[name] = val
+    return out
+
+
+def _xml_record(el) -> dict:
+    rec = {_local(k): v for k, v in el.attrib.items()}
+    body = _xml_value(el)
+    if isinstance(body, dict):
+        for k, v in body.items():
+            rec.setdefault(k, v)
+    elif body is not None:
+        rec["value"] = body
+    return rec
+
+
+def _xml_tree_rows(el, prefix: str = "", rows: list | None = None) -> list:
+    rows = [] if rows is None else rows
+    path = f"{prefix}/{_local(el.tag)}"
+    for k, v in el.attrib.items():
+        rows.append([f"{path}@{_local(k)}", v])
+    kids = list(el)
+    if not kids:
+        rows.append([path, (el.text or "").strip() or None])
+        return rows
+    text = (el.text or "").strip()
+    if text:
+        rows.append([f"{path}#text", text])
+    for ch in kids:
+        _xml_tree_rows(ch, path, rows)
+    return rows
+
+
+def parse_xml(text: str, meta: dict) -> dict:
+    s = text.strip()
+    upper = s[:200000].upper()
+    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
+        raise ParseError("parse.xml_unsafe", "为防实体膨胀与外部实体引用, 不解析含 DOCTYPE/ENTITY 声明的 XML")
+    try:
+        root = ElementTree.fromstring(s)
+    except ElementTree.ParseError as e:
+        raise ParseError("parse.xml_invalid", f"XML 结构不合法: {e}") from None
+    groups: dict[str, list] = {}
+    for ch in root:
+        groups.setdefault(_local(ch.tag), []).append(ch)
+    reps = [(t, els) for t, els in groups.items() if len(els) > 1]
+    if reps:  # 重复的兄弟元素 = 记录行
+        tag, els = max(reps, key=lambda kv: len(kv[1]))
+        f = _records_frame([_xml_record(e) for e in els])
+        return _frame_of(f, root=f"{_local(root.tag)}/{tag}", shape="records")
+    return _frame(["path", "value"], _xml_tree_rows(root), root=_local(root.tag), shape="config_tree")
 
 
 # ---------------------------------------------------------------- 日志
@@ -178,8 +312,8 @@ def parse_kv(text: str, meta: dict) -> dict:
     return _frame(["key", "value"], rows)
 
 
-PARSERS = {"csv": parse_csv, "json": parse_json, "jsonl": parse_jsonl,
-           "log": parse_log, "markdown": parse_markdown, "kv": parse_kv}
+PARSERS = {"csv": parse_csv, "json": parse_json, "jsonl": parse_jsonl, "yaml": parse_yaml,
+           "xml": parse_xml, "log": parse_log, "markdown": parse_markdown, "kv": parse_kv}
 
 
 def parse(fmt: str, text: str, meta: dict | None = None) -> dict:

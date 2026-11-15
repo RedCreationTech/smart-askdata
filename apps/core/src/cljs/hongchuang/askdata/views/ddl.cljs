@@ -124,6 +124,14 @@
                ^{:key i}
                [:> ui/Tag {:color (if (:unique idx) "gold" "default")}
                 (str (str/join " + " (:columns idx)) (when (:unique idx) " · 唯一"))])))
+     (when (seq (:relationships ir))
+       (into [:div.ddl-meta [:span "图关系模型: "]]
+             (for [[i rel] (map-indexed vector (:relationships ir))]
+               ^{:key i}
+               [:> ui/Tag {:color "purple"}
+                (str (:from_label rel) " -[" (:type rel) "]→ " (:to_label rel)
+                     (when (seq (:properties rel))
+                       (str " · 属性 " (str/join ", " (:properties rel)))))])))
      [:div.ddl-statements
       (for [[i s] (map-indexed vector stmts)]
         ^{:key i} [:pre.ddl-sql-item s])]]))
@@ -192,6 +200,14 @@
                                    [:div
                                     [:div (str "耗时 " (:exec_ms result) " ms")]
                                     [readback-view (:readback result)]
+                                    (when-let [g (:governance result)]
+                                      [:div {:style {:marginTop 8}}
+                                       (if (:ok g)
+                                         [:> ui/Tag {:color "green"}
+                                          (str "已自动重扫并生成全量画像 · "
+                                               (get-in g [:profile :row_count] 0) " 行 · "
+                                               (get-in g [:profile :column_count] 0) " 列")]
+                                         [:> ui/Tag {:color "orange"} (:warning g)])])
                                     (when-not rb-ok
                                       [:div.ddl-warn "语句已在目标库执行, 但回读结果与 IR 不一致, 请人工核对。"])])}])]))
 

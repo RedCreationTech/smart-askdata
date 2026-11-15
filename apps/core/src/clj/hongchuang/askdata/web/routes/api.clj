@@ -73,8 +73,22 @@
                     [:content_base64 {:optional true} [:maybe :string]]
                     [:limit {:optional true} [:maybe :int]]
                     [:code :string] [:timeout_ms {:optional true} [:maybe :int]]])
+(def ParseExport [:map [:text {:optional true} [:maybe :string]]
+                       [:file_name {:optional true} [:maybe :string]]
+                       [:content_base64 {:optional true} [:maybe :string]]
+                       [:code {:optional true} [:maybe :string]]
+                       [:detected_format {:optional true} [:maybe :string]]
+                       [:output_format [:enum "csv" "json"]]
+                       [:timeout_ms {:optional true} [:maybe :int]]])
 (def ParseLoad [:map [:table :string] [:schema_name {:optional true} [:maybe :string]]
-                      [:columns [:vector :string]] [:rows [:vector [:vector :any]]]
+                      [:columns {:optional true} [:maybe [:vector :string]]]
+                      [:rows {:optional true} [:maybe [:vector [:vector :any]]]]
+                      [:text {:optional true} [:maybe :string]]
+                      [:file_name {:optional true} [:maybe :string]]
+                      [:content_base64 {:optional true} [:maybe :string]]
+                      [:code {:optional true} [:maybe :string]]
+                      [:detected_format {:optional true} [:maybe :string]]
+                      [:timeout_ms {:optional true} [:maybe :int]]
                       [:create {:optional true} [:maybe :boolean]]])
 (def FederationIn [:map
                    [:code :string] [:name :string]
@@ -137,8 +151,20 @@
                 [:from_id :string]
                 [:to_id :string]
                 [:max_depth {:optional true} [:maybe :int]]])
-(def GraphCommunities [:map
-                       [:datasource :string]
+(def GraphAllPaths [:map
+                    [:datasource :string]
+                    [:from_id :string]
+                    [:to_id :string]
+                    [:max_depth {:optional true} [:maybe :int]]
+                    [:max_paths {:optional true} [:maybe :int]]])
+(def GraphPatterns [:map
+                    [:datasource :string]
+                    [:limit {:optional true} [:maybe :int]]])
+(def GraphWriteback [:map
+                     [:datasource :string]
+                     [:patterns [:vector AnyMap]]
+                     [:confirm {:optional true} [:maybe :boolean]]])
+(def GraphCommunities [:map                       [:datasource :string]
                        [:label {:optional true} [:maybe :string]]
                        [:limit {:optional true} [:maybe :int]]
                        [:min_size {:optional true} [:maybe :int]]])
@@ -240,6 +266,11 @@
       ["/semantic/ontology/evolution" {:post {:parameters {:body [:map [:changes AnyMap]
                                                                          [:impacts {:optional true} [:vector AnyMap]]]}
                                                 :handler (h #'sm/ontology-evolution)}}]
+      ["/semantic/ontology/actions/:ref/execute"
+       {:post {:parameters {:body [:map
+                                  [:params {:optional true} [:maybe AnyMap]]
+                                  [:limit {:optional true} [:maybe :int]]]}
+               :handler (h #'sm/execute-ontology-action)}}]
       ["/semantic/structure" {:get {:handler (h #'sm/structure)}}]
       ["/admin/users" {:get {:handler (h #'adc/users)}
                        :post {:parameters {:body AnyMap} :handler (h #'adc/save-user)}}]
@@ -332,6 +363,7 @@
                                 :patch {:parameters {:body FederationPatch} :handler (h #'fedc/update-view)}
                                 :delete {:handler (h #'fedc/delete-view)}}]
       ["/federation/views/:id/query" {:post {:parameters {:body FederationViewQuery} :handler (h #'fedc/query-view)}}]
+      ["/federation/views/:id/publish" {:post {:parameters {:body PublishIn} :handler (h #'fedc/publish-view)}}]
       ["/federation/catalog" {:get {:handler (h #'fedc/catalog)}}]
       ["/federation/generate" {:post {:parameters {:body FederationGenerate} :handler (h #'fedc/generate)}}]
       ["/federation/validate" {:post {:parameters {:body FederationValidate} :handler (h #'fedc/validate-sql)}}]
@@ -342,8 +374,10 @@
       ["/graphmine/search" {:post {:parameters {:body GraphSearch} :handler (h #'gmc/search)}}]
       ["/graphmine/neighbors" {:post {:parameters {:body GraphNeighbors} :handler (h #'gmc/neighbors)}}]
       ["/graphmine/shortest-path" {:post {:parameters {:body GraphPath} :handler (h #'gmc/shortest-path)}}]
-      ["/graphmine/communities" {:post {:parameters {:body GraphCommunities} :handler (h #'gmc/communities)}}]
-      ["/graphmine/cypher" {:post {:parameters {:body GraphCypher} :handler (h #'gmc/run-cypher)}}]
+      ["/graphmine/all-paths" {:post {:parameters {:body GraphAllPaths} :handler (h #'gmc/all-paths)}}]
+      ["/graphmine/patterns" {:post {:parameters {:body GraphPatterns} :handler (h #'gmc/patterns)}}]
+      ["/graphmine/writeback" {:post {:parameters {:body GraphWriteback} :handler (h #'gmc/writeback)}}]
+      ["/graphmine/communities" {:post {:parameters {:body GraphCommunities} :handler (h #'gmc/communities)}}]      ["/graphmine/cypher" {:post {:parameters {:body GraphCypher} :handler (h #'gmc/run-cypher)}}]
       ;; 数据源 (05 §2.4)
       ["/datasources" {:get {:handler (h #'dsc/list-datasources)}
                        :post {:parameters {:body DatasourceIn} :handler (h #'dsc/create-datasource)}}]
@@ -363,6 +397,7 @@
       ["/parse/detect" {:post {:parameters {:body ParseInput} :handler (h #'dsc/parse-detect)}}]
       ["/parse/codegen" {:post {:parameters {:body ParseCodegen} :handler (h #'dsc/parse-codegen)}}]
       ["/parse/run" {:post {:parameters {:body ParseRun} :handler (h #'dsc/parse-run)}}]
+      ["/parse/export" {:post {:parameters {:body ParseExport} :handler (h #'dsc/parse-export)}}]
       ["/tables/:id" {:get {:handler (h #'dsc/table)}}]
       ["/tables/:id/sample" {:get {:handler (h #'dsc/sample)}}]
       ["/tables/:id/profile" {:post {:handler (h #'dsc/profile)}}]
@@ -388,6 +423,13 @@
                          :delete {:handler (h #'plc/delete-pipeline)}}]
       ["/pipelines/:id/preview" {:post {:parameters {:body PipelinePreview} :handler (h #'plc/preview)}}]
       ["/pipelines/:id/run" {:post {:parameters {:body PipelineRun} :handler (h #'plc/run-saved)}}]
+      ["/pipelines/:id/schedule" {:get {:handler (h #'plc/get-schedule)}
+                                   :put {:parameters {:body [:map
+                                                            [:interval_minutes :int]
+                                                            [:params {:optional true} [:maybe AnyMap]]
+                                                            [:enabled {:optional true} [:maybe :boolean]]]}
+                                         :handler (h #'plc/save-schedule)}
+                                   :delete {:handler (h #'plc/delete-schedule)}}]
       ["/pipelines/:id/publish" {:post {:parameters {:body PublishIn} :handler (h #'plc/publish)}}]
       ["/data-apis" {:get {:handler (h #'plc/list-apis)}}]
       ["/data-apis/:id" {:get {:handler (h #'plc/get-api)}

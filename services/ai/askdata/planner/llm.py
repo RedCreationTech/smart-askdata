@@ -123,10 +123,13 @@ def from_env() -> Optional[LLMClient]:
         return None
     key = os.environ.get("ASKDATA_LLM_API_KEY", "")
     model = os.environ.get("ASKDATA_LLM_MODEL", "")
+    timeout = float(os.environ.get("ASKDATA_LLM_TIMEOUT", "60"))
     if provider == "openai":
-        return OpenAICompatible(os.environ.get("ASKDATA_LLM_BASE_URL", "https://api.openai.com/v1"), key, model)
+        return OpenAICompatible(os.environ.get("ASKDATA_LLM_BASE_URL", "https://api.openai.com/v1"),
+                                key, model, timeout=timeout)
     if provider == "anthropic":
-        return Anthropic(key, model, os.environ.get("ASKDATA_LLM_BASE_URL", "https://api.anthropic.com"))
+        return Anthropic(key, model, os.environ.get("ASKDATA_LLM_BASE_URL", "https://api.anthropic.com"),
+                         timeout=timeout)
     raise ValueError(f"未知的 ASKDATA_LLM_PROVIDER: {provider}")
 
 

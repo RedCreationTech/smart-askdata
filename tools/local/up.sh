@@ -216,6 +216,14 @@ elif [ -z "${HF_ENDPOINT:-}" ] && ! curl -s -m 5 -o /dev/null https://huggingfac
 fi
 ok "Python 依赖已安装"
 
+# 靶实例测试数据: 5 个方言库各 10+ 张表 (达梦/金仓走真实方言 DDL), 另含 SQLite 与达梦只读账号。
+# 幂等: 已存在的表跳过, 达梦只读授权每次补一遍。
+if [ "$USE_DOCKER" = 1 ] && [ "${SKIP_ZZ:-0}" != 1 ]; then
+  say "灌入数据源靶实例测试数据 (demo/generate_sources.py, 首次约 1–3 分钟)"
+  "$VENV/bin/python" demo/generate_sources.py || die "靶实例数据初始化失败 (可 SKIP_ZZ=1 跳过)"
+  ok "靶实例测试数据就绪 (eam/wms/lims/srm/trace + SQLite)"
+fi
+
 say "初始化 Demo 图数据 (Neo4j :$NEO4J_PORT)"
 if NEO4J_URI="bolt://127.0.0.1:$NEO4J_PORT" NEO4J_USER=neo4j NEO4J_PASSWORD="$NEO4J_PASSWORD" \
    "$VENV/bin/python" demo/generate_graph.py > "$RUN/graph.log" 2>&1; then
@@ -235,6 +243,11 @@ if [ -n "${DEEPSEEK_API_KEY:-}" ] && [ -z "${ASKDATA_LLM_PROVIDER:-}" ]; then
   export ASKDATA_LLM_PROVIDER=openai ASKDATA_LLM_BASE_URL=https://api.deepseek.com/v1 ASKDATA_LLM_MODEL=deepseek-chat
   export ASKDATA_LLM_API_KEY="$DEEPSEEK_API_KEY"
 fi
+
+say "准备 4-C1 万行级基准表 (独立于业务演示表, 幂等)"
+PG_SUPER_PASSWORD="$PG_SUPER_PASSWORD" MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" \
+  "$VENV/bin/python" "$ROOT/tools/seed_perf_volume.py"
+ok "4-C1 基准表就绪"
 
 say "启动 AI Plane (127.0.0.1:$AI_PORT)"
 # 注意: cd 与 nohup 分开写 (cd x && nohup … & 会把整个列表放到子 shell 里, $! 就不是 uvicorn 的 pid)
@@ -290,9 +303,22 @@ WHERE code = 'kg';
 SQL
 ok "Core 已启动, Demo 语义模型与账号已就绪"
 
+# 异构数据源登记: eam/wms/trace/lims/lims_ddl/srm, 按 code 幂等; 缺失才建, 建完逐个测试连接并首扫。
+if [ "$USE_DOCKER" = 1 ] && [ "${SKIP_ZZ:-0}" != 1 ]; then
+  say "登记异构数据源并首次扫描 (eam/wms/trace/lims/lims_ddl/srm)"
+  "$VENV/bin/python" tools/local/seed_sources.py --base "http://127.0.0.1:$CORE_PORT" \
+    || die "数据源登记/连接测试失败, 见上方输出与 $RUN/seed-sources.json"
+  ok "异构数据源已登记"
+fi
+
 # ---------------------------------------------------------------- 完成
 LLM=$(printf '%s' "$AI_HEALTH" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print(d.get("llm") or "")' 2>/dev/null || true)
 EMB=$(printf '%s' "$AI_HEALTH" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print(d.get("embedding") or "")' 2>/dev/null || true)
+if [ "$USE_DOCKER" = 1 ] && [ "${SKIP_ZZ:-0}" != 1 ]; then
+  ZZ_NOTE=" · eam wms lims lims_ddl srm (验收靶实例)"
+else
+  ZZ_NOTE=""
+fi
 cat <<EOF
 
   红创智能问数已在本机运行:  http://localhost:$CORE_PORT
@@ -303,8 +329,10 @@ cat <<EOF
 
   大模型:   ${LLM:-未配置 (规则规划; 设置 DEEPSEEK_API_KEY 后重新运行 up.sh 即可启用)}
   向量模型: ${EMB:-未启用 (只用关键词检索)}
+  数据源:   erp mes qms kg (Demo)${ZZ_NOTE:-}
   知识库 Demo 资料: $ROOT/demo/kb/ (在 “数据接入 → 知识库” 上传)
 
+  自检:  tools/local/verify.sh          (smoke; --full 跑全量验收)
   日志:  $RUN/core.log  $RUN/ai.log
   停止:  tools/local/down.sh        (数据保留; --purge 连数据库一起删除)
   REPL:  nREPL 127.0.0.1:$APP_NREPL_PORT (Core 进程内)

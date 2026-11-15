@@ -1,0 +1,769 @@
+{
+  "at": "2026-10-28T07:23:31+00:00",
+  "ai": "http://127.0.0.1:8110",
+  "classes": {
+    "csv": {
+      "n": 6,
+      "fmt": 6,
+      "cells": 37,
+      "hits": 37,
+      "ok": 6
+    },
+    "json": {
+      "n": 6,
+      "fmt": 6,
+      "cells": 29,
+      "hits": 29,
+      "ok": 6
+    },
+    "log": {
+      "n": 6,
+      "fmt": 6,
+      "cells": 74,
+      "hits": 74,
+      "ok": 6
+    },
+    "markdown+kv": {
+      "n": 6,
+      "fmt": 6,
+      "cells": 32,
+      "hits": 32,
+      "ok": 6
+    },
+    "yaml+xml": {
+      "n": 9,
+      "fmt": 9,
+      "cells": 58,
+      "hits": 58,
+      "ok": 9
+    },
+    "report": {
+      "n": 2,
+      "fmt": 2,
+      "cells": 25,
+      "hits": 25,
+      "ok": 2
+    },
+    "text": {
+      "n": 2,
+      "fmt": 2,
+      "cells": 11,
+      "hits": 10,
+      "ok": 1
+    }
+  },
+  "samples": [
+    {
+      "name": "csv/basic.csv",
+      "class": "csv",
+      "expected_format": "csv",
+      "format": "csv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 9,
+      "cell_total": 9,
+      "ok": true
+    },
+    {
+      "name": "csv/dirty_bom_crlf.csv",
+      "class": "csv",
+      "expected_format": "csv",
+      "format": "csv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "编号",
+        "名称",
+        "数量"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "csv/gbk.csv",
+      "class": "csv",
+      "expected_format": "csv",
+      "format": "csv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "编号",
+        "名称",
+        "部门"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "csv/semicolon.csv",
+      "class": "csv",
+      "expected_format": "csv",
+      "format": "csv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "city",
+        "temp"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "csv/tab.tsv",
+      "class": "csv",
+      "expected_format": "csv",
+      "format": "csv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "line",
+        "station",
+        "output"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "csv/quoted_newline.csv",
+      "class": "csv",
+      "expected_format": "csv",
+      "format": "csv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "remark"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 4,
+      "cell_total": 4,
+      "ok": true
+    },
+    {
+      "name": "json/array.json",
+      "class": "json",
+      "expected_format": "json",
+      "format": "json",
+      "confidence": 0.99,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "name",
+        "score"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "json/missing_keys.json",
+      "class": "json",
+      "expected_format": "json",
+      "format": "json",
+      "confidence": 0.99,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "ok",
+        "note"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "json/wrapped.json",
+      "class": "json",
+      "expected_format": "json",
+      "format": "json",
+      "confidence": 0.99,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "qty"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 4,
+      "cell_total": 4,
+      "ok": true
+    },
+    {
+      "name": "json/scalars.json",
+      "class": "json",
+      "expected_format": "json",
+      "format": "json",
+      "confidence": 0.99,
+      "format_ok": true,
+      "columns": [
+        "col_1"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 3,
+      "cell_total": 3,
+      "ok": true
+    },
+    {
+      "name": "json/jsonl.jsonl",
+      "class": "json",
+      "expected_format": "jsonl",
+      "format": "jsonl",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "qty"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "json/jsonl_trailing_comma.jsonl",
+      "class": "json",
+      "expected_format": "jsonl",
+      "format": "jsonl",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "name"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 4,
+      "cell_total": 4,
+      "ok": true
+    },
+    {
+      "name": "log/app.log",
+      "class": "log",
+      "expected_format": "log",
+      "format": "log",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "timestamp",
+        "level",
+        "job",
+        "status",
+        "err",
+        "message"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 12,
+      "cell_total": 12,
+      "ok": true
+    },
+    {
+      "name": "log/chinese.log",
+      "class": "log",
+      "expected_format": "log",
+      "format": "log",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "timestamp",
+        "level",
+        "模块",
+        "任务",
+        "说明"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 10,
+      "cell_total": 10,
+      "ok": true
+    },
+    {
+      "name": "log/http.log",
+      "class": "log",
+      "expected_format": "log",
+      "format": "log",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "timestamp",
+        "level",
+        "path",
+        "status",
+        "cost_ms",
+        "message"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 12,
+      "cell_total": 12,
+      "ok": true
+    },
+    {
+      "name": "log/audit.log",
+      "class": "log",
+      "expected_format": "log",
+      "format": "log",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "timestamp",
+        "level",
+        "user",
+        "action",
+        "rows",
+        "message"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 12,
+      "cell_total": 12,
+      "ok": true
+    },
+    {
+      "name": "log/crlf_blank.log",
+      "class": "log",
+      "expected_format": "log",
+      "format": "log",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "timestamp",
+        "level",
+        "step",
+        "total",
+        "message"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 10,
+      "cell_total": 10,
+      "ok": true
+    },
+    {
+      "name": "log/mixed_levels.log",
+      "class": "log",
+      "expected_format": "log",
+      "format": "log",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "timestamp",
+        "level",
+        "stage",
+        "retries",
+        "err",
+        "message"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 18,
+      "cell_total": 18,
+      "ok": true
+    },
+    {
+      "name": "md/basic.md",
+      "class": "markdown",
+      "expected_format": "markdown",
+      "format": "markdown",
+      "confidence": 0.93,
+      "format_ok": true,
+      "columns": [
+        "物料",
+        "数量",
+        "库位"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "md/align.md",
+      "class": "markdown",
+      "expected_format": "markdown",
+      "format": "markdown",
+      "confidence": 0.93,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "name",
+        "score"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "md/escaped_pipe.md",
+      "class": "markdown",
+      "expected_format": "markdown",
+      "format": "markdown",
+      "confidence": 0.93,
+      "format_ok": true,
+      "columns": [
+        "名称",
+        "规格"
+      ],
+      "row_count": 1,
+      "columns_ok": true,
+      "cell_hit": 2,
+      "cell_total": 2,
+      "ok": true
+    },
+    {
+      "name": "kv/basic.kv",
+      "class": "kv",
+      "expected_format": "kv",
+      "format": "kv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "key",
+        "value"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "kv/bullets.kv",
+      "class": "kv",
+      "expected_format": "kv",
+      "format": "kv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "key",
+        "value"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "kv/equals.kv",
+      "class": "kv",
+      "expected_format": "kv",
+      "format": "kv",
+      "confidence": 0.9,
+      "format_ok": true,
+      "columns": [
+        "key",
+        "value"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "yaml/records.yaml",
+      "class": "yaml",
+      "expected_format": "yaml",
+      "format": "yaml",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "batch_no",
+        "product",
+        "qty",
+        "note"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 8,
+      "cell_total": 8,
+      "ok": true
+    },
+    {
+      "name": "yaml/chinese_keys.yaml",
+      "class": "yaml",
+      "expected_format": "yaml",
+      "format": "yaml",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "批次号",
+        "数量",
+        "备注"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "yaml/config_tree.yaml",
+      "class": "yaml",
+      "expected_format": "yaml",
+      "format": "yaml",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "path",
+        "value"
+      ],
+      "row_count": 5,
+      "columns_ok": true,
+      "cell_hit": 10,
+      "cell_total": 10,
+      "ok": true
+    },
+    {
+      "name": "yaml/gbk.yaml",
+      "class": "yaml",
+      "expected_format": "yaml",
+      "format": "yaml",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "批次号",
+        "数量",
+        "备注"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "yaml/bom_crlf.yml",
+      "class": "yaml",
+      "expected_format": "yaml",
+      "format": "yaml",
+      "confidence": 0.95,
+      "format_ok": true,
+      "columns": [
+        "批次号",
+        "数量",
+        "备注"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "xml/records.xml",
+      "class": "xml",
+      "expected_format": "xml",
+      "format": "xml",
+      "confidence": 0.97,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "xml/namespaced.xml",
+      "class": "xml",
+      "expected_format": "xml",
+      "format": "xml",
+      "confidence": 0.97,
+      "format_ok": true,
+      "columns": [
+        "code",
+        "item"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 4,
+      "cell_total": 4,
+      "ok": true
+    },
+    {
+      "name": "xml/config_tree.xml",
+      "class": "xml",
+      "expected_format": "xml",
+      "format": "xml",
+      "confidence": 0.97,
+      "format_ok": true,
+      "columns": [
+        "path",
+        "value"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "xml/gbk.xml",
+      "class": "xml",
+      "expected_format": "xml",
+      "format": "xml",
+      "confidence": 0.97,
+      "format_ok": true,
+      "columns": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    },
+    {
+      "name": "text/trial_report.txt",
+      "class": "report",
+      "expected_format": "kv",
+      "format": "kv",
+      "confidence": 0.76,
+      "format_ok": true,
+      "attempts": 1,
+      "fixed": false,
+      "code_lines": 37,
+      "columns": [
+        "seq",
+        "sample_no",
+        "max_temp",
+        "hours",
+        "result"
+      ],
+      "row_count": 3,
+      "columns_ok": true,
+      "cell_hit": 15,
+      "cell_total": 15,
+      "ok": true
+    },
+    {
+      "name": "text/fault_report.txt",
+      "class": "report",
+      "expected_format": "kv",
+      "format": "kv",
+      "confidence": 0.83,
+      "format_ok": true,
+      "attempts": 2,
+      "fixed": true,
+      "code_lines": 32,
+      "columns": [
+        "fault_no",
+        "product",
+        "phenomenon",
+        "cause",
+        "action"
+      ],
+      "row_count": 2,
+      "columns_ok": true,
+      "cell_hit": 10,
+      "cell_total": 10,
+      "ok": true
+    },
+    {
+      "name": "text/complaint.txt",
+      "class": "text",
+      "expected_format": "text",
+      "format": "text",
+      "confidence": 0.5,
+      "format_ok": true,
+      "attempts": 1,
+      "fixed": false,
+      "code_lines": 29,
+      "columns": [
+        "date",
+        "reporter",
+        "cause",
+        "owner",
+        "due"
+      ],
+      "row_count": 1,
+      "columns_ok": true,
+      "cell_hit": 4,
+      "cell_total": 5,
+      "ok": false
+    },
+    {
+      "name": "text/test_plan.txt",
+      "class": "text",
+      "expected_format": "text",
+      "format": "text",
+      "confidence": 0.5,
+      "format_ok": true,
+      "attempts": 1,
+      "fixed": false,
+      "code_lines": 37,
+      "columns": [
+        "product",
+        "samples",
+        "cycle_hours",
+        "cycles",
+        "owner",
+        "start"
+      ],
+      "row_count": 1,
+      "columns_ok": true,
+      "cell_hit": 6,
+      "cell_total": 6,
+      "ok": true
+    }
+  ],
+  "unpreset_c1": {
+    "name": "text/fixed_width.txt",
+    "class": "text",
+    "expected_format": "text",
+    "format": "text",
+    "confidence": 0.5,
+    "format_ok": true,
+    "attempts": 1,
+    "fixed": false,
+    "code_lines": 32,
+    "columns": [
+      "name",
+      "qty",
+      "due"
+    ],
+    "row_count": 2,
+    "columns_ok": true,
+    "cell_hit": 6,
+    "cell_total": 6,
+    "ok": true
+  }
+}

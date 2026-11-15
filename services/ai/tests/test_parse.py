@@ -28,6 +28,50 @@ FREE_TEXT = """一、试验目的
 二、试验结果
 1 号样机运行 72 小时无故障, 2 号样机第 30 小时出现温度异常。
 """
+YAML_RECORDS = """# 产线批次清单
+batches:
+  - batch_no: B25010001
+    product: 液压泵
+    qty: 3
+    note: "含, 逗号"
+  - batch_no: B25010002
+    product: 伺服阀
+    qty: 5
+"""
+YAML_LIST = """- batch_no: B25010001
+  qty: 3
+- batch_no: B25010002
+  qty: 5
+"""
+YAML_CONFIG = """service:
+  name: 智治引擎
+  limits:
+    cpu: 2
+    mem: 4G
+  features:
+    - federation
+    - graphmine
+"""
+YAML_MULTI_DOC = """- id: 1
+  name: 甲
+---
+- id: 2
+  name: 乙
+"""
+XML_RECORDS = """<?xml version="1.0" encoding="UTF-8"?>
+<records>
+  <record id="1"><name>液压泵</name><qty>3</qty></record>
+  <record id="2"><name>伺服阀</name><qty>5</qty></record>
+</records>
+"""
+XML_NAMESPACED = """<ns:batchList xmlns:ns="http://x.example/p">
+  <ns:batch code="B1"><ns:item>甲</ns:item><ns:item>乙</ns:item></ns:batch>
+  <ns:batch code="B2"><ns:item>丙</ns:item></ns:batch>
+</ns:batchList>
+"""
+XML_CONFIG = '<config><server host="10.0.0.1"><port>8080</port><tls>true</tls></server></config>'
+XML_BROKEN = "<records><record>a</record>"
+XML_WITH_DTD = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x "y">]><r><a>1</a><a>2</a></r>'
 
 
 # ============================================================================ 识别
@@ -35,6 +79,16 @@ FREE_TEXT = """一、试验目的
     (CSV_DIRTY, "csv"),
     (JSON_TEXT, "json"),
     (JSONL_TEXT, "jsonl"),
+    (YAML_RECORDS, "yaml"),
+    (YAML_LIST, "yaml"),
+    (YAML_CONFIG, "yaml"),
+    (YAML_MULTI_DOC, "yaml"),
+    (XML_RECORDS, "xml"),
+    (XML_NAMESPACED, "xml"),
+    (XML_CONFIG, "xml"),
+    (XML_BROKEN, "text"),      # 结构不合法 → 不认领, 留给大模型
+    (XML_WITH_DTD, "text"),    # 含 DTD/实体声明 → 不认领也不执行
+    (KV_TEXT, "kv"),           # 平铺 key: value 仍走键值对, 不被 YAML 抢走
     (LOG_TEXT, "log"),
     (MD_TEXT, "markdown"),
     (KV_TEXT, "kv"),
@@ -97,6 +151,75 @@ def test_kv_pairs():
     assert out["columns"] == ["key", "value"]
     assert ["设备编号", "ZZ-001"] in out["rows"]
     assert out["row_count"] == 3
+
+
+def test_yaml_wrapper_list_of_records():
+    out = builtin.parse("yaml", YAML_RECORDS)
+    assert out["columns"] == ["batch_no", "product", "qty", "note"]
+    assert out["rows"][0] == ["B25010001", "液压泵", 3, "含, 逗号"]
+    assert out["rows"][1][3] is None
+    assert out["root"] == "batches" and out["requires_llm"] is False
+
+
+def test_yaml_top_level_list():
+    out = builtin.parse("yaml", YAML_LIST)
+    assert out["columns"] == ["batch_no", "qty"]
+    assert out["row_count"] == 2
+
+
+def test_yaml_config_tree_becomes_path_value():
+    out = builtin.parse("yaml", YAML_CONFIG)
+    assert out["columns"] == ["path", "value"]
+    assert ["service.limits.cpu", 2] in out["rows"]
+    assert ["service.features[1]", "graphmine"] in out["rows"]
+
+
+def test_yaml_multi_document():
+    det = detect.detect(YAML_MULTI_DOC)
+    assert det["meta"]["documents"] == 2
+    out = builtin.parse("yaml", YAML_MULTI_DOC)
+    assert out["columns"] == ["id", "name"] and out["row_count"] == 2
+
+
+def test_yaml_broken_syntax_is_not_claimed():
+    broken = "batches:\n  - a: 1\n   - b: 2\n"  # 缩进不齐, YAML 解析不了
+    assert detect.detect(broken)["format"] != "yaml"  # 退回 kv, 而不是冒充 YAML
+    with pytest.raises(builtin.ParseError) as e:
+        builtin.parse("yaml", broken)
+    assert e.value.code == "parse.yaml_invalid"
+
+
+def test_xml_records_from_repeated_siblings():
+    out = builtin.parse("xml", XML_RECORDS)
+    assert out["columns"] == ["id", "name", "qty"]
+    assert out["rows"] == [["1", "液压泵", "3"], ["2", "伺服阀", "5"]]
+    assert out["root"] == "records/record" and out["shape"] == "records"
+
+
+def test_xml_namespace_stripped_and_repeated_children_kept():
+    out = builtin.parse("xml", XML_NAMESPACED)
+    assert out["columns"] == ["code", "item"]
+    assert out["rows"][0] == ["B1", '["甲", "乙"]']
+    assert out["rows"][1] == ["B2", "丙"]
+
+
+def test_xml_config_tree_becomes_path_value():
+    out = builtin.parse("xml", XML_CONFIG)
+    assert out["columns"] == ["path", "value"]
+    assert ["/config/server@host", "10.0.0.1"] in out["rows"]
+    assert ["/config/server/port", "8080"] in out["rows"]
+
+
+def test_xml_dtd_is_refused_not_executed():
+    with pytest.raises(builtin.ParseError) as e:
+        builtin.parse("xml", XML_WITH_DTD)
+    assert e.value.code == "parse.xml_unsafe"
+
+
+def test_xml_broken_structure_reports_parse_error():
+    with pytest.raises(builtin.ParseError) as e:
+        builtin.parse("xml", XML_BROKEN)
+    assert e.value.code == "parse.xml_invalid"
 
 
 def test_csv_missing_values_and_uneven_rows():
@@ -256,3 +379,36 @@ def test_http_load_unconfigured(client):
                     json={"datasource": "nope", "table": "t", "columns": ["a"], "rows": [["1"]]})
     assert r.status_code == 502
     assert r.json()["error"]["code"] == "datasource.not_configured"
+
+
+def test_http_load_reparses_original_input_instead_of_preview_rows(client, monkeypatch):
+    """回归：页面只预览 1000 行时，入库仍必须使用原始输入的全部行。"""
+    from askdata import app as appmod
+
+    captured = {}
+
+    def fake_load(_conns, _datasource, table, columns, rows, **_kwargs):
+        captured.update(table=table, columns=columns, rows=rows)
+        return {"inserted": len(rows), "table": table, "schema": "public", "total_rows": len(rows)}
+
+    monkeypatch.setattr(appmod.parse_load, "load", fake_load)
+    text = "id,name\n" + "".join(f"{i},item-{i}\n" for i in range(1505))
+    r = client.post("/internal/v1/parse/load", headers=H,
+                    json={"datasource": "erp", "table": "full_import", "text": text,
+                          "columns": ["id", "name"], "create": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["inserted"] == 1505
+    assert r.json()["parse"] == {"mode": "builtin", "format": "csv", "file_name": None,
+                                   "parsed_rows": 1505, "full_parse": True}
+    assert len(captured["rows"]) == 1505 and captured["rows"][-1] == ["1504", "item-1504"]
+
+
+def test_http_export_reparses_all_rows(client):
+    text = "id,name\n" + "".join(f"{i},item-{i}\n" for i in range(1205))
+    r = client.post("/internal/v1/parse/export", headers=H,
+                    json={"text": text, "output_format": "json"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["row_count"] == 1205 and body["file_name"] == "parsed_data.json"
+    records = json.loads(body["content"])
+    assert len(records) == 1205 and records[-1] == {"id": "1204", "name": "item-1204"}

@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-10-27T17:19:44.134Z",
+  "ran_at": "2026-10-28T06:37:37.509Z",
   "base": "http://127.0.0.1:3110",
   "pass": 16,
   "total": 16,
@@ -15,12 +15,7 @@
       "name": "ontology.action_draft",
       "ok": true,
       "detail": {
-        "existed": false,
-        "status": 201,
-        "body": {
-          "ref": "action.alert_deviation",
-          "revision": 1
-        }
+        "existed": true
       }
     },
     {
@@ -28,8 +23,8 @@
       "ok": true,
       "detail": {
         "stats": [
-          "业务实体\n18",
-          "实体关系\n13",
+          "业务实体\n25",
+          "实体关系\n23",
           "数据集覆盖\n100%",
           "维度覆盖\n100%"
         ]
@@ -51,7 +46,7 @@
       "name": "profile.full_table",
       "ok": true,
       "detail": {
-        "text": "全表统计完成 · 14,646 行 · 6 列 · 73 ms\n空值率、基数、范围和高频值均由数据源端全量聚合，不是 200 行抽样估算。"
+        "text": "全表统计完成 · 14,646 行 · 6 列 · 69 ms\n空值率、基数、范围和高频值均由数据源端全量聚合，不是 200 行抽样估算。"
       }
     },
     {

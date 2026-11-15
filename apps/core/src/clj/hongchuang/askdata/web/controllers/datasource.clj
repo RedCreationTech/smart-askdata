@@ -113,6 +113,12 @@
   (guarded deps req "model.edit"
     (fn [u] (http/ok (ds/parse-run deps u (get-in req [:parameters :body]))))))
 
+(defn parse-export
+  "全量解析并导出 CSV/JSON。"
+  [deps req]
+  (guarded deps req "model.edit"
+    (fn [u] (http/ok (ds/parse-export deps u (get-in req [:parameters :body]))))))
+
 (defn parse-load
   "解析结果写入数据源: 需要 datasource.manage; create=true 才能自动建表。"
   [deps req]

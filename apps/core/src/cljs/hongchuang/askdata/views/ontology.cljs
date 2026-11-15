@@ -59,6 +59,30 @@
    {:db (-> db (assoc-in [:ontology :saving?] false) (assoc-in [:ontology :bootstrapping?] false))
     :toast [:error (get-in e [:error :message] "操作失败")]}))
 
+(rf/reg-event-fx
+ ::execute-action
+ (fn [{:keys [db]} [_ ref]]
+   {:db (assoc-in db [:ontology :executing] ref)
+    :http {:method "POST" :url (str "/semantic/ontology/actions/" (js/encodeURIComponent ref) "/execute")
+           :body {:params {} :limit 200}
+           :on-ok [::action-executed ref] :on-err [::action-failed]}}))
+
+(rf/reg-event-fx
+ ::action-executed
+ (fn [{:keys [db]} [_ ref out]]
+   {:db (-> db (assoc-in [:ontology :executing] nil)
+            (assoc-in [:ontology :action-result] out))
+    :toast [:success (str "动作 " ref " 已执行，返回 " (get-in out [:result :row_count] 0) " 行")]}))
+
+(rf/reg-event-fx
+ ::action-failed
+ (fn [{:keys [db]} [_ e]]
+   {:db (assoc-in db [:ontology :executing] nil)
+    :toast [:error (get-in e [:error :message] "动作执行失败")]}))
+
+(rf/reg-event-db ::dismiss-action-result
+                 (fn [db _] (assoc-in db [:ontology :action-result] nil)))
+
 (defn- csv [xs] (str/join "," xs))
 (defn- split-csv [s] (vec (remove str/blank? (map str/trim (str/split (or s "") #",")))))
 (defn- value [e] (.. e -target -value))
@@ -116,7 +140,7 @@
     [:> ui/Input {:value (:via definition)
                   :onChange #(swap! editor assoc-in [:definition :via] (not-empty (value %)))}]]])
 
-(defn- action-fields [definition]
+(defn- action-fields [definition pipelines]
   [:<>
    [:> ui/FormItem {:label "作用实体" :required true}
     [:> ui/Input {:value (:entity definition) :onChange #(swap! editor assoc-in [:definition :entity] (value %))}]]
@@ -127,11 +151,17 @@
    [:> ui/FormItem {:label "关联指标" :extra "可选 metric.*"}
     [:> ui/Input {:value (:metric definition)
                   :onChange #(swap! editor assoc-in [:definition :metric] (not-empty (value %)))}]]
+   [:> ui/FormItem {:label "执行编排" :extra "绑定后可从本体页真实执行；权限、行列策略和审计沿用编排链路"}
+    [:> ui/Select {:allowClear true :value (:pipeline_id definition) :style {:width "100%"}
+                   :placeholder "选择已保存的低代码编排"
+                   :options (clj->js (map (fn [p] {:value (:id p)
+                                                   :label (str (:name p) " · " (:code p))}) pipelines))
+                   :onChange #(swap! editor assoc-in [:definition :pipeline_id] %)}]]
    [:> ui/FormItem {:label "说明"}
     [:> ui/TextArea {:rows 2 :value (:description definition)
                      :onChange #(swap! editor assoc-in [:definition :description] (value %))}]]])
 
-(defn- editor-modal [saving?]
+(defn- editor-modal [saving? pipelines]
   (when-let [{:keys [kind definition] :as state} @editor]
     [:> ui/Modal {:open true :title (str (if (:revision state) "编辑" "新建") (kind-labels kind))
                   :okText "保存草稿" :confirmLoading saving? :destroyOnHidden true
@@ -144,7 +174,7 @@
       (case kind
         "entity" [entity-fields definition]
         "entity_relationship" [relation-fields definition]
-        "action" [action-fields definition]
+        "action" [action-fields definition pipelines]
         nil)]]))
 
 (defn- coverage-card [title {:keys [covered total ratio missing]}]
@@ -155,7 +185,7 @@
    (when (seq missing)
      [:div {:style {:marginTop 8}} (for [x (take 4 missing)] ^{:key x} [:> ui/Tag {} x])])])
 
-(defn- object-table [objects]
+(defn- object-table [objects executing]
   (let [rows (map-indexed #(assoc %2 :key %1) objects)]
     [:> ui/Table
      {:size "small" :pagination #js {:pageSize 8} :dataSource (clj->js rows)
@@ -167,12 +197,19 @@
                  {:title "状态" :dataIndex "status" :width 90
                   :render (fn [v] (ui/el [:> ui/Tag {:color (if (= v "draft") "gold" "default")} v]))}
                  {:title "版本" :dataIndex "revision" :width 70}
-                 {:title "操作" :key "actions" :width 90
+                 {:title "操作" :key "actions" :width 170
                   :render (fn [_ row] (let [x (js->clj row :keywordize-keys true)]
-                                        (ui/el [:> ui/Button {:size "small" :onClick #(open-edit! x)} "编辑"]))) }])}]))
+                                        (ui/el
+                                         [:> ui/Space {:size 4}
+                                          (when (and (= "action" (:kind x))
+                                                     (get-in x [:definition :pipeline_id]))
+                                            [:> ui/Button {:size "small" :type "primary"
+                                                           :loading (= executing (:ref x))
+                                                           :onClick #(rf/dispatch [::execute-action (:ref x)])} "执行"])
+                                          [:> ui/Button {:size "small" :onClick #(open-edit! x)} "编辑"]]))) }])}]))
 
 (defn page []
-  (let [{:keys [loading? error objects candidates health bootstrapping? saving?]} @(rf/subscribe [::state])]
+  (let [{:keys [loading? error objects candidates health pipelines bootstrapping? saving? executing action-result]} @(rf/subscribe [::state])]
     [:div.page
      [:> ui/Card
       {:title "动态业务本体"
@@ -203,5 +240,11 @@
           [:> ui/Button {:icon (ui/i :plus) :onClick #(open-new! "action")} "新建动作"]
           (when (seq (:cross_source_relationships health))
             [:> ui/Tag {:color "cyan"} (str "跨源关系 " (count (:cross_source_relationships health)) " 条")])]
-         [object-table objects]])]
-     [editor-modal saving?]]))
+         (when action-result
+           [:> ui/Alert {:type "success" :showIcon true :closable true :style {:marginBottom 12}
+                         :title (str "动作已执行 · " (get-in action-result [:result :row_count] 0) " 行")
+                         :description (str "耗时 " (get-in action-result [:result :elapsed_ms] 0)
+                                           " ms；执行记录已进入审计日志。")
+                         :onClose #(rf/dispatch [::dismiss-action-result])}])
+         [object-table objects executing]])]
+     [editor-modal saving? pipelines]]))

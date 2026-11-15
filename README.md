@@ -87,6 +87,25 @@ Enterprise Data Sources
 - contracts — 两端共用的契约样例
 - demo — 示例药业 Demo 数据与验收问题
 
+## 一键运行与验收
+
+```bash
+DEEPSEEK_API_KEY=<key> tools/local/up.sh   # Docker 容器 (元数据库 + 5 种方言靶实例) + Demo/靶实例数据 + 数据源登记 + 应用
+tools/local/verify.sh --full               # 一键自检, 结论见 tools/local/.run/verify.json
+```
+
+### 内网 / 离线部署
+
+- 大模型可指向内网 OpenAI-compatible 服务（`ASKDATA_LLM_BASE_URL`），不要求把治理数据发送到公网。
+- 联邦查询首次使用的 DuckDB `postgres_scanner` / `mysql_scanner` 扩展应预置到只读目录，设置
+  `ASKDATA_OFFLINE=1` 与 `ASKDATA_DUCKDB_EXTENSION_DIR=/opt/askdata/duckdb-extensions`。离线模式缺包会明确
+  fail closed，不会运行时尝试出网下载。
+- 第三方数据库连接器可作为 Python entry point `askdata.connectors` 安装，或通过
+  `ASKDATA_CONNECTOR_MODULES=vendor.connector` 加载，无需修改平台连接器注册表。
+
+`up.sh` 重复运行安全 (已有数据不覆盖), 验证平台的完整说明 (检查项、退出码、端口覆盖、大模型可选项) 见
+[开发快速开始 · 交付验证平台](docs/development/getting-started.md#交付验证平台-一键起--一键自检)。
+
 ## 文档
 
 - docs/architecture/system-design.md

@@ -1,6 +1,6 @@
 """文本格式与编码识别 (指标 2-A1/2-B2)。
 
-识别顺序按"确定性从强到弱": JSON → JSONL → Markdown 表格 → 日志 → CSV → 键值对 → 自由文本。
+识别顺序按"确定性从强到弱": JSON → JSONL → XML → YAML → Markdown 表格 → 日志 → CSV → 键值对 → 自由文本。
 返回的 encoding 会用于重新解码, 保证 GBK/UTF-8 混合、BOM、空行、嵌套引号都不会直接崩。
 """
 from __future__ import annotations
@@ -10,14 +10,24 @@ import io
 import json
 import re
 from typing import Optional
+from xml.etree import ElementTree
 
-FORMATS = ("csv", "json", "jsonl", "log", "markdown", "kv", "text")
+FORMATS = ("csv", "json", "jsonl", "yaml", "xml", "log", "markdown", "kv", "text")
+XML_VALIDATE_MAX = 2 * 1024 * 1024
+YAML_VALIDATE_MAX = 4 * 1024 * 1024
 
 LOG_LINE = re.compile(
     r"^\s*(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?|\d{2}:\d{2}:\d{2})"
     r"\s*[\[\(]?(?P<level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|致命|错误|警告|信息)")
 KV_LINE = re.compile(r"^\s*(?:[-*•]\s+)?[\w\u4e00-\u9fa5][\w\u4e00-\u9fa5 .\-/]{0,40}?\s*[:=：]\s*\S")
 MD_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
+XML_DECL = re.compile(r"<\?xml[^>]*\?>", re.I)
+XML_ROOT = re.compile(r"<([A-Za-z_一-鿿][^\s>/]*)")
+# YAML 只在出现"块结构"时才认领; 一行 key: value 仍交给键值对解析器, 两个口径不重叠。
+YAML_DOC_MARK = re.compile(r"^(?:---|\.\.\.)[ \t]*(?:#.*)?$", re.M)
+YAML_BLOCK_KEY = re.compile(r"^[ \t]*[\w一-鿿][^\s:#][^:#]*:[ \t]*(?:#.*)?$")
+YAML_MAP_ITEM = re.compile(r"^[ \t]*-[ \t]+[\w一-鿿][^\s:#][^:#]*:[ \t]*(?:\S.*|(#.*))?$")
+YAML_COMMENT = re.compile(r"^[ \t]*#")
 
 
 class DetectError(Exception):
@@ -70,6 +80,62 @@ def _md_tables(text: str) -> int:
     return sum(1 for a, b in zip(lines, lines[1:]) if "|" in a and MD_SEP.match(b))
 
 
+def _try_xml(text: str) -> Optional[str]:
+    """→ 根元素名; 不是合法 XML 时返回 None (不认领, 留给后续规则)。"""
+    s = text.lstrip()
+    if not s.startswith("<"):
+        return None
+    if "<!DOCTYPE" in s.upper() or "<!ENTITY" in s.upper():
+        return None  # 含 DTD/实体声明: 既不认领也不让解析器执行
+    decl = XML_DECL.match(s)
+    if decl:
+        s = s[decl.end():].lstrip()
+    head = s[s.find("<"):] if "<" in s else ""
+    m = XML_ROOT.match(head)
+    if not m:
+        return None
+    if len(text) <= XML_VALIDATE_MAX:
+        try:
+            ElementTree.fromstring(s)
+        except ElementTree.ParseError:
+            return None
+    return m.group(1)
+
+
+def _yaml_blocky(text: str) -> bool:
+    """有没有 YAML 特有的块结构 (文档标记 / 裸 key: / - key: 条目)。"""
+    if YAML_DOC_MARK.search(text):
+        return True
+    for ln in text.splitlines():
+        if not ln.strip() or YAML_COMMENT.match(ln):
+            continue
+        if YAML_BLOCK_KEY.match(ln) or YAML_MAP_ITEM.match(ln):
+            return True
+    return False
+
+
+def _try_yaml(text: str) -> Optional[dict]:
+    """→ {root, items}; 结构能被判成 YAML 记录/映射时才认领。"""
+    if not _yaml_blocky(text):
+        return None
+    try:
+        import yaml
+    except ImportError:
+        return None
+    try:
+        docs = [d for d in list(yaml.safe_load_all(text)) if d is not None]
+    except Exception:  # noqa: BLE001 - 任何 YAML 语法错误都退回其它规则
+        return None
+    if not docs:
+        return None
+    head = docs[0]
+    if isinstance(head, dict):
+        return {"root": type(head).__name__, "documents": len(docs), "items": len(head)}
+    if isinstance(head, list) and any(isinstance(x, dict) for x in head):
+        return {"root": "list", "documents": len(docs), "items": len(head)}
+    return None
+
+
 def _csv_shape(text: str) -> Optional[dict]:
     sample = text[:65536]
     try:
@@ -118,6 +184,18 @@ def detect(text: str, encoding: str = "utf-8") -> dict:
     if len(jl) >= 2:
         return {"format": "jsonl", "confidence": 0.95, "encoding": encoding,
                 "evidence": f"{len(jl)} 行均为 JSON 对象", "meta": {"lines": len(jl)}}
+
+    xml_root = _try_xml(text)
+    if xml_root:
+        return {"format": "xml", "confidence": 0.97, "encoding": encoding,
+                "evidence": f"根元素 <{xml_root}>, 整体可被 XML 解析器接受", "meta": {"root": xml_root}}
+
+    y = _try_yaml(text)
+    if y:
+        return {"format": "yaml", "confidence": 0.95 if y["documents"] == 1 else 0.93,
+                "encoding": encoding,
+                "evidence": f"块结构 + YAML 解析通过 (根 {y['root']}, {y['documents']} 个文档)",
+                "meta": y}
 
     tables = _md_tables(text)
     if tables:

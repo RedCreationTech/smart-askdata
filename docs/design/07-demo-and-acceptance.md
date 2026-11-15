@@ -110,6 +110,12 @@ Demo 用户:
 
 ## 5. 自动测试分层
 
+交付验收不必逐条手工执行: `tools/local/up.sh` 起好环境 (含五个方言靶实例与测试数据) 后,
+`tools/local/verify.sh --full --llm` 会一次性跑核心检查项 —— 服务健康、六个异构数据源连通、YAML/XML 确定性解析、
+AI Plane 测试套件、Neo4j 图谱与关系表跨源联合查询、图挖掘闭环、五方言建表实跑 (建表→执行→元数据回读)、
+37 样本解析准确率、15 条自然语言建表 —— 逐项 PASS/FAIL 与完整日志写入 `tools/local/.run/verify.json`。
+Playwright 界面流程脚本 (`tools/e2e_*_flow.py`) 需要另装浏览器: `npx playwright install chromium`, 不在 `verify.sh` 的默认路径里。
+
 | 层 | 位置 | 内容 | 是否需要 LLM |
 |----|------|------|-------------|
 | 契约测试 | `contracts/` + 两端测试 | QueryPlan / API 示例正反例, Malli 与 Pydantic 结论一致 | 否 |

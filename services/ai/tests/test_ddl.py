@@ -107,6 +107,25 @@ def test_compile_neo4j_uses_backticks_and_constraints_only():
     ]
 
 
+def test_compile_neo4j_never_reports_zero_statement_success():
+    spec = ddl_ir.parse({"table": "event", "columns": [{"name": "message", "type": "text"}]})
+    assert dd.compile_ddl(spec, "neo4j") == [
+        "CREATE INDEX `idx_event_message` IF NOT EXISTS FOR (n:`event`) ON (n.`message`)"
+    ]
+    assert dd._neo4j_constraint_names(spec) == ["idx_event_message"]
+
+
+def test_compile_neo4j_relationship_property_schema():
+    obj = json.loads(json.dumps(SPEC))
+    obj["relationships"] = [{"type": "ENROLLED_IN", "from_label": "student",
+                              "to_label": "school", "properties": ["since"]}]
+    spec = ddl_ir.parse(obj)
+    assert spec.relationships[0].to_label == "school"
+    stmts = dd.compile_ddl(spec, "neo4j")
+    assert any("FOR ()-[r:`ENROLLED_IN`]-() ON (r.`since`)" in s for s in stmts)
+    assert "idx_rel_ENROLLED_IN_since" in dd._neo4j_constraint_names(spec)
+
+
 def test_compile_rejects_unknown_target():
     with pytest.raises(ddl_ir.DdlError):
         dd.compile_ddl(_spec(), "oracle")
@@ -176,8 +195,40 @@ def test_from_sample_sanitizes_names_and_rejects_empty():
     spec = ddl_ir.from_sample(["学生 姓名"], [["张三"]], "学生表")
     assert spec.table == "t_sample" or spec.table.isidentifier()
     assert spec.columns[0].name == "col_1"
+    assert spec.columns[0].comment == "学生 姓名"
     with pytest.raises(ddl_ir.DdlError):
         ddl_ir.from_sample([], [], "t")
+
+
+def test_from_sample_generates_field_comments_and_compiles_them():
+    spec = ddl_ir.from_sample(
+        ["batch_no", "product_name", "made_at", "yield_rate", "qty"],
+        [["B20261001", "阿莫西林胶囊", "2026-10-01", "0.9875", "120"]],
+        "batch_release", "public")
+    assert {c.name: c.comment for c in spec.columns} == {
+        "batch_no": "批次号",
+        "product_name": "产品名称",
+        "made_at": "生产日期",
+        "yield_rate": "收率",
+        "qty": "数量",
+    }
+    pg = dd.compile_ddl(spec, "postgresql")
+    assert 'COMMENT ON COLUMN "public"."batch_release"."product_name" IS \'产品名称\'' in pg
+    dm = dd.compile_ddl(spec, "dameng")
+    assert 'COMMENT ON COLUMN "public"."batch_release"."qty" IS \'数量\'' in dm
+    mysql = dd.compile_ddl(spec, "mysql")[0]
+    assert "`yield_rate` decimal(7,4) NOT NULL COMMENT '收率'" in mysql
+
+
+def test_from_sample_explicit_header_comment_overrides_inference():
+    spec = ddl_ir.from_sample(
+        ["product_name（药品通用名称）", "batch_no:生产批号", "qty|放行数量"],
+        [["阿莫西林胶囊", "B20261001", 120]], "batch_release")
+    assert [(c.name, c.comment) for c in spec.columns] == [
+        ("product_name", "药品通用名称"),
+        ("batch_no", "生产批号"),
+        ("qty", "放行数量"),
+    ]
 
 
 class _StubLlm:
@@ -187,7 +238,7 @@ class _StubLlm:
         self.outputs = iter(outputs)
         self.prompts = []
 
-    def complete_json(self, system, prompt):
+    def complete_json(self, system, prompt, *, max_tokens=2000):
         self.prompts.append((system, prompt))
         return next(self.outputs), {"tokens": 1}
 

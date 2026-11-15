@@ -2,7 +2,9 @@
 
 在进程内 DuckDB 上执行用户 SQL:
   * PostgreSQL / MySQL / 金仓: 优先 ATTACH 直连 (READ_ONLY), 谓词/聚合尽量下推;
-  * 达梦及直连失败的数据源: 按引用表抽取到 DuckDB 内存表后参与计算 (行数有上限, 会给出告警)。
+  * 达梦及直连失败的数据源: 按引用表抽取到 DuckDB 内存表后参与计算 (行数有上限, 会给出告警);
+  * Neo4j: 节点标签与关系类型各投影成一张表 (node_id / rel_id + 起止 elementId + 属性),
+    同样抽取进内存库, 因此图谱数据可以和关系表在同一个视图 SQL 里 join (4-B2)。
 
 无论哪种方式, 用户 SQL 里的 `erp.public.sales_order` 都会重写为内存库里的本地视图/表,
 避免依赖 DuckDB 的 catalog 解析, 也让错误信息只暴露用户自己写的名字。
@@ -15,7 +17,7 @@ import json
 import os
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import duckdb
 from sqlglot import exp
@@ -52,8 +54,9 @@ def _source_codes(conns, parsed: fsql.Parsed, sources: Optional[list[str]]) -> d
         if cfg is None:
             _bad("federation.source_missing", f"数据源 {code} 未配置或已停用")
         spec = connectors.get(cfg.get("type"))
-        if spec is None or spec.kind != "sql":
-            _bad("federation.source_unsupported", f"数据源 {code} ({cfg.get('type')}) 不支持 SQL 联邦")
+        if spec is None or spec.kind not in ("sql", "graph"):
+            _bad("federation.source_unsupported",
+                 f"数据源 {code} ({cfg.get('type')}) 不支持跨源联邦查询")
         out[code] = {"cfg": cfg, "spec": spec}
     return out
 
@@ -64,9 +67,21 @@ def _type_info(cfg: dict) -> str:
 
 # ---------------------------------------------------------------- 直连
 def _load_ext(con, ext: str):
+    bundled = os.environ.get("ASKDATA_DUCKDB_EXTENSION_DIR", "").strip()
+    offline = os.environ.get("ASKDATA_OFFLINE", "").lower() in ("1", "true", "yes")
+    if bundled:
+        path = os.path.join(bundled, f"{ext}.duckdb_extension")
+        if os.path.isfile(path):
+            escaped = path.replace("'", "''")
+            con.execute(f"LOAD '{escaped}'")
+            return
     try:
         con.execute(f"LOAD {ext}")
-    except Exception:  # noqa: BLE001  首次使用时才下载/安装扩展
+    except Exception as e:  # noqa: BLE001
+        if offline:
+            _bad("federation.offline_extension_missing",
+                 f"离线模式缺少 DuckDB 扩展 {ext}; 请把 {ext}.duckdb_extension 放入 "
+                 "ASKDATA_DUCKDB_EXTENSION_DIR 后重启")
         con.execute(f"INSTALL {ext}")
         con.execute(f"LOAD {ext}")
 
@@ -165,9 +180,17 @@ def _resolve_source_table(conn, cfg: dict, schema: Optional[str], table: str):
                 sql = f"SELECT * FROM ({sql}) WHERE UPPER(OWNER) = UPPER('{lit_s}')"
             cur.execute(sql)
             rows = list(cur.fetchall())
+        elif typ == "neo4j":
+            cur.execute("CALL db.labels() YIELD label RETURN label")
+            found: list[Any] = [("graph", r[0]) for r in cur.fetchall()]
+            cur.execute("CALL db.relationshipTypes() YIELD relationshipType RETURN relationshipType")
+            found += [("graph", f"edge_{r[0]}") for r in cur.fetchall()]
+            rows = [r for r in found if str(r[1]).lower() == str(table).lower()]
         else:
             _bad("federation.source_unsupported", f"{typ} 不支持抽取")
-    preferred = cfg.get("database") if typ == "mysql" else ("public" if typ in ("postgresql", "kingbase") else None)
+    preferred = (cfg.get("database") if typ == "mysql"
+                 else "graph" if typ == "neo4j"
+                 else ("public" if typ in ("postgresql", "kingbase") else None))
     return _pick(rows, preferred, cfg.get("_code", typ), table, schema)
 
 
@@ -203,6 +226,17 @@ def _cell(v: Any) -> Any:
     return str(v)
 
 
+def _write_table(con, local: str, cols: list[str], rows: list[Sequence[Any]]):
+    """按实际值推断列类型, 把抽取到的行落成 DuckDB 本地表。"""
+    types = [_duck_type([r[i] for r in rows]) for i in range(len(cols))]
+    cols_sql = ", ".join(f"{_q(c)} {t}" for c, t in zip(cols, types))
+    con.execute(f"CREATE OR REPLACE TABLE {_q(local)} ({cols_sql})")
+    if rows:
+        insert = f"INSERT INTO {_q(local)} VALUES ({', '.join(['?'] * len(cols))})"
+        for i in range(0, len(rows), 2000):
+            con.executemany(insert, [[_cell(v) for v in r] for r in rows[i:i + 2000]])
+
+
 def _materialize(con, conns, code: str, cfg: dict, refs: list[tuple[Optional[str], str]],
                  timeout_ms: int) -> tuple[dict, list[str], list[dict]]:
     typ = _type_info(cfg)
@@ -225,16 +259,61 @@ def _materialize(con, conns, code: str, cfg: dict, refs: list[tuple[Optional[str
             rows = rows[:ROW_CAP]
             local = fsql.local_name(code, str(actual_schema), str(actual_table))
             mapping[(code, schema.lower() if schema else None, table.lower())] = local
-            types = [_duck_type([r[i] for r in rows]) for i in range(len(cols))]
-            cols_sql = ", ".join(f"{_q(c)} {t}" for c, t in zip(cols, types))
-            con.execute(f"CREATE OR REPLACE TABLE {_q(local)} ({cols_sql})")
-            if rows:
-                insert = f"INSERT INTO {_q(local)} VALUES ({', '.join(['?'] * len(cols))})"
-                for i in range(0, len(rows), 2000):
-                    con.executemany(insert, [[_cell(v) for v in r] for r in rows[i:i + 2000]])
+            _write_table(con, local, cols, rows)
             tables.append({"schema": actual_schema, "table": actual_table, "rows": len(rows), "truncated": truncated})
             if truncated:
                 warnings.append(f"表 {code}.{actual_schema}.{actual_table} 超过 {ROW_CAP} 行, 已截断, 联邦结果可能不完整")
+    finally:
+        conn.close()
+    return mapping, warnings, tables
+
+
+# ---------------------------------------------------------------- 图谱投影抽取
+def _graph_cypher(table: str, cap: int) -> tuple[str, list[str]]:
+    """节点标签 / edge_ 关系类型 → 取数 Cypher 与标识列名 (属性列在最后单独返回)。"""
+    def q(name: str) -> str:
+        return "`" + name.replace("`", "``") + "`"
+    if str(table).startswith("edge_"):
+        rt = q(str(table)[len("edge_"):])
+        head = ["rel_id", "start_id", "end_id", "start_label", "end_label"]
+        return (f"MATCH (a)-[r:{rt}]->(b) RETURN elementId(r), elementId(a), elementId(b), "
+                f"labels(a)[0], labels(b)[0], properties(r) LIMIT {cap}", head)
+    lb = q(str(table))
+    return (f"MATCH (n:{lb}) RETURN elementId(n), labels(n), properties(n) LIMIT {cap}",
+            ["node_id", "labels"])
+
+
+def _materialize_graph(con, conns, code: str, cfg: dict, refs: list[tuple[Optional[str], str]],
+                       timeout_ms: int) -> tuple[dict, list[str], list[dict]]:
+    """图谱数据落进 DuckDB: 一行 = 一个节点或一条关系, 列 = 标识列 + 采样到的属性键。"""
+    conn = conns.open(cfg, timeout_ms)
+    mapping: dict[tuple[str, Optional[str], str], str] = {}
+    warnings: list[str] = []
+    tables: list[dict] = []
+    try:
+        for schema, table in refs:
+            actual_schema, actual_table = _resolve_source_table(conn, {**cfg, "_code": code}, schema, table)
+            cypher, head = _graph_cypher(str(actual_table), ROW_CAP + 1)
+            with conn.cursor() as cur:
+                cur.execute(cypher)
+                recs = [list(r) for r in cur.fetchall()]
+            truncated = len(recs) > ROW_CAP
+            recs = recs[:ROW_CAP]
+            props: list[str] = []
+            for r in recs:
+                for k in (r[-1] or {}):
+                    if k not in head and k not in props:
+                        props.append(k)
+            cols = head + props
+            rows = [list(r[:-1]) + [(r[-1] or {}).get(k) for k in props] for r in recs]
+            local = fsql.local_name(code, str(actual_schema), str(actual_table))
+            mapping[(code, schema.lower() if schema else None, table.lower())] = local
+            _write_table(con, local, cols, rows)
+            tables.append({"schema": actual_schema, "table": actual_table, "rows": len(rows),
+                           "truncated": truncated,
+                           "kind": "relationship" if str(actual_table).startswith("edge_") else "node_label"})
+            if truncated:
+                warnings.append(f"图谱 {code}.{actual_schema}.{actual_table} 超过 {ROW_CAP} 行, 已截断, 联邦结果可能不完整")
     finally:
         conn.close()
     return mapping, warnings, tables
@@ -442,8 +521,9 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
                         _bad("federation.attach_failed", f"数据源 {code} 无法直连: {str(e).splitlines()[0]}")
                     warnings.append(f"数据源 {code} 无法直连联邦 ({str(e).splitlines()[0][:160]}), 已改为抽取参与计算")
             if used_mode == "materialize":
+                fetch = _materialize_graph if resolved[code]["spec"].kind == "graph" else _materialize
                 try:
-                    m, w, tables = _materialize(con, conns, code, cfg, refs, timeout)
+                    m, w, tables = fetch(con, conns, code, cfg, refs, timeout)
                 except FederationError:
                     raise
                 except ExecutionError as e:

@@ -98,6 +98,8 @@
    [:entity [:re #"^entity\."]]
    [:kind [:enum "query" "alert" "dispatch"]]
    [:metric {:optional true} [:maybe [:re #"^metric\."]]]
+   [:pipeline_id {:optional true} [:maybe :int]]
+   [:params {:optional true} [:map-of :keyword :any]]
    [:description {:optional true} [:maybe :string]]])
 
 (def schemas {"metric" MetricSchema

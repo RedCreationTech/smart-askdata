@@ -68,6 +68,13 @@
   :query-fn #ig/ref :db.sql/query-fn
   :ai #ig/ref :askdata/ai-plane}
 
+ ;; 已保存低代码编排的后台调度器；任务本身在数据库中启停，轮询不依赖单机内存状态。
+ :askdata/pipeline-scheduler
+ {:interval-seconds #or [#env ASKDATA_PIPELINE_SCHEDULER_SECONDS "60"]
+  :query-fn #ig/ref :db.sql/query-fn
+  :ai #ig/ref :askdata/ai-plane
+  :releases #ig/ref :askdata/releases}
+
  :router/routes
  {:routes #ig/refset :reitit/routes}
 

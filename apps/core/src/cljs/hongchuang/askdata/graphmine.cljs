@@ -13,7 +13,9 @@
    :label "" :keyword "" :results nil
    :selected nil :graph nil
    :from nil :to nil :max-depth 10 :path nil
+   :path-mode "shortest" :max-paths 20 :all-paths nil
    :community-label "" :community-limit 400 :min-size 3 :communities nil
+   :patterns nil :writeback nil :writeback-result nil
    :cypher "MATCH (n:Equipment) RETURN n.name AS 名称, n.model AS 型号, n.category AS 类别 ORDER BY n.code LIMIT 25"
    :cypher-result nil
    :assignment nil
@@ -53,7 +55,8 @@
    (let [db (-> db
                 (assoc-in [:graphmine :source] code)
                 (update :graphmine merge {:overview nil :results nil :selected nil :graph nil
-                                          :path nil :from nil :to nil :communities nil
+                                          :path nil :all-paths nil :from nil :to nil :communities nil
+                                          :patterns nil :writeback nil :writeback-result nil
                                           :assignment nil :cypher-result nil :error nil}))]
      {:db db
       :http {:method "POST" :url "/graphmine/overview" :body {:datasource code}
@@ -108,11 +111,18 @@
              :body {:datasource source :node_id (:id node) :depth (or depth 1) :limit 600}
              :on-ok [::graph-loaded] :on-err [::failed :graph]}})))
 
+(defn- scope-of [r]
+  (select-keys r [:graph_nodes :graph_relationships :scanned_nodes :scanned_edges
+                  :sampled :truncated :depth :label_filter]))
+
+(defn- view-graph [r]
+  {:nodes (:nodes r) :edges (:edges r) :scope (scope-of r)})
+
 (rf/reg-event-db
  ::graph-loaded
  (fn [db [_ r]]
    (-> db
-       (assoc-in [:graphmine :graph] r)
+       (assoc-in [:graphmine :graph] (view-graph r))
        (assoc-in [:graphmine :selected] (:root r))
        (assoc-in [:graphmine :assignment] nil)
        (assoc-in [:graphmine :busy] nil))))
@@ -147,7 +157,7 @@
                 (assoc-in [:graphmine :busy] nil))]
      (if (:found r)
        (-> db
-           (assoc-in [:graphmine :graph] {:nodes (:nodes r) :edges (:edges r)})
+           (assoc-in [:graphmine :graph] (view-graph r))
            (assoc-in [:graphmine :assignment] nil)
            (assoc-in [:graphmine :selected] nil))
        db))))
@@ -171,7 +181,7 @@
        (assoc-in [:graphmine :communities] r)
        (assoc-in [:graphmine :assignment]
                  (into {} (map (fn [[k v]] [(if (keyword? k) (name k) (str k)) v])) (:assignment r)))
-       (assoc-in [:graphmine :graph] {:nodes (:nodes r) :edges (:edges r)})
+       (assoc-in [:graphmine :graph] (view-graph r))
        (assoc-in [:graphmine :selected] nil)
        (assoc-in [:graphmine :busy] nil))))
 
@@ -192,6 +202,80 @@
  (fn [db [_ r]]
    (-> db
        (assoc-in [:graphmine :cypher-result] r)
+       (assoc-in [:graphmine :busy] nil))))
+
+;; ---------------------------------------------------------------- 全部简单路径 / 关系模式回写
+(rf/reg-event-fx
+ ::all-paths
+ (fn [{:keys [db]} _]
+   (let [{:keys [source from to max-depth max-paths]} (:graphmine db)]
+     (cond
+       (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
+       (or (nil? from) (nil? to)) {:db (assoc-in db [:graphmine :error] "请分别选择起点和终点")}
+       (= (:id from) (:id to)) {:db (assoc-in db [:graphmine :error] "起点和终点不能是同一个节点")}
+       :else {:db (-> db (assoc-in [:graphmine :busy] :all-paths) (assoc-in [:graphmine :error] nil))
+              :http {:method "POST" :url "/graphmine/all-paths"
+                     :body {:datasource source :from_id (:id from) :to_id (:id to)
+                            :max_depth (or max-depth 6) :max_paths (or max-paths 20)}
+                     :on-ok [::all-paths-loaded] :on-err [::failed :all-paths]}}))))
+
+(rf/reg-event-db
+ ::all-paths-loaded
+ (fn [db [_ r]]
+   (let [db (-> db
+                (assoc-in [:graphmine :all-paths] r)
+                (assoc-in [:graphmine :busy] nil)
+                (assoc-in [:graphmine :path] nil))]
+     (if (:found r)
+       (-> db
+           (assoc-in [:graphmine :graph] (view-graph r))
+           (assoc-in [:graphmine :assignment] nil)
+           (assoc-in [:graphmine :selected] nil))
+       db))))
+
+(rf/reg-event-fx
+ ::patterns
+ (fn [{:keys [db]} _]
+   (let [{:keys [source]} (:graphmine db)]
+     (if (nil? source)
+       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
+       {:db (-> db
+                (assoc-in [:graphmine :busy] :patterns)
+                (assoc-in [:graphmine :error] nil)
+                (update :graphmine assoc :writeback nil :writeback-result nil))
+        :http {:method "POST" :url "/graphmine/patterns" :body {:datasource source :limit 200}
+               :on-ok [::patterns-loaded] :on-err [::failed :patterns]}}))))
+
+(rf/reg-event-db
+ ::patterns-loaded
+ (fn [db [_ r]]
+   (-> db (assoc-in [:graphmine :patterns] r) (assoc-in [:graphmine :busy] nil))))
+
+;; 演练 (confirm=false) 只返回清单; 确认后才会写入语义工作区草稿
+(rf/reg-event-fx
+ ::writeback
+ (fn [{:keys [db]} [_ confirm]]
+   (let [{:keys [source patterns]} (:graphmine db)
+         picked (mapv #(select-keys % [:from_label :rel_type :to_label]) (:patterns patterns))]
+     (if (empty? picked)
+       {:db (assoc-in db [:graphmine :error] "请先运行关系模式发现")}
+       {:db (-> db (assoc-in [:graphmine :busy] :writeback) (assoc-in [:graphmine :error] nil))
+        :http {:method "POST" :url "/graphmine/writeback"
+               :body {:datasource source :patterns picked :confirm (boolean confirm)}
+               :on-ok (if confirm [::writeback-done] [::writeback-preview])
+               :on-err [::failed :writeback]}}))))
+
+(rf/reg-event-db
+ ::writeback-preview
+ (fn [db [_ r]]
+   (-> db (assoc-in [:graphmine :writeback] r) (assoc-in [:graphmine :busy] nil))))
+
+(rf/reg-event-db
+ ::writeback-done
+ (fn [db [_ r]]
+   (-> db
+       (assoc-in [:graphmine :writeback-result] r)
+       (assoc-in [:graphmine :writeback] nil)
        (assoc-in [:graphmine :busy] nil))))
 
 ;; ---------------------------------------------------------------- 失败

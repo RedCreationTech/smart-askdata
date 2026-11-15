@@ -107,6 +107,26 @@ async function main() {
   await opt.click()
   record('select.datasource', optText.includes('达梦'), { option: optText })
 
+  // ---------------------------------------------------------------- 自然语言描述 (大模型)
+  const NL_TABLE = 'zz_nl_ddl_' + new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+  const NL_INTENT = '一张批次放行记录表, 记录批次号(文本, 唯一)、产品名称、生产日期、收率(小数, 保留4位)、放行数量(整数)'
+  await page.click('.ant-segmented-item:has-text("自然语言描述")')
+  await page.waitForSelector('textarea[aria-label="建表需求"]', { timeout: 10000 })
+  await page.fill('textarea[aria-label="建表需求"]', NL_INTENT)
+  await page.fill('input[placeholder="batch_release"]', NL_TABLE)
+  record('nl.input', true, { intent: NL_INTENT, table: NL_TABLE })
+  await page.click('button:has-text("生成建表语句")')
+  await page.waitForSelector('.ddl-sql-item', { timeout: 120000 })
+  const nlStmts = await page.locator('.ddl-sql-item').allInnerTexts()
+  const nlTitle = await page.locator('.ant-card-head-title').nth(1).innerText()
+  const nlSql = nlStmts.join('\n')
+  record('nl.draft_generated', nlStmts.length > 0, { statements: nlStmts.length })
+  record('nl.model_used', nlTitle.includes('大模型生成') && /deepseek|gpt|qwen/i.test(nlTitle), { title: nlTitle })
+  record('nl.dialect', nlTitle.includes('达梦') && /CREATE TABLE/i.test(nlSql), { title: nlTitle })
+  record('nl.guard', !/DROP |TRUNCATE|DELETE |ALTER /i.test(nlSql), { sql_head: nlSql.slice(0, 200) })
+  record('shot.nl_draft', true, { file: await snap('ddl-nl-draft') })
+  const nlStmtsForEvidence = nlStmts
+
   // ---------------------------------------------------------------- 数据样本
   await page.click('.ant-segmented-item:has-text("数据样本")')
   await page.waitForSelector('textarea[aria-label="数据样本"]', { timeout: 10000 })
@@ -115,7 +135,10 @@ async function main() {
   record('input.sample', true, { table: TABLE, rows: SAMPLE.split('\n').length - 1 })
 
   // ---------------------------------------------------------------- 生成建表语句
+  // 等样本草案替换掉上一步的大模型草案, 避免读到旧卡片
   await page.click('button:has-text("生成建表语句")')
+  await page.waitForSelector('.ant-card-head-title:has-text("按样本推断")', { timeout: 60000 })
+  await page.waitForSelector(`.ddl-meta:has-text("${TABLE}")`, { timeout: 60000 })
   await page.waitForSelector('.ddl-sql-item', { timeout: 60000 })
   const stmts = await page.locator('.ddl-sql-item').allInnerTexts()
   const draftTitle = await page.locator('.ant-card-head-title').nth(1).innerText()
@@ -173,6 +196,7 @@ async function main() {
     user: USER,
     table: TABLE,
     statements: stmts,
+    nl: { intent: NL_INTENT, table: NL_TABLE, statements: nlStmtsForEvidence },
     steps,
     pass: steps.filter((s) => s.ok).length,
     total: steps.length

@@ -1,0 +1,447 @@
+{
+  "indicator": "指标2 加分项: YAML / XML 确定性解析 (不走大模型)",
+  "base": "http://127.0.0.1:3110",
+  "samples": {
+    "yaml": 5,
+    "xml": 4,
+    "boundary": 3
+  },
+  "notes": {
+    "yaml_rule": "只在出现块结构 (--- / 裸 key: / - key:) 且 PyYAML 解析通过时才认领; 平铺 key: value 仍归 kv",
+    "xml_rule": "重复兄弟元素 → 记录行; 其余配置树 → 路径/值两列; 去命名空间, 同名子元素汇成列表",
+    "security": "含 DOCTYPE/ENTITY 的 XML 既不认领也不交给解析器执行 (防实体膨胀与外部实体引用)",
+    "llm_untouched": "定宽/自定义等没有预置解析器的格式仍返回 requires_llm=true, 2-C1 路径不变"
+  },
+  "steps": [
+    {
+      "name": "yaml.records_wrapper",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "yaml",
+        "confidence": 0.95,
+        "evidence": "块结构 + YAML 解析通过 (根 dict, 1 个文档)",
+        "requires_llm": false,
+        "columns": [
+          "batch_no",
+          "product",
+          "qty",
+          "note",
+          "urgent"
+        ],
+        "rows": [
+          [
+            "B25010001",
+            "液压泵",
+            3,
+            "含, 逗号与 引号\"",
+            true
+          ],
+          [
+            "B25010002",
+            "伺服阀",
+            5,
+            null,
+            false
+          ]
+        ],
+        "extras": {
+          "documents": 1,
+          "root": "batches"
+        }
+      }
+    },
+    {
+      "name": "yaml.list_with_chinese_keys",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "yaml",
+        "confidence": 0.95,
+        "evidence": "块结构 + YAML 解析通过 (根 list, 1 个文档)",
+        "requires_llm": false,
+        "columns": [
+          "批次号",
+          "数量",
+          "备注"
+        ],
+        "rows": [
+          [
+            "B25010001",
+            3,
+            null
+          ],
+          [
+            "B25010002",
+            5,
+            null
+          ]
+        ],
+        "extras": {
+          "documents": 1
+        }
+      }
+    },
+    {
+      "name": "yaml.config_tree",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "yaml",
+        "confidence": 0.95,
+        "evidence": "块结构 + YAML 解析通过 (根 dict, 1 个文档)",
+        "requires_llm": false,
+        "columns": [
+          "path",
+          "value"
+        ],
+        "rows": [
+          [
+            "service.name",
+            "智治引擎"
+          ],
+          [
+            "service.limits.cpu",
+            2
+          ],
+          [
+            "service.limits.mem",
+            "4G"
+          ],
+          [
+            "service.features[0]",
+            "federation"
+          ],
+          [
+            "service.features[1]",
+            "graphmine"
+          ]
+        ],
+        "extras": {
+          "shape": "config_tree"
+        }
+      }
+    },
+    {
+      "name": "yaml.multi_document",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "yaml",
+        "confidence": 0.93,
+        "evidence": "块结构 + YAML 解析通过 (根 list, 2 个文档)",
+        "requires_llm": false,
+        "columns": [
+          "id",
+          "name"
+        ],
+        "rows": [
+          [
+            1,
+            "甲"
+          ],
+          [
+            2,
+            "乙"
+          ]
+        ],
+        "extras": {
+          "documents": 2
+        }
+      }
+    },
+    {
+      "name": "xml.records_attrs_and_children",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "xml",
+        "confidence": 0.97,
+        "evidence": "根元素 <records>, 整体可被 XML 解析器接受",
+        "requires_llm": false,
+        "columns": [
+          "id",
+          "batch",
+          "name",
+          "qty"
+        ],
+        "rows": [
+          [
+            "1",
+            "B25010001",
+            "液压泵",
+            "3"
+          ],
+          [
+            "2",
+            "B25010002",
+            "伺服阀",
+            "5"
+          ]
+        ],
+        "extras": {
+          "root": "records/record",
+          "shape": "records"
+        }
+      }
+    },
+    {
+      "name": "xml.namespaced_repeated_children",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "xml",
+        "confidence": 0.97,
+        "evidence": "根元素 <ns:batchList>, 整体可被 XML 解析器接受",
+        "requires_llm": false,
+        "columns": [
+          "code",
+          "item"
+        ],
+        "rows": [
+          [
+            "B1",
+            "[\"甲\", \"乙\"]"
+          ],
+          [
+            "B2",
+            "丙"
+          ]
+        ],
+        "extras": {
+          "root": "batchList/batch",
+          "shape": "records"
+        }
+      }
+    },
+    {
+      "name": "xml.config_tree",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "xml",
+        "confidence": 0.97,
+        "evidence": "根元素 <config>, 整体可被 XML 解析器接受",
+        "requires_llm": false,
+        "columns": [
+          "path",
+          "value"
+        ],
+        "rows": [
+          [
+            "/config/server@host",
+            "10.0.0.1"
+          ],
+          [
+            "/config/server/port",
+            "8080"
+          ],
+          [
+            "/config/server/tls",
+            "true"
+          ]
+        ],
+        "extras": {
+          "root": "config",
+          "shape": "config_tree"
+        }
+      }
+    },
+    {
+      "name": "xml.gbk_file",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "xml",
+        "confidence": 0.97,
+        "evidence": "根元素 <records>, 整体可被 XML 解析器接受",
+        "requires_llm": false,
+        "columns": [
+          "id",
+          "batch",
+          "name",
+          "qty"
+        ],
+        "rows": [
+          [
+            "1",
+            "B25010001",
+            "液压泵",
+            "3"
+          ],
+          [
+            "2",
+            "B25010002",
+            "伺服阀",
+            "5"
+          ]
+        ],
+        "extras": {
+          "root": "records/record",
+          "shape": "records"
+        }
+      }
+    },
+    {
+      "name": "yaml.bom_crlf_file",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "yaml",
+        "confidence": 0.95,
+        "evidence": "块结构 + YAML 解析通过 (根 list, 1 个文档)",
+        "requires_llm": false,
+        "columns": [
+          "批次号",
+          "数量",
+          "备注"
+        ],
+        "rows": [
+          [
+            "B25010001",
+            3,
+            null
+          ],
+          [
+            "B25010002",
+            5,
+            null
+          ]
+        ],
+        "extras": {
+          "documents": 1
+        }
+      }
+    },
+    {
+      "name": "safety.xml_dtd_not_claimed",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "format": "text",
+        "evidence": "没有命中确定性规则, 需要大模型按自然语言生成解析代码",
+        "requires_llm": true
+      }
+    },
+    {
+      "name": "boundary.flat_pairs_stay_kv",
+      "ok": true,
+      "detail": {
+        "format": "kv",
+        "rows": [
+          [
+            "设备编号",
+            "ZZ-001"
+          ],
+          [
+            "试验日期",
+            "2026-10-20"
+          ],
+          [
+            "结论",
+            "合格"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "llm_path.still_open_for_unpreset",
+      "ok": true,
+      "detail": {
+        "format": "text",
+        "evidence": "没有命中确定性规则, 需要大模型按自然语言生成解析代码",
+        "requires_llm": true
+      }
+    }
+  ],
+  "all_passed": true,
+  "browser_walkthrough": {
+    "at": "2026-10-28T12:10:00+08:00",
+    "page": "http://localhost:3110/#/parse (多模态解析页)",
+    "method": "在页面文本框粘贴样本 → 点“识别格式” → 读回步骤 2 卡片真实 DOM 文案与 app-db; in-app browser 视口为隐藏态 (visibilityState=hidden, viewport=0x0), 原生指针点击被拒, 按钮改为 DOM click() 触发, 因此本轮无截图, 证据为 DOM/app-db 读回",
+    "yaml": {
+      "格式": "YAML",
+      "置信度": "95%",
+      "编码": "UTF-8",
+      "文本量": "113 字",
+      "依据": "块结构 + YAML 解析通过 (根 dict, 1 个文档)",
+      "预览": "预览 2 行 × 3 列 | id 列头 batch_no/product/qty | 行: B25010001 液压泵 3 / B25010002 伺服阀 5"
+    },
+    "xml": {
+      "格式": "XML",
+      "置信度": "97%",
+      "编码": "UTF-8",
+      "文本量": "137 字",
+      "依据": "根元素 <records>, 整体可被 XML 解析器接受",
+      "app_db_parse": {
+        "shape": "records",
+        "root": "records/record",
+        "columns": [
+          "id",
+          "name",
+          "qty"
+        ],
+        "rows": [
+          [
+            "1",
+            "液压泵",
+            "3"
+          ],
+          [
+            "2",
+            "伺服阀",
+            "5"
+          ]
+        ],
+        "row_count": 2,
+        "requires_llm": false
+      },
+      "预览": "预览 2 行 × 3 列 | 表头 id | name | qty | 行: 1 | 液压泵 | 3 / 2 | 伺服阀 | 5"
+    },
+    "dtd_safety": {
+      "输入": "<?xml ...?><!DOCTYPE roster [ <!ENTITY x \"aaaa\"> ]><roster><p>&x;&x;</p></roster>",
+      "格式": "自由文本",
+      "置信度": "50%",
+      "requires_llm": true,
+      "依据": "没有命中确定性规则, 需要大模型按自然语言生成解析代码",
+      "页面提示": "内置规则拿不准这个格式 / 可以用下方“生成解析代码”: 大模型写出 def parse(text), 在沙箱里试跑通过后才返回。",
+      "结论": "含 DOCTYPE/ENTITY 的 XML 在页面上既不被认领, 也从未进入解析器执行"
+    },
+    "step1_subtitle": "支持 CSV / JSON / JSONL / YAML / XML / 日志 / Markdown / 键值对, 以及 PDF、Word、Excel 等文档"
+  },
+  "accuracy_rerun_20261028": {
+    "ai": "http://127.0.0.1:8110 (worktree AI Plane, 无模型密钥)",
+    "command": "ASKDATA_AI_URL=http://127.0.0.1:8110 services/ai/.venv/bin/python demo/verify_parse.py (确定性类别)",
+    "samples_total_in_script": 37,
+    "deterministic_ran": 33,
+    "classes": {
+      "csv": {
+        "样本": 6,
+        "格式识别": "6/6",
+        "字段准确率": "100.0%"
+      },
+      "json": {
+        "样本": 6,
+        "格式识别": "6/6",
+        "字段准确率": "100.0%"
+      },
+      "log": {
+        "样本": 6,
+        "格式识别": "6/6",
+        "字段准确率": "100.0%"
+      },
+      "markdown+kv": {
+        "样本": 6,
+        "格式识别": "6/6",
+        "字段准确率": "100.0%"
+      },
+      "yaml+xml": {
+        "样本": 9,
+        "格式识别": "9/9",
+        "字段准确率": "100.0%"
+      }
+    },
+    "llm_classes_pending": "试验/归零报告 2 例 + 自由文本 2 例 + 2-C1 定宽报表 1 例需要 DEEPSEEK_API_KEY 才能重跑, 10-27 结果为 100% / 90.9%"
+  },
+  "unit_tests": "services/ai: .venv/bin/python -m pytest tests/test_parse.py -q -> 55 passed"
+}

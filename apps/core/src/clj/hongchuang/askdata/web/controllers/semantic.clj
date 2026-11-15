@@ -3,6 +3,7 @@
   (:require
    [clojure.string :as str]
    [hongchuang.askdata.ask :as ask]
+   [hongchuang.askdata.pipeline :as pipeline]
    [hongchuang.askdata.semantic.bootstrap :as bootstrap]
    [hongchuang.askdata.semantic.labels :as labels]
    [hongchuang.askdata.semantic.graph :as graph]
@@ -225,6 +226,8 @@
                   :entities (:entities snap)
                   :entity_relationships (:entity_relationships snap)
                   :actions (:actions snap)
+                  :pipelines (mapv #(select-keys % [:id :code :name :status])
+                                   (query-fn :list-data-pipelines {:tenant_id tenant-id}))
                   :candidates (ontology/suggest snap)
                   :health (ontology/health snap)})))))
 
@@ -235,10 +238,30 @@
 (defn ontology-evolution
   "结构扫描差异 → 本体演进提案；只生成建议，不绕过工作区发布审批。"
   [deps req]
-  (guarded deps req "model.edit"
+  (guarded deps req #{"model.edit" "datasource.manage"}
     (fn [_]
       (let [{:keys [changes impacts]} (get-in req [:parameters :body])]
         (http/ok (ontology/evolution-plan changes impacts))))))
+
+(defn execute-ontology-action
+  "执行业务动作绑定的低代码编排。动作仍是版本化本体对象，执行沿用编排的数据源权限、策略与审计。"
+  [{:keys [query-fn] :as deps} req]
+  (guarded deps req "ask"
+    (fn [u]
+      (let [ref (get-in req [:path-params :ref])
+            row (query-fn :get-object {:tenant_id tenant-id :ref ref})
+            definition (some-> row :definition ws/->data)
+            pipeline-id (:pipeline_id definition)]
+        (cond
+          (nil? row) (err 404 "ontology.action_not_found" "业务动作不存在")
+          (not= "action" (:kind row)) (err 422 "ontology.not_action" "该本体对象不是业务动作")
+          (nil? pipeline-id) (err 422 "ontology.action_unbound" "业务动作尚未绑定低代码编排")
+          :else
+          (http/ok {:action ref :kind (:kind definition) :entity (:entity definition)
+                    :result (pipeline/run-saved deps u pipeline-id
+                                                {:params (merge (:params definition)
+                                                                (get-in req [:parameters :body :params]))
+                                                 :limit (get-in req [:parameters :body :limit])})}))))))
 
 ;; ---------------------------------------------------------------- 知识图谱
 (defn knowledge-graph

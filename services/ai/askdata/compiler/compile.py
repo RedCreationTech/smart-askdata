@@ -133,7 +133,13 @@ class Compiler:
 
     def _table(self, ds_ref: str) -> exp.Expression:
         src = self.m.datasets[ds_ref]["source"]
-        if src.get("kind", "table") != "table":
+        kind = src.get("kind", "table")
+        if kind == "graph_node":
+            # 图谱投影数据集物理上是 Neo4j 节点标签, 只能由跨源联邦引擎物化后查询
+            raise CompileError(
+                "compile.graph_dataset",
+                f"数据集 {ds_ref} 是图谱投影 (节点标签 {src.get('label')}), 请通过跨源逻辑视图查询, 不支持单源问数编译")
+        if kind != "table":
             sub = sqlglot.parse_one(src["sql"], read=self.dialect)
             return exp.Subquery(this=sub, alias=exp.TableAlias(this=exp.to_identifier(self._alias(ds_ref))))
         self.tables.add(src["table"])

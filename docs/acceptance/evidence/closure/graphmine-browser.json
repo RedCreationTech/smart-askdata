@@ -1,0 +1,331 @@
+{
+  "verified_at": "2026-10-28T06:38:18.370Z",
+  "base": "http://localhost:3110",
+  "page": "http://localhost:3110/#/graph-mine (侧边栏「图关系挖掘」真实点击)",
+  "method": "Playwright 无头 Chromium (1680×1200) 真实鼠标点击/拖拽/滚轮 + 画布像素直方图 + DOM 与 re-frame app-db 交叉核对",
+  "scope": {
+    "datasource": "kg",
+    "limit": 2000,
+    "scanned": 629,
+    "graph_total": 629,
+    "full_graph": true,
+    "communities": 15,
+    "sizes": [
+      92,
+      62,
+      60,
+      58,
+      48,
+      48,
+      45,
+      38,
+      37,
+      36,
+      36,
+      28,
+      21,
+      10,
+      10
+    ],
+    "distinct_colors": 15,
+    "canvas": [
+      832,
+      618
+    ],
+    "painted_pixels": 50287
+  },
+  "steps": [
+    {
+      "name": "route.graphmine",
+      "ok": true,
+      "detail": {
+        "url": "http://localhost:3110/#/graph-mine"
+      }
+    },
+    {
+      "name": "overview.loaded",
+      "ok": true,
+      "detail": {
+        "tags": [
+          "629 节点",
+          "1683 关系"
+        ]
+      }
+    },
+    {
+      "name": "community.list_rendered",
+      "ok": true,
+      "detail": {
+        "communities": 15,
+        "sizes_sum": 629,
+        "scanned": 629,
+        "graph_total": 629,
+        "sizes": [
+          92,
+          62,
+          60,
+          58,
+          48,
+          48,
+          45,
+          38,
+          37,
+          36,
+          36,
+          28,
+          21,
+          10,
+          10
+        ]
+      }
+    },
+    {
+      "name": "community.meta_disclosed",
+      "ok": true,
+      "detail": {
+        "tags": [
+          "全图 629 节点 / 1683 关系",
+          "全量参与 629 节点 / 1683 边",
+          "15 个社区",
+          "模块度 0.4076",
+          "耗时 230 ms",
+          "全图 629 节点 / 1683 关系",
+          "全量参与 629 节点 / 1683 边"
+        ],
+        "graph_total": 629,
+        "scanned": 629,
+        "scope": "全图 629 节点 / 1683 关系 全量参与 629 节点 / 1683 边 社区 0 · 92 社区 1 · 62 社区 2 · 60 社区 3 · 58 社区 4 · 48 社区 5 · 48 社区 6 · 45 社区 7 · 38 +7 个社"
+      }
+    },
+    {
+      "name": "community.color_per_community",
+      "ok": true,
+      "detail": {
+        "distinct": 15,
+        "communities": 15,
+        "colors": [
+          "rgb(31, 79, 216)",
+          "rgb(47, 158, 110)",
+          "rgb(212, 134, 11)",
+          "rgb(139, 92, 246)",
+          "rgb(229, 72, 77)",
+          "rgb(14, 165, 233)"
+        ]
+      }
+    },
+    {
+      "name": "community.member_counts",
+      "ok": true,
+      "detail": {
+        "first": "社区 0 92 节点",
+        "members_shown": 8,
+        "sample": [
+          "三防涂覆",
+          "贴片焊接",
+          "气密性检测"
+        ],
+        "label_chips": [
+          "Process · 69",
+          "Batch · 10",
+          "Component · 4",
+          "Worker · 4",
+          "Defect · 2",
+          "Device · 1",
+          "Equipment · 1",
+          "Supplier · 1"
+        ]
+      }
+    },
+    {
+      "name": "community.legend_colored",
+      "ok": true,
+      "detail": {
+        "legend": [
+          {
+            "text": "社区 0 · 92",
+            "color": "rgb(31, 79, 216)"
+          },
+          {
+            "text": "社区 1 · 62",
+            "color": "rgb(47, 158, 110)"
+          },
+          {
+            "text": "社区 2 · 60",
+            "color": "rgb(212, 134, 11)"
+          },
+          {
+            "text": "社区 3 · 58",
+            "color": "rgb(139, 92, 246)"
+          },
+          {
+            "text": "社区 4 · 48",
+            "color": "rgb(229, 72, 77)"
+          },
+          {
+            "text": "社区 5 · 48",
+            "color": "rgb(14, 165, 233)"
+          },
+          {
+            "text": "社区 6 · 45",
+            "color": "rgb(219, 39, 119)"
+          },
+          {
+            "text": "社区 7 · 38",
+            "color": "rgb(101, 163, 13)"
+          },
+          {
+            "text": "+7 个社区",
+            "color": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "shot.communities",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/01-graphmine-communities.png"
+      }
+    },
+    {
+      "name": "canvas.painted_communities",
+      "ok": true,
+      "detail": {
+        "opaque_pixels": 50287,
+        "painted_colors": 15,
+        "communities": 15,
+        "pixels_per_color": [
+          1576,
+          4260,
+          6848,
+          3501,
+          3548,
+          2651,
+          2084,
+          3329,
+          4563,
+          2646,
+          4531,
+          2795,
+          2733,
+          725,
+          726
+        ],
+        "canvas": [
+          832,
+          618
+        ],
+        "bbox": [
+          104,
+          0,
+          727,
+          617
+        ]
+      }
+    },
+    {
+      "name": "canvas.click_node_shows_props",
+      "ok": true,
+      "detail": {
+        "node": {
+          "x": 1048.1075268817203,
+          "y": 713.3143481182796,
+          "color": "123,224,131",
+          "area": 93
+        },
+        "name": "B049",
+        "props": 8,
+        "sample": [
+          "batch_no LOT-2026-049",
+          "code B049",
+          "component_code CP01",
+          "demo true",
+          "equipment_code EQ04"
+        ]
+      }
+    },
+    {
+      "name": "shot.selected",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/02-graphmine-node-selected.png"
+      }
+    },
+    {
+      "name": "canvas.drag_node_moves",
+      "ok": true,
+      "detail": {
+        "from": [
+          250,
+          430
+        ],
+        "to": [
+          370,
+          500
+        ],
+        "distance_to_drop_px": 0,
+        "moved_px": 139
+      }
+    },
+    {
+      "name": "shot.dragged",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/03-graphmine-node-dragged.png"
+      }
+    },
+    {
+      "name": "canvas.wheel_zoom_changes_view",
+      "ok": true,
+      "detail": {
+        "before": [
+          623,
+          617
+        ],
+        "after": [
+          831,
+          617
+        ],
+        "ratio": 1.334
+      }
+    },
+    {
+      "name": "shot.zoomed",
+      "ok": true,
+      "detail": {
+        "file": "docs/acceptance/evidence/closure/screenshots/04-graphmine-zoomed.png"
+      }
+    },
+    {
+      "name": "frontend.state_matches",
+      "ok": true,
+      "detail": {
+        "mode": "\"communities\"",
+        "scanned_nodes": 629,
+        "graph_nodes": 629,
+        "sampled": false,
+        "scope_limit": 2000,
+        "assignment": 629,
+        "canvas_nodes": 629,
+        "selected": "true"
+      }
+    },
+    {
+      "name": "console.clean",
+      "ok": true,
+      "detail": {
+        "console": [],
+        "page": [],
+        "bad_responses": [],
+        "note": "未登录探测 /api/v1/me 的 401 已排除"
+      }
+    }
+  ],
+  "screenshots": [
+    "docs/acceptance/evidence/closure/screenshots/01-graphmine-communities.png",
+    "docs/acceptance/evidence/closure/screenshots/02-graphmine-node-selected.png",
+    "docs/acceptance/evidence/closure/screenshots/03-graphmine-node-dragged.png",
+    "docs/acceptance/evidence/closure/screenshots/04-graphmine-zoomed.png"
+  ],
+  "all_passed": true
+}

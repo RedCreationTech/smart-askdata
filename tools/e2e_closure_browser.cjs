@@ -73,6 +73,8 @@ async function main() {
   await page.locator('.ant-menu-item', { hasText: '动态业务本体' }).click()
   await page.waitForURL(/#\/model\/ontology/, { timeout: 15000 })
   await page.waitForSelector('.ant-card-head-title:has-text("动态业务本体")', { timeout: 15000 })
+  // 统计卡要等 /semantic/ontology 回来才渲染, 直接读会偶尔读到空数组
+  await page.waitForSelector('.ant-statistic', { timeout: 20000 })
   const stats = await page.locator('.ant-statistic').allInnerTexts()
   const pageText = await page.locator('.page').innerText()
   record('ontology.objects', pageText.includes('entity.') && pageText.includes('100%'), { stats })
