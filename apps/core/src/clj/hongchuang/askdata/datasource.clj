@@ -300,10 +300,15 @@
   [{:keys [query-fn]} table-ids]
   (if (empty? table-ids) [] (mapv column-view (query-fn :list-schema-columns {:table_ids (vec table-ids)}))))
 
-(defn sample [{:keys [query-fn ai] :as deps} table-id limit]
-  (let [t (table-detail deps table-id)]
-    (ai/sample! ai {:code (:datasource_code t) :schema_name (:schema_name t) :table (:table_name t)
-                    :limit (min 100 (max 1 (or limit 20)))})))
+(defn sample
+  "读取表的样例数据，使用已采集的全部主键进行稳定分页。"
+  ([deps table-id limit] (sample deps table-id limit 0))
+  ([{:keys [ai] :as deps} table-id limit offset]
+   (let [t (table-detail deps table-id)
+         order-by (mapv :column_name (filter :is_pk (:columns t)))]
+     (ai/sample! ai {:code (:datasource_code t) :schema_name (:schema_name t) :table (:table_name t)
+                     :limit (min 100 (max 1 (or limit 20)))
+                     :offset (min 1000000 (max 0 (or offset 0))) :order_by order-by}))))
 
 (defn profile!
   "对选定表做全量聚合统计，不再以扫描时的 200 行样本冒充数据剖析。"
@@ -320,17 +325,18 @@
 ;; ---------------------------------------------------------------- 智能建表 (06 §4)
 (defn- table-governance-closure
   "真实写入后刷新元数据并对目标关系表生成全量画像。闭环失败不能伪装主操作失败，结构化返回告警。"
-  [{:keys [query-fn] :as deps} user datasource-id table-name]
+  [{:keys [query-fn] :as deps} user datasource-id schema-name table-name]
   (try
     (let [{:keys [summary]} (introspect! deps user datasource-id)
           candidates (query-fn :list-schema-tables {:tenant_id tenant-id
                                                      :datasource_id datasource-id
                                                      :q table-name})
-          table (first (filter #(= (str/lower-case (str table-name))
-                                   (str/lower-case (str (:table_name %)))) candidates))]
+          matches (filter #(and (= table-name (:table_name %))
+                                (or (str/blank? schema-name) (= schema-name (:schema_name %)))) candidates)
+          table (when (= 1 (count matches)) (first matches))]
       (if table
         {:ok true :scan summary :table_id (:id table) :profile (profile! deps user (:id table))}
-        {:ok false :scan summary :warning "元数据已刷新，但未找到新建表，未生成画像"}))
+        {:ok false :scan summary :warning "元数据已刷新，但不能唯一定位目标表，未生成画像"}))
     (catch Exception e
       {:ok false :warning (str "主操作已成功，但自动重扫/画像失败: " (ex-message e))})))
 
@@ -357,7 +363,8 @@
         governance (when (and (pos? (or (:executed out) 0))
                               (true? (get-in out [:readback :ok]))
                               (not= "neo4j" (:type d)))
-                     (table-governance-closure deps user id (get-in body [:ir :table])))
+                     (table-governance-closure deps user id (get-in out [:readback :schema])
+                                               (get-in out [:readback :table])))
         out (cond-> out governance (assoc :governance governance))]
     (audit! query-fn user "datasource.ddl_apply" id {:table (get-in body [:ir :table])
                                                      :statements (count (:statements out))
@@ -371,10 +378,34 @@
   [body]
   (select-keys body [:text :file_name :content_base64 :instruction :columns :max_attempts :timeout_ms :limit]))
 
+(defn- archive-document! [query-fn user body excerpt]
+  (let [{:keys [file_name content_base64]} body]
+    (when (and (str/blank? (:text body)) (seq content_base64)
+               (re-find #"(?i)\.(txt|csv|json|xml|pdf|docx)$" (str file_name)))
+      (when (> (count content_base64) (* 4 (quot (+ (* 20 1024 1024) 2) 3)))
+        (fail 422 "parse.too_large" "文件超过 20 MB"))
+      (let [raw (try (.decode (java.util.Base64/getDecoder) ^String content_base64)
+                     (catch IllegalArgumentException _ (fail 422 "parse.invalid_base64" "无效文件编码")))
+            sha (.digest (java.security.MessageDigest/getInstance "SHA-256") raw)]
+        (query-fn :archive-parse-document!
+                  {:tenant_id tenant-id :owner_id (:id user) :file_name file_name
+                   :checksum (.formatHex (java.util.HexFormat/of) sha)
+                   :content raw :excerpt (str/replace (str excerpt) "\u0000" "")})))))
+
+(defn original-excerpt [{:keys [query-fn]} user id]
+  (or (query-fn :get-parse-excerpt {:tenant_id tenant-id :owner_id (:id user) :id id})
+      (fail 404 "parse.original_missing" "原文件不存在或没有访问权限")))
+
+(defn original-file [{:keys [query-fn]} user id]
+  (or (query-fn :get-parse-original {:tenant_id tenant-id :owner_id (:id user) :id id})
+      (fail 404 "parse.original_missing" "原文件不存在或没有访问权限")))
+
 (defn parse-detect
-  "识别文本格式并做内置解析, 不落库; requires_llm 为真时前端提示改用大模型生成。"
-  [{:keys [ai]} _user body]
-  (ai/parse-detect! ai (parse-input body)))
+  "识别文件并保留原件，返回可预览的字段。"
+  [{:keys [ai query-fn]} user body]
+  (let [out (ai/parse-detect! ai (parse-input body))
+        doc (archive-document! query-fn user body (get-in out [:source :source_excerpt]))]
+    (cond-> out doc (assoc :document doc))))
 
 (defn parse-codegen
   "大模型生成解析代码并在沙箱试跑, 返回代码、预览和尝试记录 (前端展示代码与日志)。"
@@ -398,13 +429,25 @@
   (let [d (get-one deps id)
         _ (when-not (= "active" (:status d))
             (fail 409 "datasource.inactive" "数据源未启用, 不能写入解析结果"))
+        doc (archive-document! query-fn user body nil)
         out (ai/parse-load! ai (merge
                                 {:datasource (:code d) :table (:table body) :schema_name (:schema_name body)
                                  :columns (some-> (:columns body) vec) :rows (some-> (:rows body) vec)
                                  :create (true? (:create body))}
                                 (select-keys body [:text :file_name :content_base64 :code :detected_format :timeout_ms])))
+        receipt (when doc
+                  (try
+                    (query-fn :record-parse-output!
+                              {:document_id (:id doc) :datasource_id id :schema_name (or (:schema out) "")
+                               :table_name (:table out) :parse_mode (get-in out [:parse :mode])
+                               :inserted_rows (:inserted out)})
+                    {:document doc}
+                    (catch Exception e
+                      (log/error e "写入已提交，原文件关联记录失败" (:id doc))
+                      {:document doc :archive_warning "数据已写入，目录中的目标表关联记录失败，请勿重复提交"})))
+        out (merge out receipt)
         governance (when (pos? (or (:inserted out) 0))
-                     (table-governance-closure deps user id (:table body)))
+                     (table-governance-closure deps user id (:schema out) (or (:table out) (:table body))))
         out (cond-> out governance (assoc :governance governance))]
     (audit! query-fn user "datasource.parse_load" id {:table (:table body) :inserted (:inserted out)
                                                       :total_rows (:total_rows out) :create (true? (:create body))})

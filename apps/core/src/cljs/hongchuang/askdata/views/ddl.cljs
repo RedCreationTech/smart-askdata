@@ -31,6 +31,22 @@
    :label (str name " · " (type-label type) (when (not= "active" status) " (未启用)"))
    :disabled (not= "active" status)})
 
+(defn- choose-file! [event]
+  (let [input (.-target event)
+        file (aget (.-files input) 0)]
+    (when file
+      (let [token (random-uuid)
+            finish (fn [text error]
+                     (sync! [::d/file-read token (.-name file) text error]))]
+        (sync! [::d/choose-file token])
+        (set! (.-value input) "")
+        (if (> (.-size file) 1048576)
+          (finish nil "请选择 1 MiB 以内的 UTF-8 样本文件")
+          (-> (.arrayBuffer file)
+              (.then (fn [buffer]
+                       (finish (.decode (js/TextDecoder. "utf-8" #js {:fatal true}) buffer) nil)))
+              (.catch (fn [_] (finish nil "无法读取样本，请使用 UTF-8 编码")))))))))
+
 (defn- input-card
   [{:keys [mode ds-id intent sample table schema_name] :as p} datasources]
   [:> ui/Card {:title (step-title 1 "目标与输入" "方言由数据源类型决定: PostgreSQL / MySQL / 达梦 / 金仓 / Neo4j")}
@@ -54,12 +70,16 @@
                         :placeholder "用业务语言描述这张表: 存什么、有哪些字段、怎么唯一标识一条记录"
                         :onChange #(sync! [::d/set-input :intent (.. % -target -value)])}]]
       [:> ui/FormItem {:label "数据样本"
-                       :extra "粘贴 CSV/TSV (首行表头) 或 JSON 对象数组; 按列值推断类型与长度, 不需要大模型"}
-       [:> ui/TextArea {:rows 6 :value sample :class "mono" :aria-label "数据样本"
-                        :placeholder "batch_no,product_name,made_at,yield_rate\nB20251001,阿莫西林胶囊,2025-10-01,0.9875"
-                        :onChange #(sync! [::d/set-input :sample (.. % -target -value)])}]])
+                       :extra "可选 UTF-8 文件（上限 1 MiB），也可直接粘贴或修改。样本用于推断结构，建表后为空表。"}
+       [:div
+        [:input {:type "file" :accept ".csv,.tsv,.json" :aria-label "选择样本文件" :onChange choose-file!}]
+        (when-let [f (:sample-file p)]
+          [:p {:role "status"} (str (:name f) " · " (:rows f) " 行样本 · " (:columns f) " 列")])
+        [:> ui/TextArea {:rows 6 :value sample :class "mono" :aria-label "数据样本"
+                        :placeholder "batch_no,inspected_on,fee\n0007,2026-12-01,12.3500"
+                        :onChange #(sync! [::d/set-input :sample (.. % -target -value)])}]]])
     [:div.ddl-inputs
-     [:> ui/FormItem {:label "表名" :extra "英文 snake_case, 留空由模型决定"}
+     [:> ui/FormItem {:label "表名" :extra "英文 snake_case；样本模式留空时使用 t_sample"}
       [:> ui/Input {:value table :placeholder "batch_release"
                     :onChange #(sync! [::d/set-input :table (.. % -target -value)])}]]
      [:> ui/FormItem {:label "Schema" :extra "可留空, Neo4j 忽略"}
@@ -148,16 +168,40 @@
                         :else "其他"))
                     stmts)))
 
-(defn- readback-view [{:keys [table schema columns extra_columns constraints found] :as rb}]
-  (if (contains? rb :constraints)
-    (into [:div.ddl-meta [:span "约束: "]]
-          (for [c constraints] ^{:key c} [:> ui/Tag {:color (if (some #{c} found) "green" "red")} c]))
-    [:div.ddl-meta
-     (when table [:span "回读表: " [:b (str schema "." table)]])
-     (when (seq columns)
-       [:span (str "字段 " (count (filter :ok columns)) "/" (count columns) " 类型一致")])
-     (when (seq extra_columns)
-       [:span.ddl-warn (str "多余字段: " (str/join ", " extra_columns))])]))
+(defn- readback-view [{:keys [table schema columns extra_columns constraints found objects reason] :as rb}]
+  (let [yn (fn [v] (case v true "是" false "否" "未取得"))]
+    (if (contains? rb :constraints)
+      [:div
+       [:div.ddl-meta [:span "约束与索引"]
+        (for [c constraints]
+          ^{:key c} [:> ui/Tag {:color (if (some #{c} found) "green" "red")} c])]
+       (when (seq objects)
+         [:div.ddl-readback [:table
+          [:caption "图库实际定义"]
+          [:thead [:tr [:th "库内名称"] [:th "类型"] [:th "作用对象"] [:th "属性"]]]
+          [:tbody (for [{:keys [name kind entity labels properties]} objects]
+                    ^{:key [name kind]} [:tr [:th {:scope "row"} name] [:td kind]
+                                         [:td (str (if (= entity "NODE") "节点 " "关系 ") (str/join ", " labels))]
+                                         [:td (str/join ", " properties)]])]]])]
+      [:div
+       [:div.ddl-meta
+        (when table [:span "回读表 " [:b (str/join "." (remove str/blank? [schema table]))]])
+        (when (seq columns) [:b (str (count (filter :ok columns)) "/" (count columns) " 个字段匹配")])
+        (when reason [:span.ddl-warn (get {"catalog_unavailable" "语句已提交，未取得数据库目录，请先核对目标库"
+                                     "ambiguous_table" "同名表无法唯一定位"
+                                     "table_not_found" "数据库目录中未找到目标表"} reason reason)])
+        (when (seq extra_columns) [:span.ddl-warn (str "多余字段 " (str/join ", " extra_columns))])]
+       (when (seq columns)
+         [:div.ddl-readback [:table
+          [:caption "实际库结构与建模草案逐列核对"]
+          [:thead [:tr (for [h ["字段" "预期类型" "库内类型" "主键（预期 / 实际）" "可空（预期 / 实际）" "核验结果"]]
+                         ^{:key h} [:th {:scope "col"} h])]]
+          [:tbody (for [c columns]
+                    ^{:key (:name c)}
+                    [:tr [:th {:scope "row"} (:name c)] [:td (:expected c)] [:td (or (:actual c) "未取得")]
+                     [:td (str (yn (:expected_pk c)) " / " (yn (:actual_pk c)))]
+                     [:td (str (yn (:expected_nullable c)) " / " (yn (:actual_nullable c)))]
+                     [:td (if (:ok c) "一致" "有差异")]])]]])])))
 
 (defn- run-card [{:keys [preview previewing? result applying? error] :as p} can-apply? ds]
   (let [stmts (:statements preview)
@@ -166,19 +210,19 @@
         rb-ok (get-in result [:readback :ok])]
     [:> ui/Card {:title (step-title 3 "预检与执行" "先 dry-run 看语句, 确认后才真正落库")}
      [:> ui/Alert {:type "info" :showIcon true :class "page-alert"
-                   :title "建表守卫: 只允许 CREATE TABLE / CREATE INDEX / COMMENT ON"
+                   :title "建表预检 · 表、索引、注释及图约束"
                    :description "单语句、无 DROP/ALTER/TRUNCATE/DELETE; 表名列名做合法性校验; 只读账号会被目标库拒绝并原样回显报错。"}]
      [:div.ddl-run-bar
       [:> ui/Button {:icon (ui/i :eye) :loading (boolean previewing?)
-                     :disabled (nil? ir) :onClick #(rf/dispatch [::d/preview])} "预检 (dry-run)"]
+                     :disabled (or (nil? ir) applying? (some? result)) :onClick #(rf/dispatch [::d/preview])} "预检 (dry-run)"]
       [:> ui/Popconfirm {:title (str "在 " (or (:name ds) "所选数据源") " 上真实执行?")
-                         :description (str "将执行 " (count stmts) " 条语句建表 " tname ", 不可回滚。")
+                         :description (str "将执行 " (count stmts) " 条语句，目标为 " tname "，请核对目标对象。")
                          :okText "执行" :cancelText "再想想"
-                         :disabled (or (nil? preview) (not can-apply?))
+                         :disabled (or (nil? preview) (not can-apply?) (some? result))
                          :onConfirm #(rf/dispatch [::d/apply])}
        [:> ui/Button {:type "primary" :danger true :icon (ui/i :play)
                       :loading (boolean applying?)
-                      :disabled (or (nil? preview) (not can-apply?))}
+                      :disabled (or (nil? preview) (not can-apply?) (some? result))}
         "确认执行"]]
       (when-not can-apply?
         [:> ui/Text {:type "secondary"} "执行建表需要「数据源管理」权限"])]
@@ -186,7 +230,7 @@
        [:div.ddl-preview
         (into [:> ui/Space {:size 8 :wrap true}
                [:> ui/Tag {:color "blue"} (str "目标 " (get d/target-label (:target preview) (:target preview)))]
-               [:> ui/Tag {:color "green"} "未执行"]]
+               [:> ui/Tag {:color "green"} (if result "已执行" "未执行")]]
               (for [[k v] (stmt-kinds stmts)]
                 ^{:key k} [:> ui/Tag (str k " × " v)]))
         [:pre.ddl-sql (str/join ";\n\n" stmts)]])
@@ -209,7 +253,7 @@
                                                (get-in g [:profile :column_count] 0) " 列")]
                                          [:> ui/Tag {:color "orange"} (:warning g)])])
                                     (when-not rb-ok
-                                      [:div.ddl-warn "语句已在目标库执行, 但回读结果与 IR 不一致, 请人工核对。"])])}])]))
+                                      [:div.ddl-warn "请按目标库中的实际结构核对本次执行结果。"])])}])]))
 
 ;; ---------------------------------------------------------------- 页面
 (defn page []
@@ -231,7 +275,7 @@
          [:> ui/Button {:type "primary"
                         :onClick #(rf/dispatch [:hongchuang.askdata.events/navigate :sources {}])}
           "去登记数据源"]]]
-       [input-card p datasources])
+       [:div {:inert (boolean (:applying? p))} [input-card p datasources]])
      (when-let [draft (:draft p)]
        [:<> ^{:key "draft"} [draft-card draft]
            ^{:key "run"} [run-card p can-apply? ds]])]))

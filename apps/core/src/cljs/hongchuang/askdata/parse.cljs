@@ -8,14 +8,14 @@
 (defn- err-msg [e]
   (or (get-in e [:error :message]) (when (:humanized e) "请求参数不正确") "请求失败"))
 
-(def formats {"json" "JSON" "jsonl" "JSON Lines" "markdown" "Markdown 表格" "log" "结构化日志"
+(def formats {"document_table" "文档表格" "json" "JSON" "jsonl" "JSON Lines" "markdown" "Markdown 表格" "log" "结构化日志"
               "csv" "CSV / 分隔符文本" "kv" "键值对" "yaml" "YAML" "xml" "XML" "text" "自由文本"})
 (defn format-label [f] (get formats f (or f "未知")))
 
 (def blank
   {:text "" :file nil
    :detect nil :detecting? false
-   :instruction "" :codegen nil :generating? false
+   :instruction "" :target-fields "" :codegen nil :generating? false
    :code nil :run nil :running? false
    :error nil :loading? false :load-result nil :exporting? nil
    :load {:datasource-id nil :schema "" :table "" :create true}})
@@ -28,7 +28,8 @@
 (defn- fresh
   "输入变化后, 之前的识别与试跑结果都作废 (写入配置保留)。"
   [p]
-  (merge p {:detect nil :detect-err nil :detecting? false
+  (merge p {:revision (inc (:revision p 0)) :loading? false :exporting? nil
+            :detect nil :detect-err nil :detecting? false
             :codegen nil :code nil :generating? false
             :run nil :running? false :error nil :load-result nil}))
 
@@ -49,9 +50,15 @@
  (fn [db [_ name base64]]
    (assoc db :parse (assoc (fresh (or (:parse db) blank)) :file {:name name :base64 base64} :text ""))))
 
-(rf/reg-event-db ::clear-file (fn [db _] (assoc-in db [:parse :file] nil)))
+(rf/reg-event-db ::clear-file (fn [db _] (update db :parse #(assoc (fresh %) :file nil))))
+(rf/reg-event-db ::set-target-fields (fn [db [_ v]] (assoc-in db [:parse :target-fields] v)))
 (rf/reg-event-db ::set-instruction (fn [db [_ v]] (assoc-in db [:parse :instruction] v)))
 (rf/reg-event-db ::set-error (fn [db [_ msg]] (assoc-in db [:parse :error] msg)))
+
+(defn- for-input [handler]
+  (fn [{:keys [db] :as cofx} [event revision & args]]
+    (when (= revision (get-in db [:parse :revision]))
+      (handler cofx (into [event] args)))))
 
 ;; ---------------------------------------------------------------- 识别
 (rf/reg-event-fx
@@ -62,16 +69,17 @@
        {:db (update db :parse merge {:detecting? true :error nil :load-result nil})
         :http {:method "POST" :url "/parse/detect"
                :body (assoc (source-body p) :limit 1000)
-               :on-ok [::detected] :on-err [::failed :detecting?]}}
+               :on-ok [::detected (:revision p)] :on-err [::failed (:revision p) :detecting?]}}
        {:toast [:warning "先粘贴文本或上传文件"]}))))
 
 (rf/reg-event-fx
  ::detected
- (fn [{:keys [db]} [_ r]]
+ (for-input
+  (fn [{:keys [db]} [_ r]]
    (let [db (update db :parse merge {:detecting? false :detect r :codegen nil :code nil :run nil})]
      (cond-> {:db db}
        (:requires_llm r)
-       (assoc :toast [:warning "没有命中确定性规则, 请用大模型生成解析代码"])))))
+       (assoc :toast [:warning "没有命中确定性规则, 请用大模型生成解析代码"]))))))
 
 ;; ---------------------------------------------------------------- 生成代码 / 试跑
 (rf/reg-event-fx
@@ -82,18 +90,24 @@
        {:db (update db :parse merge {:generating? true :error nil :load-result nil})
         :http {:method "POST" :url "/parse/codegen"
                :body (assoc (source-body p) :instruction (not-empty (str/trim (:instruction p)))
+                            :columns (not-empty (into [] (comp (map str/trim) (remove str/blank?))
+                                                      (str/split (or (:target-fields p) "") #"[,，、]")))
                             :limit 1000 :timeout_ms 15000)
-               :on-ok [::generated] :on-err [::failed :generating?]}}
+               :on-ok [::generated (:revision p)] :on-err [::failed (:revision p) :generating?]}}
        {:toast [:warning "先粘贴文本或上传文件"]}))))
 
 (rf/reg-event-fx
  ::generated
- (fn [{:keys [db]} [_ r]]
+ (for-input
+  (fn [{:keys [db]} [_ r]]
    {:db (update db :parse merge {:generating? false :codegen r :code (:code r) :run nil})
     :toast [(if (:fixed r) :warning :success)
-            (str "解析代码可用" (when (:fixed r) (str " (第 " (:attempts r) " 次尝试通过)")))]}))
+            (str "解析代码可用" (when (:fixed r) (str " (第 " (:attempts r) " 次尝试通过)")))]})))
 
-(rf/reg-event-db ::set-code (fn [db [_ v]] (update db :parse #(-> % (assoc :code v) (assoc :run nil)))))
+(rf/reg-event-db ::set-code
+ (fn [db [_ v]]
+   (update db :parse #(cond-> (assoc % :code v :run nil :load-result nil)
+                        (not= v (get-in % [:codegen :code])) (assoc :codegen nil)))))
 
 (rf/reg-event-fx
  ::run
@@ -104,13 +118,14 @@
        {:db (update db :parse merge {:running? true :error nil})
         :http {:method "POST" :url "/parse/run"
                :body (assoc (source-body p) :code (:code p) :limit 1000)
-               :on-ok [::ran] :on-err [::failed :running?]}}))))
+               :on-ok [::ran (:revision p)] :on-err [::failed (:revision p) :running?]}}))))
 
 (rf/reg-event-fx
  ::ran
- (fn [{:keys [db]} [_ r]]
+ (for-input
+  (fn [{:keys [db]} [_ r]]
    {:db (update db :parse merge {:running? false :run r})
-    :toast [:success (str "解析完成: " (:row_count r 0) " 行, " (count (:columns r)) " 个字段")]}))
+    :toast [:success (str "解析完成: " (:row_count r 0) " 行, " (count (:columns r)) " 个字段")]})))
 
 ;; ---------------------------------------------------------------- 写入
 (rf/reg-event-db
@@ -118,7 +133,8 @@
  (fn [db [_ k v]] (assoc-in db [:parse :load k] v)))
 
 (defn current-frame [p]
-  (or (:run p) (:preview (:codegen p)) (:parse (:detect p))))
+  (or (:run p) (:preview (:codegen p))
+      (when (str/blank? (:code p)) (:parse (:detect p)))))
 
 (rf/reg-fx
  ::download-file
@@ -143,25 +159,27 @@
        {:db (assoc-in db [:parse :exporting?] output-format)
         :http {:method "POST" :url "/parse/export"
                :body (merge (source-body p)
-                            {:code (not-empty (str/trim (:code p)))
+                            {:code (when-not (str/blank? (:code p)) (:code p))
                              :detected_format (get-in p [:detect :detect :format])
                              :output_format output-format
                              :timeout_ms 30000})
-               :on-ok [::exported] :on-err [::export-failed]}}))))
+               :on-ok [::exported (:revision p)] :on-err [::export-failed (:revision p)]}}))))
 
 (rf/reg-event-fx
  ::exported
- (fn [{:keys [db]} [_ out]]
+ (for-input
+  (fn [{:keys [db]} [_ out]]
    {:db (assoc-in db [:parse :exporting?] nil)
     ::download-file out
-    :toast [:success (str "已导出全量 " (:row_count out) " 行 → " (:file_name out))]}))
+    :toast [:success (str "已导出全量 " (:row_count out) " 行 → " (:file_name out))]})))
 
 (rf/reg-event-fx
  ::export-failed
- (fn [{:keys [db]} [_ e]]
+ (for-input
+  (fn [{:keys [db]} [_ e]]
    (let [msg (err-msg e)]
      {:db (-> db (assoc-in [:parse :exporting?] nil) (assoc-in [:parse :error] msg))
-      :toast [:error msg]})))
+      :toast [:error msg]}))))
 
 (rf/reg-event-fx
  ::load
@@ -180,32 +198,36 @@
                             {:table (str/trim table)
                              :schema_name (not-empty (str/trim schema))
                              :columns (:columns frame)
-                             :code (not-empty (str/trim (:code p)))
+                             :code (when-not (str/blank? (:code p)) (:code p))
                              :detected_format (get-in p [:detect :detect :format])
                              :timeout_ms 30000
                              :create (boolean create)})
-               :on-ok [::loaded] :on-err [::load-failed]}}))))
+               :on-ok [::loaded (:revision p) (.now js/performance)] :on-err [::load-failed (:revision p)]}}))))
 
 (rf/reg-event-fx
  ::loaded
- (fn [{:keys [db]} [_ r]]
-   {:db (update db :parse merge {:loading? false :load-result r})
+ (for-input
+  (fn [{:keys [db]} [_ started r]]
+   {:db (update db :parse merge {:loading? false
+                                :load-result (assoc r :client_elapsed_ms (- (.now js/performance) started))})
     :toast [:success (str "已写入 " (:inserted r 0) " 行"
-                          (when (some? (:total_rows r)) (str ", 表内现有 " (:total_rows r) " 行")))]}))
+                          (when (some? (:total_rows r)) (str ", 表内现有 " (:total_rows r) " 行")))]})))
 
 (rf/reg-event-fx
  ::failed
- (fn [{:keys [db]} [_ flag e]]
+ (for-input
+  (fn [{:keys [db]} [_ flag e]]
    (let [msg (err-msg e)]
      {:db (update db :parse merge {flag false :error msg})
-      :toast [:error msg]})))
+      :toast [:error msg]}))))
 
 (rf/reg-event-fx
  ::load-failed
- (fn [{:keys [db]} [_ e]]
+ (for-input
+  (fn [{:keys [db]} [_ e]]
    (let [msg (err-msg e)]
      {:db (update db :parse merge {:loading? false :error msg})
-      :toast [:error msg]})))
+      :toast [:error msg]}))))
 
 ;; ---------------------------------------------------------------- subs
 (rf/reg-sub ::state (fn [db _] (:parse db)))

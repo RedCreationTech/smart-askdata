@@ -8,7 +8,7 @@
 
 (def initial
   {:datasources nil :sources-loading? false
-   :source nil :overview nil
+   :source nil :overview nil :rel-type ""
    :mode "search"
    :label "" :keyword "" :results nil
    :selected nil :graph nil
@@ -55,7 +55,7 @@
    (let [db (-> db
                 (assoc-in [:graphmine :source] code)
                 (update :graphmine merge {:overview nil :results nil :selected nil :graph nil
-                                          :path nil :all-paths nil :from nil :to nil :communities nil
+                                          :rel-type "" :path nil :all-paths nil :from nil :to nil :communities nil
                                           :patterns nil :writeback nil :writeback-result nil
                                           :assignment nil :cypher-result nil :error nil}))]
      {:db db
@@ -108,12 +108,12 @@
    (let [{:keys [source]} (:graphmine db)]
      {:db (-> db (assoc-in [:graphmine :busy] :graph) (assoc-in [:graphmine :error] nil))
       :http {:method "POST" :url "/graphmine/neighbors"
-             :body {:datasource source :node_id (:id node) :depth (or depth 1) :limit 600}
+             :body {:datasource source :node_id (:id node) :rel_type (or (get-in db [:graphmine :rel-type]) "") :depth (or depth 1) :limit 600}
              :on-ok [::graph-loaded] :on-err [::failed :graph]}})))
 
 (defn- scope-of [r]
   (select-keys r [:graph_nodes :graph_relationships :scanned_nodes :scanned_edges
-                  :sampled :truncated :depth :label_filter]))
+                  :sampled :truncated :depth :label_filter :rel_type :eligible_nodes]))
 
 (defn- view-graph [r]
   {:nodes (:nodes r) :edges (:edges r) :scope (scope-of r)})
@@ -160,7 +160,7 @@
            (assoc-in [:graphmine :graph] (view-graph r))
            (assoc-in [:graphmine :assignment] nil)
            (assoc-in [:graphmine :selected] nil))
-       db))))
+       (update db :graphmine merge {:graph nil :assignment nil :selected nil})))))
 
 ;; ---------------------------------------------------------------- 社区发现
 (rf/reg-event-fx

@@ -128,46 +128,47 @@ def compile_ddl(spec: DdlSpec, target: str) -> list[str]:
     return stmts
 
 
-def _neo4j_constraint_names(spec: DdlSpec) -> list[str]:
-    names = []
-    for c in spec.columns:
-        if c.pk or c.unique:
-            names.append(f"uq_{spec.table}_{c.name}")
-    for idx in spec.indexes:
-        names.append(idx.name or f"idx_{spec.table}_{'_'.join(idx.columns)}")
+def _neo4j_node_indexes(spec: DdlSpec):
+    # 单属性唯一约束已自带索引；重复建同一模式的普通索引会被 IF NOT EXISTS 静默跳过。
+    constrained = {c.name for c in spec.columns if c.pk or c.unique}
+    return [idx for idx in spec.indexes if not (len(idx.columns) == 1 and idx.columns[0] in constrained)]
+
+
+def neo4j_schema(spec: DdlSpec):
+    """One definition per physical schema object, shared by compilation and catalog checks."""
+    objects = []
+    for col in spec.columns:
+        if col.pk or col.unique:
+            objects.append((f"uq_{spec.table}_{col.name}", "UNIQUENESS", "NODE", spec.table, [col.name]))
+    for idx in _neo4j_node_indexes(spec):
+        name = idx.name or f"idx_{spec.table}_{'_'.join(idx.columns)}"
+        objects.append((name, "UNIQUENESS" if idx.unique else "RANGE", "NODE", spec.table, idx.columns))
     for rel in spec.relationships:
         for prop in rel.properties:
-            names.append(f"idx_rel_{rel.type}_{prop}")
-    if not names and spec.columns:
-        names.append(f"idx_{spec.table}_{spec.columns[0].name}")
-    return names
+            objects.append((f"idx_rel_{rel.type}_{prop}", "RANGE", "RELATIONSHIP", rel.type, [prop]))
+    if not objects and spec.columns:
+        first = spec.columns[0].name
+        objects.append((f"idx_{spec.table}_{first}", "RANGE", "NODE", spec.table, [first]))
+    return objects
+
+
+def _neo4j_constraint_names(spec: DdlSpec) -> list[str]:
+    return [obj[0] for obj in neo4j_schema(spec)]
 
 
 def _compile_neo4j(spec: DdlSpec) -> list[str]:
-    """图模型 DDL: 表 → 节点标签; 主键/唯一列 → 唯一约束; 其余索引 → 属性索引。"""
-    label = quote(spec.table, "neo4j")
     stmts = []
-    for c in spec.columns:
-        if c.pk or c.unique:
-            stmts.append(f"CREATE CONSTRAINT {quote(f'uq_{spec.table}_{c.name}', 'neo4j')} IF NOT EXISTS"
-                         f" FOR (n:{label}) REQUIRE n.{quote(c.name, 'neo4j')} IS UNIQUE")
-    for idx in spec.indexes:
-        name = idx.name or f"idx_{spec.table}_{'_'.join(idx.columns)}"
-        for col in idx.columns:
-            stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS"
-                         f" FOR (n:{label}) ON (n.{quote(col, 'neo4j')})")
-    for rel in spec.relationships:
-        rel_type = quote(rel.type, "neo4j")
-        for prop in rel.properties:
-            name = f"idx_rel_{rel.type}_{prop}"
-            stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS"
-                         f" FOR ()-[r:{rel_type}]-() ON (r.{quote(prop, 'neo4j')})")
-    # Neo4j 是 schema-optional；即使需求没有主键/索引，也必须留下可验证的标签 schema 工件，不能 0 语句假成功。
-    if not stmts and spec.columns:
-        col = spec.columns[0].name
-        name = f"idx_{spec.table}_{col}"
-        stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS"
-                     f" FOR (n:{label}) ON (n.{quote(col, 'neo4j')})")
+    for name, kind, entity, label, cols in neo4j_schema(spec):
+        variable = "r" if entity == "RELATIONSHIP" else "n"
+        label_sql = quote(label, "neo4j")
+        pattern = f"()-[r:{label_sql}]-()" if entity == "RELATIONSHIP" else f"(n:{label_sql})"
+        props = ", ".join(f"{variable}.{quote(c, 'neo4j')}" for c in cols)
+        if kind == "UNIQUENESS":
+            requirement = props if len(cols) == 1 else f"({props})"
+            stmts.append(f"CREATE CONSTRAINT {quote(name, 'neo4j')} IF NOT EXISTS"
+                         f" FOR {pattern} REQUIRE {requirement} IS UNIQUE")
+        else:
+            stmts.append(f"CREATE INDEX {quote(name, 'neo4j')} IF NOT EXISTS FOR {pattern} ON ({props})")
     return stmts
 
 

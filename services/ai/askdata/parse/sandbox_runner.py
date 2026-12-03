@@ -73,10 +73,18 @@ def main() -> None:
         columns, rows = result.get("columns"), result.get("rows")
         if not isinstance(columns, list) or not isinstance(rows, list):
             raise TypeError("返回值必须包含 columns 数组与 rows 数组")
-        columns = [str(c) for c in columns][:max_columns]
-        rows = [list(r)[:max_columns] for r in rows if isinstance(r, (list, tuple))][:max_rows]
+        if not columns or len(columns) > max_columns:
+            raise ValueError(f"列数须为 1 至 {max_columns}，实际 {len(columns)}")
+        columns = [str(c) for c in columns]
+        if any(not c.strip() for c in columns) or len(set(columns)) != len(columns):
+            raise ValueError("字段名须非空且唯一")
+        for i, row in enumerate(rows[:max_rows], 1):
+            if not isinstance(row, (list, tuple)) or len(row) != len(columns):
+                raise ValueError(f"第 {i} 条记录须有 {len(columns)} 列，请检查解析代码")
+        truncated = len(rows) > max_rows or bool(result.get("truncated"))
+        rows = rows[:max_rows]
         out = {"ok": True, "result": {"columns": columns, "rows": rows, "row_count": len(rows),
-                                      "truncated": len(result.get("rows") or []) > len(rows)},
+                                      "truncated": truncated},
                "logs": logs.getvalue()[:20000]}
     except BaseException as e:  # noqa: BLE001  生成代码的任何异常都要转成结构化错误
         out = {"ok": False, "error": f"{type(e).__name__}: {e}", "logs": logs.getvalue()[:20000]}

@@ -1,0 +1,5 @@
+[
+  {"batch_id":1,"batch_no":"0007","inspected_on":"2026-12-01","fee":123.4500},
+  {"batch_id":2,"batch_no":"0021","inspected_on":"2026-12-02","fee":null},
+  {"batch_id":3,"batch_no":"0830","inspected_on":"2026-12-03","fee":0.0750}
+]

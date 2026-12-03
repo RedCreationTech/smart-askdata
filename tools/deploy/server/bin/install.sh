@@ -6,6 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BASE=$(pwd)
+AI_IMAGE=${SMARTDATA_AI_IMAGE:-smart-data-ai:latest}
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✓ \033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m ✗ \033[0m %s\n' "$*" >&2; exit 1; }
@@ -14,7 +15,10 @@ rnd()  { python3 -c "import secrets; print(secrets.token_hex($1))"; }
 
 [ -f app/askdata-standalone.jar ] || die "缺少 app/askdata-standalone.jar (先在开发机运行 tools/deploy/push.sh)"
 [ -f demo/out/erp_data.sql ] || die "缺少 demo/out/*.sql (先在开发机运行 python3 demo/generate.py 再 push)"
-mkdir -p data/pg data/mysql data/models logs config .cache
+if [ -d data/mysql ] && [ -n "$(ls -A data/mysql 2>/dev/null)" ] && [ ! -f config/mysql8-migration-verified ]; then
+  die "发现旧 MariaDB 数据目录 data/mysql。请先备份、导出并导入 MySQL 8，核对数据和账号后创建 config/mysql8-migration-verified；安装程序不会复用或删除旧目录。"
+fi
+mkdir -p data/pg data/mysql8 data/models logs config .cache
 
 # ---------------------------------------------------------------- 1. 密钥 (只生成一次)
 if [ ! -f .env ]; then
@@ -24,6 +28,8 @@ if [ ! -f .env ]; then
 # 由 install.sh 生成; 改了之后运行 bin/smartdata.sh restart
 WEB_BIND=127.0.0.1
 WEB_PORT=${WEB_PORT:-3300}
+COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-smart-data}
+SMARTDATA_AI_IMAGE=${AI_IMAGE}
 PG_SUPER_PASSWORD=$(rnd 16)
 ASKDATA_DB_PASSWORD=$(rnd 16)
 RO_PASSWORD=$(rnd 16)
@@ -47,10 +53,11 @@ EOF
 fi
 chmod 600 .env config/llm.env
 set -a; . ./.env; set +a
+AI_IMAGE=${SMARTDATA_AI_IMAGE:-smart-data-ai:latest}
 
 # ---------------------------------------------------------------- 2. 基础镜像
 missing=()
-for img in pgvector/pgvector:pg16 mariadb:10.6-focal python:3.11-slim-bullseye eclipse-temurin:21-jre-alpine nginx:1.27-alpine; do
+for img in pgvector/pgvector:pg16 mysql:8.4 python:3.11-slim-bullseye eclipse-temurin:21-jre-alpine nginx:1.27-alpine; do
   docker image inspect "$img" >/dev/null 2>&1 || { case $img in */*) missing+=("$img") ;; *) missing+=("library/$img") ;; esac; }
 done
 if [ ${#missing[@]} -gt 0 ]; then
@@ -60,18 +67,33 @@ fi
 ok "基础镜像已就绪"
 
 # ---------------------------------------------------------------- 3. AI Plane 镜像
-if [ "${SKIP_AI_BUILD:-0}" = 1 ] && docker image inspect smart-data-ai:latest >/dev/null 2>&1; then
-  ok "跳过构建, 使用已有的 smart-data-ai:latest (SKIP_AI_BUILD=1)"
+if [ "${SKIP_AI_BUILD:-0}" = 1 ] && docker image inspect "$AI_IMAGE" >/dev/null 2>&1; then
+  ok "跳过构建, 使用已有镜像 $AI_IMAGE (SKIP_AI_BUILD=1)"
 else
 say "构建 AI Plane 镜像 (依赖没变化时很快)"
-docker build --build-arg PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}" -t smart-data-ai:latest ai > logs/build-ai.log 2>&1 || { tail -n 30 logs/build-ai.log; die "AI Plane 镜像构建失败 (完整日志 logs/build-ai.log)"; }
-ok "smart-data-ai:latest"
+docker build --build-arg PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}" -t "$AI_IMAGE" ai > logs/build-ai.log 2>&1 || { tail -n 30 logs/build-ai.log; die "AI Plane 镜像构建失败 (完整日志 logs/build-ai.log)"; }
+ok "$AI_IMAGE"
 fi
 
 # ---------------------------------------------------------------- 4. 数据库
 say "启动数据库 (首次会导入 Demo ERP / MES 数据)"
-dc up -d --wait pg mariadb
-ok "PostgreSQL 与 MariaDB 已就绪"
+dc up -d --wait pg mysql
+ok "PostgreSQL 与 MySQL 已就绪"
+
+# 旧部署可能尚无 QMS。先导入专用临时库并完成授权，再重命名；不覆盖已有数据库。
+qms_exists=$(dc exec -T pg psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc "SELECT count(*) FROM pg_database WHERE datname='demo_qms'")
+if [ "$qms_exists" = 0 ]; then
+  say "初始化 Demo QMS 数据库"
+  qms_stage="demo_qms_seed_$$_${RANDOM}"
+  dc exec -T pg psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE DATABASE ${qms_stage}" >/dev/null
+  if ! cat demo/qms_schema.sql demo/out/qms_data.sql | dc exec -T pg psql -q -X -v ON_ERROR_STOP=1 -U postgres -d "$qms_stage" >/dev/null ||
+     ! dc exec -T pg psql -X -v ON_ERROR_STOP=1 -U postgres -d "$qms_stage" -c "GRANT CONNECT ON DATABASE ${qms_stage} TO askdata_ro" -c 'GRANT USAGE ON SCHEMA public TO askdata_ro' -c 'GRANT SELECT ON ALL TABLES IN SCHEMA public TO askdata_ro' >/dev/null ||
+     ! dc exec -T pg psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -c "ALTER DATABASE ${qms_stage} RENAME TO demo_qms" >/dev/null; then
+    dc exec -T pg psql -X -U postgres -d postgres -c "DROP DATABASE ${qms_stage} WITH (FORCE)" >/dev/null 2>&1 || true
+    die "QMS 初始化失败，未覆盖已有数据库"
+  fi
+  ok "Demo QMS 已就绪"
+fi
 
 # ---------------------------------------------------------------- 5. AI Plane
 say "启动 AI Plane (首次会下载向量模型, 约 90 MB)"
@@ -89,9 +111,11 @@ if [ "${seeded:-0}" = 0 ]; then
     > logs/seed.log 2>&1 || { tail -n 40 logs/seed.log; die "写入 Demo 数据失败 (logs/seed.log)"; }
   # Demo 语义模型里的数据源地址是开发机的, 改成容器内的地址 (数据源页显示用; 实际连接走 AI Plane 的配置)
   psql_meta "UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host','pg','port',5432,'database','demo_erp') WHERE code = 'erp'" >/dev/null
-  psql_meta "UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host','mariadb','port',3306,'database','demo_mes') WHERE code = 'mes'" >/dev/null
   ok "Demo 语义模型与账号已写入"
 fi
+# 升级时元数据库可能已初始化，MES 地址也要切换到新的 MySQL 服务。
+psql_meta "UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host','mysql','port',3306,'database','demo_mes') WHERE code = 'mes'" >/dev/null
+psql_meta "UPDATE askdata.datasource SET conn = conn || jsonb_build_object('host','pg','port',5432,'database','demo_qms') WHERE code = 'qms'" >/dev/null
 
 # ---------------------------------------------------------------- 7. Core 与 web
 say "启动 Core 与 web (nginx)"
@@ -118,6 +142,10 @@ if [ "${EXPOSE:-1}" = 1 ] && [ "$WEB_BIND" != "0.0.0.0" ]; then
 fi
 dc ps
 echo
-ok "部署完成: http://<服务器公网 IP>:${WEB_PORT}"
+if [ "$WEB_BIND" = "0.0.0.0" ]; then
+  ok "部署完成: http://<服务器 IP>:${WEB_PORT}"
+else
+  ok "部署完成: http://${WEB_BIND}:${WEB_PORT}（仅该绑定地址可访问）"
+fi
 echo "    账号密码: cat $BASE/config/accounts.txt"
 echo "    运维:     $BASE/bin/smartdata.sh status | logs [服务] | restart [服务] | set-llm-key | backup"

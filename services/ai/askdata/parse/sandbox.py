@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -80,10 +81,10 @@ def run(code: str, text: str, timeout_ms: int = 8000, max_rows: int = 50000, max
     t0 = time.monotonic()
     try:
         proc = subprocess.run(  # noqa: S603 固定解释器与脚本路径, 无 shell
-            [sys.executable, "-I", "-S", "-B", str(RUNNER)],
+            [sys.executable, "-I", "-S", "-B", "-X", "utf8", str(RUNNER)],
             input=payload, capture_output=True, timeout=max(1, timeout_ms) / 1000,
-            cwd=cwd, start_new_session=True,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8"})
+            cwd=cwd, start_new_session=(os.name != "nt"),
+            env={"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
     except subprocess.TimeoutExpired:
         raise SandboxError("parse.timeout", f"解析代码执行超过 {timeout_ms} 毫秒, 已终止") from None
     finally:

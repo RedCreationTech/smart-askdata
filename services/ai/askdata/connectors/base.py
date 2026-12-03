@@ -4,7 +4,7 @@
   opener(cfg, timeout_ms) -> conn            打开连接 (SQL 类必须尽力设为只读)
   probe(conn, cfg) -> (version, readonly, detail)   连接测试用的版本探测 + 只读检查
   introspector(conn, cfg, profile) -> [table...]    元数据采集 (表/列/PK/FK/画像)
-  sampler(conn, cfg, schema, table, limit) -> {columns, rows, sql}   数据预览
+  sampler(conn, cfg, schema, table, limit, offset=0, order_by=None) -> {columns, rows, sql}   数据预览
 
 kind="graph" 的数据源 (Neo4j) 的 "表" 是节点标签 / 关系类型的投影, schema 固定为 "graph"。
 queryable=True 才允许进入 自然语言→SQL 问数链路。
@@ -83,21 +83,33 @@ def apply_fk_keys(tables: dict, keys: list, with_pk_kind: bool = True) -> None:
 
 
 def make_sql_sampler(dialect: str, schema_prefix: bool):
-    """SQL 类数据源的通用预览: SELECT * ... LIMIT n, 经过 Guard (单表白名单 + LIMIT 上限)。"""
-    def sampler(conn, cfg: dict, schema: Optional[str], table: str, limit: int) -> dict:
+    """SQL 预览按全部主键稳定排序；无主键时只提供第一页。"""
+    def sampler(conn, cfg: dict, schema: Optional[str], table: str, limit: int,
+                offset: int = 0, order_by: Optional[list[str]] = None) -> dict:
         from sqlglot import exp
 
         from askdata.compiler import guard
+        from askdata.compiler.execute import ExecutionError
 
         limit = max(1, min(int(limit), 100))
+        offset = max(0, min(int(offset), 1_000_000))
+        order_by = order_by or []
+        if offset and not order_by:
+            raise ExecutionError("sample.unstable_pagination", "该表没有可用主键，无法稳定翻页")
         tbl = exp.table_(table, db=schema if (schema_prefix and schema) else None, quoted=True)
-        sql = exp.select("*").from_(tbl).limit(limit).sql(dialect)
+        query = exp.select("*").from_(tbl)
+        if order_by:
+            query = query.order_by(*(exp.column(column, quoted=True) for column in order_by))
+        if offset:
+            query = query.offset(offset)
+        sql = query.limit(limit + 1 if order_by else limit).sql(dialect)
         guard.check(sql, dialect, guard.GuardContext(allowed_tables={table.lower()}, injected=[], max_limit=100))
         with conn.cursor() as cur:
             cur.execute(sql)
             names = [d[0] for d in cur.description]
             rows = [[json_value(v) for v in r] for r in cur.fetchall()]
-        return {"columns": names, "rows": rows, "sql": sql}
+        return {"columns": names, "rows": rows[:limit], "sql": sql, "offset": offset, "limit": limit,
+                "sort_keys": order_by, "pageable": bool(order_by), "has_more": bool(order_by) and len(rows) > limit}
     return sampler
 
 

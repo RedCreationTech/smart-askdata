@@ -1,0 +1,19 @@
+{
+  "source_row_count": 9,
+  "quality_condition": "inspection_state = 'PASS' AND temperature IS NOT NULL AND temperature >= 0 AND temperature <= 40",
+  "quality_kept_ids": [101, 102, 105, 106, 107, 108, 109],
+  "quality_excluded_ids": [103, 104],
+  "deduplicate_key": "asset_code",
+  "retention_order": "revision DESC, sample_id DESC",
+  "deduplicated_ids": [102, 106, 107, 109],
+  "deduplicated_out_ids": [101, 105, 108],
+  "offline_format": "csv",
+  "offline_columns": ["record_no", "asset_code", "remark", "reading"],
+  "offline_rows": [
+    ["0007", "HX-71", "校验通过, 请复核", "22.50"],
+    ["0011", "HX-74", "标签 \"已校准\"", "25.00"],
+    ["0013", "HX-75", "第一行\n第二行", "29.75"],
+    ["0017", "HX-76", "", "31.00"],
+    ["0023", "HX-72", "缺值待核", ""]
+  ]
+}

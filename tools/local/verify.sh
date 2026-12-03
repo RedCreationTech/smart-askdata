@@ -5,6 +5,7 @@
 #   tools/local/verify.sh --full          # 加: AI 单元/契约测试、跨源联合查询、图挖掘、五方言建表实跑
 #   tools/local/verify.sh --llm           # 加: 大模型依赖项 (37 样本解析准确率 + 15 条自然语言建表)
 #   tools/local/verify.sh --full --llm    # 全部检查
+#   tools/local/verify.sh --full --llm --fail-on-skip  # 步骤或 pytest 测试有跳过即返回非零
 #
 # 前置: tools/local/up.sh 已成功执行 (Core/AI Plane 在跑); 靶实例相关项在 zz-test 未启动时自动跳过。
 # 退出码: 0 = 全部通过 (允许跳过); 1 = 有失败项。JSON 报告: tools/local/.run/verify.json
@@ -14,14 +15,15 @@ cd "$ROOT"
 
 BASE="http://127.0.0.1:$CORE_PORT"
 AI="http://127.0.0.1:$AI_PORT"
-FULL=0 LLM=0 DDL_LIVE=0
+FULL=0 LLM=0 DDL_LIVE=0 FAIL_ON_SKIP=0
 for arg in ${1+"$@"}; do
   case "$arg" in
     --full) FULL=1 DDL_LIVE=1 ;;
     --llm) LLM=1 ;;
     --no-ddl-live) DDL_LIVE=0 ;;
+    --fail-on-skip) FAIL_ON_SKIP=1 ;;
     -h|--help) sed -n '1,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "未知参数: $arg (可用: --full --llm --no-ddl-live)" ;;
+    *) die "未知参数: $arg (可用: --full --llm --no-ddl-live --fail-on-skip)" ;;
   esac
 done
 LEVEL="smoke"; [ "$FULL" = 1 ] && LEVEL="full"; [ "$LLM" = 1 ] && LEVEL="${LEVEL}+llm"
@@ -32,14 +34,14 @@ PY_BIN="$VENV/bin/python"
 mkdir -p "$RUN"
 RES="$RUN/verify-results.tsv"
 : > "$RES"
-FAILS=0
+FAILS=0 SKIPS=0
 STEP=0
 
 record() {   # record <PASS|FAIL|SKIP> <名称> <明细>
   printf '%s\t%s\t%s\n' "$1" "$2" "$(printf '%s' "${3:-}" | tr '\t\n' '  ')" >> "$RES"
   case "$1" in
     PASS) ok "$2" ;;
-    SKIP) warn "$2 (跳过${3:+: $3})" ;;
+    SKIP) SKIPS=$((SKIPS + 1)); warn "$2 (跳过${3:+: $3})" ;;
     *)    FAILS=$((FAILS + 1)); printf '\033[1;31m ✗ \033[0m %s%s\n' "$2" "${3:+ — $3}" >&2 ;;
   esac
 }
@@ -50,7 +52,10 @@ run_step() {  # run_step <名称> <命令...>; 明细取日志末尾一行
   local log="$RUN/verify-$STEP.log" rc=0
   say "$name"
   "$@" > "$log" 2>&1 || rc=$?
-  if [ "$rc" = 0 ]; then
+  if [ "$rc" = 0 ] && [ "$FAIL_ON_SKIP" = 1 ] && printf '%s' "$name" | grep -q '单元与契约测试' \
+      && grep -Eq '(^|[,[:space:]])[1-9][0-9]* skipped' "$log"; then
+    record FAIL "$name" "pytest 存在跳过项; 日志 $log"
+  elif [ "$rc" = 0 ]; then
     record PASS "$name" "$(tail -n 1 "$log" | cut -c1-160)"
   else
     record FAIL "$name" "退出码 $rc; 日志 $log"
@@ -87,6 +92,7 @@ else
 fi
 
 if zz_up; then
+  run_step "确认演示库和验收靶库均为真实 MySQL" "$PY_BIN" tools/local/check_mysql.py
   run_step "异构数据源连通 (eam/wms/lims/lims_ddl/srm/trace)" \
     "$PY_BIN" tools/local/seed_sources.py --check --no-scan --base "$BASE" \
       --out "$RUN/verify-datasources.json"
@@ -113,6 +119,9 @@ if [ "$FULL" = 1 ]; then
   fi
 
   if zz_up; then
+    run_step "MySQL 10 张表的字段、类型、主键和可空性与数据库独立对照" \
+      "$PY_BIN" tools/e2e_mysql_metadata.py --base "$BASE" --port "$ZZ_MYSQL_PORT" --database "$ZZ_DB" \
+        --out "$RUN/verify-mysql-metadata.json"
     run_step "跨源联合查询: Neo4j 图谱 + 关系表同视图 (4-A/4-B)" \
       env NEO4J_ZZ_PASSWORD="$ZZ_PASSWORD" \
       "$PY_BIN" tools/e2e_federation_graph.py --base "$BASE" \
@@ -198,4 +207,12 @@ print(f"\n  通过 {summary['passed']} · 失败 {summary['failed']} · 跳过 {
 print(f"  报告: {out}")
 EOF
 
-[ "$FAILS" = 0 ] && ok "自检全部通过 ($LEVEL)" || die "自检有 $FAILS 项失败, 详见 $RUN/verify.json 与 $RUN/verify-*.log"
+if [ "$FAILS" != 0 ] || { [ "$FAIL_ON_SKIP" = 1 ] && [ "$SKIPS" != 0 ]; }; then
+  die "自检有 $FAILS 项失败、$SKIPS 项跳过, 详见 $RUN/verify.json 与 $RUN/verify-*.log"
+fi
+if [ "$SKIPS" != 0 ]; then
+  warn "所执行的自检通过，但有 $SKIPS 项跳过 ($LEVEL)"
+else
+  ok "所执行的自检通过 ($LEVEL)"
+fi
+warn "自检仅覆盖列出的检查，不等同全部需求验收；自然语言 DDL 生成检查和逐条真实执行须分别统计。"

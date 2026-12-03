@@ -70,7 +70,7 @@ class Session:
             return Rows([{"c": len(self.edges)}])
         if "RETURN p LIMIT" in query or "RETURN p " in query:
             return Rows([{"p": p} for p in self.paths])
-        if "RETURN n LIMIT" in query:
+        if "RETURN n LIMIT" in query or "RETURN n ORDER BY elementId(n)" in query:
             return Rows([{"n": n} for n in self.nodes])
         if "RETURN r" in query:
             return Rows([{"r": r} for r in self.edges])
@@ -105,6 +105,15 @@ def test_louvain_community_fallback_returns_visualization_payload(monkeypatch):
     assert len(out["assignment"]) == 6
     assert out["nodes"] and out["edges"]
     assert driver.closed
+
+
+def test_modularity_includes_hidden_small_communities(monkeypatch):
+    nodes = [Node(str(i), "Lot", f"批次{i}") for i in range(4)]
+    driver = Driver(nodes, [Rel("01", nodes[0], nodes[1]), Rel("12", nodes[1], nodes[2])])
+    monkeypatch.setattr(engine, "_driver", lambda *_: driver)
+    out = engine.communities(None, "kg", min_size=2)
+    assert set(out["assignment"]) == {"0", "1", "2"}
+    assert (out["excluded_nodes"], out["modularity"], out["seed"]) == (1, 0.0, 42)
 
 
 def test_communities_discloses_sampling_scope(monkeypatch):

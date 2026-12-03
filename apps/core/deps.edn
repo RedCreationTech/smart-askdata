@@ -50,7 +50,7 @@
                                 io.github.kit-clj/kit-generator {:mvn/version "0.2.9"}
                                 org.clojure/tools.namespace     {:mvn/version "1.5.1"}
                                 }
-                  :extra-paths ["env/dev/clj" "env/dev/resources" "test/clj" "target/classes/cljsbuild"]}
+                  :extra-paths ["env/dev/clj" "env/dev/resources" "test/clj"]}
            :nrepl {:extra-deps {nrepl/nrepl {:mvn/version "1.5.1"}}
                    :main-opts  ["-m" "nrepl.cmdline" "-i"]}
            :cider {:extra-deps {nrepl/nrepl       {:mvn/version "1.5.1"}

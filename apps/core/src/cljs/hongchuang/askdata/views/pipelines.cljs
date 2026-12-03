@@ -8,6 +8,7 @@
    [hongchuang.askdata.format :as fmt]
    [hongchuang.askdata.pipelines :as p]
    [hongchuang.askdata.subs :as subs]
+   [hongchuang.askdata.views.lineage :as lineage]
    [hongchuang.askdata.ui :as ui]
    [re-frame.core :as rf]
    [reagent.core :as r]))
@@ -269,6 +270,8 @@
         [:> ui/Button {:icon (ui/i :play)
                        :onClick #(rf/dispatch [::p/open-preview])} "试算"]
         (when editing?
+          [:> ui/Button {:icon (ui/i :play) :onClick #(rf/dispatch [::p/open-preview :saved])} "运行已存版本"])
+        (when editing?
           [:> ui/Button {:icon (ui/i :history)
                          :onClick #(rf/dispatch [::p/open-schedule])}
            (if (get-in s [:schedule :enabled]) "调度已启用" "定时调度")])
@@ -278,7 +281,8 @@
         [:> ui/Popconfirm {:title "删除该编排? 已发布的数据 API 会同时失效" :okText "删除" :cancelText "取消"
                            :onConfirm #(rf/dispatch [::p/delete (:id d)])}
          [:> ui/Button {:danger true :icon (ui/i :delete)} "删除"]]]
-       [:> ui/Button {:icon (ui/i :eye) :onClick #(rf/dispatch [::p/open-preview])} "查看 SQL"])]))
+       (when editing?
+         [:> ui/Button {:icon (ui/i :play) :onClick #(rf/dispatch [::p/open-preview :saved])} "运行已存版本"]))]))
 
 ;; ---------------------------------------------------------------- 右侧配置
 (defn- field [label control]
@@ -440,8 +444,11 @@
 (defn- output-config [n can-edit?]
   (let [params (or (get-in n [:config :params]) [])]
     [:div.pl-fields
-     [:div.pl-hint
-      "参数在 SQL 中以 :name 引用; 发布后调用方通过 query 或 JSON 传入。"]
+     [field "输出筛选条件（可选）"
+      [:> ui/Input {:value (v (get-in n [:config :condition])) :placeholder "thickness_mm >= $min_mm"
+                    :disabled (not can-edit?) :class "mono"
+                    :onChange #(sync! [::p/update-config (:id n) :condition (value %)])}]]
+     [:div.pl-hint "条件作用于前序节点的结果。通过 $参数名 引用下方声明的业务参数。"]
      (for [[i prm] (map-indexed vector params)]
        ^{:key (str i (:name prm))}
        [param-row n i prm can-edit?])
@@ -537,16 +544,17 @@
     [:> ui/Tag {:color "blue"} (if (map? x) (v (:code x)) (v x))]))
 
 (defn- preview-modal [s]
-  (let [{:keys [preview-open? preview-loading? preview preview-params]} s
-        declared (p/declared-params (get-in s [:draft :graph]))]
+  (let [{:keys [preview-open? preview-loading? preview preview-params preview-mode]} s
+        saved? (= :saved preview-mode)
+        declared (p/declared-params (get-in s [(if saved? :current :draft) :graph]))]
     [:> ui/Modal
-     {:open (boolean preview-open?) :width 1080 :title "试算 · 编译跨源 SQL 并执行"
+     {:open (boolean preview-open?) :width 1080 :title (if saved? "运行已保存的编排" "试算 · 编译跨源 SQL 并执行")
       :onCancel #(rf/dispatch [::p/close-preview])
       :footer (ui/el
                [:> ui/Space
                 [:> ui/Button {:onClick #(rf/dispatch [::p/close-preview])} "关闭"]
                 [:> ui/Button {:type "primary" :icon (ui/i :play) :loading (boolean preview-loading?)
-                               :onClick #(rf/dispatch [::p/open-preview])} "重新试算"]])}
+                               :onClick #(rf/dispatch [::p/open-preview preview-mode])} (if saved? "重新运行" "重新试算")]])}
      [:div.pl-preview
       (when (seq declared)
         [:div.pl-preview-params
@@ -566,6 +574,8 @@
         (when preview
           [:div.pl-preview-body
            [:> ui/Space {:wrap true :size 8}
+            (when (:revision preview)
+              [:> ui/Tag {:color "green"} (str "已执行修订 " (:revision preview))])
             [:> ui/Tag {:color "blue"}
              (str (or (:row_count preview) 0) " 行 · " (or (:elapsed_ms preview) 0) " ms")]
             (when (:truncated preview) [:> ui/Tag {:color "orange"} "已截断"])
@@ -623,8 +633,8 @@
                           [:> ui/Button {:size "small" :onClick #(copy! tk)} "复制"]])}])
         [:div.pl-section-label "调用示例"]
         [:pre.sql
-         (str "curl -H \"Authorization: Bearer "
-              (or (:token published) "<令牌>")
+         (str "curl " (when (= "post" (:method published)) "-X POST ") "-H \"Authorization: Bearer "
+              "$DATA_API_TOKEN"
               "\" \"" (api-url (:slug published)) "\""
               (when (seq (:params published))
                 (str "\\\n  -G --data-urlencode \""
@@ -645,6 +655,12 @@
         [field "API 路径"
          [:> ui/Input {:id "publish-slug" :value (v (:slug publish-form)) :class "mono" :placeholder "sales_by_category" :prefix "/api/open/v1/"
                        :onChange #(sync! [::p/set-publish :slug (value %)])}]]
+        [field "请求方法"
+         [:> ui/Select {:value (or (:method publish-form) "both") :style {:width "100%"}
+                        :options (clj->js [{:label "GET 和 POST" :value "both"}
+                                          {:label "仅 GET" :value "get"}
+                                          {:label "仅 POST" :value "post"}])
+                        :onChange #(sync! [::p/set-publish :method %])}]]
         [field "接口名称"
          [:> ui/Input {:id "publish-name" :value (v (:name publish-form))
                        :onChange #(sync! [::p/set-publish :name (value %)])}]]
@@ -780,6 +796,7 @@
       (if d
         [:<>
          [toolbar s can-edit?]
+         (when-let [id (:id d)] [:a {:href (lineage/href "pipeline" id)} "追溯已保存的编排与规则记录"])
          [palette can-edit?]
          [canvas (:graph d) (:selected s) (:connecting s) can-edit?]]
         [:> ui/Card

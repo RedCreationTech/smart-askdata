@@ -8,6 +8,7 @@
    [reagent.core :as r]))
 
 (defonce editor (r/atom nil))
+(defonce object-search (r/atom ""))
 
 (rf/reg-sub ::state (fn [db _] (get db :ontology {:loading? true})))
 
@@ -61,9 +62,9 @@
 
 (rf/reg-event-fx
  ::execute-action
- (fn [{:keys [db]} [_ ref]]
+ (fn [{:keys [db]} [_ ref preview?]]
    {:db (assoc-in db [:ontology :executing] ref)
-    :http {:method "POST" :url (str "/semantic/ontology/actions/" (js/encodeURIComponent ref) "/execute")
+    :http {:method "POST" :url (str "/semantic/ontology/actions/" (js/encodeURIComponent ref) (if preview? "/preview" "/execute"))
            :body {:params {} :limit 200}
            :on-ok [::action-executed ref] :on-err [::action-failed]}}))
 
@@ -194,6 +195,10 @@
                   :render (fn [v] (ui/el [:> ui/Tag {:color (kind-colors v)} (kind-labels v v)]))}
                  {:title "业务名称" :dataIndex "label" :width 180}
                  {:title "编码" :dataIndex "ref" :render (fn [v] (ui/el [:code v]))}
+                 {:title "推导来源" :key "source" :width 190
+                  :render (fn [_ row]
+                            (let [p (get-in (js->clj row :keywordize-keys true) [:definition :provenance])]
+                              (or (not-empty (str/join " · " (remove nil? [(:datasource p) (:rule p)]))) (:mode p) "手工维护")))}
                  {:title "状态" :dataIndex "status" :width 90
                   :render (fn [v] (ui/el [:> ui/Tag {:color (if (= v "draft") "gold" "default")} v]))}
                  {:title "版本" :dataIndex "revision" :width 70}
@@ -201,11 +206,12 @@
                   :render (fn [_ row] (let [x (js->clj row :keywordize-keys true)]
                                         (ui/el
                                          [:> ui/Space {:size 4}
-                                          (when (and (= "action" (:kind x))
-                                                     (get-in x [:definition :pipeline_id]))
+                                          (when (and (= "action" (:kind x)) (get-in x [:definition :pipeline_id]))
+                                            [:> ui/Button {:size "small" :onClick #(rf/dispatch [::execute-action (:ref x) true])} "试跑草稿"])
+                                          (when (:active_pipeline_id x)
                                             [:> ui/Button {:size "small" :type "primary"
                                                            :loading (= executing (:ref x))
-                                                           :onClick #(rf/dispatch [::execute-action (:ref x)])} "执行"])
+                                                           :onClick #(rf/dispatch [::execute-action (:ref x)])} "执行生效版"])
                                           [:> ui/Button {:size "small" :onClick #(open-edit! x)} "编辑"]]))) }])}]))
 
 (defn page []
@@ -242,9 +248,14 @@
             [:> ui/Tag {:color "cyan"} (str "跨源关系 " (count (:cross_source_relationships health)) " 条")])]
          (when action-result
            [:> ui/Alert {:type "success" :showIcon true :closable true :style {:marginBottom 12}
-                         :title (str "动作已执行 · " (get-in action-result [:result :row_count] 0) " 行")
+                         :title (str (if (= "workspace" (:source action-result)) "草稿试跑"
+                                          (str "生效版 " (or (:version_label action-result) (:release_id action-result)))) " · " (get-in action-result [:result :row_count] 0) " 行")
                          :description (str "耗时 " (get-in action-result [:result :elapsed_ms] 0)
                                            " ms；执行记录已进入审计日志。")
                          :onClose #(rf/dispatch [::dismiss-action-result])}])
-         [object-table objects executing]])]
+         [:> ui/Input {:aria-label "检索本体对象" :placeholder "按业务名称或对象编码检索" :allowClear true
+                       :style {:maxWidth 420 :marginBottom 12} :value @object-search
+                       :onChange #(reset! object-search (value %))}]
+         [object-table (filter #(str/includes? (str/lower-case (str (:label %) " " (:ref %)))
+                                               (str/lower-case (str/trim @object-search))) objects) executing]])]
      [editor-modal saving? pipelines]]))

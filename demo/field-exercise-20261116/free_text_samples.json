@@ -1,0 +1,9 @@
+[
+  {
+    "id": "sensor-note-20261116-a",
+    "name": "sensor-note.txt",
+    "text": "2025-04-19，振动测点 JX-204 由记录员林舟检查：09:10 读数为 3.6 毫米每秒，09:40 复测读数为 2.9 毫米每秒；本次未记录原因。",
+    "instruction": "每次测量输出一行，列依次为 sensor、time、reading、operator、reason；时间保留 HH:MM，读数为数字，原文未给出的原因填 null，不要猜测。",
+    "columns": ["sensor", "time", "reading", "operator", "reason"]
+  }
+]

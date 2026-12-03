@@ -19,7 +19,7 @@ YAML_VALIDATE_MAX = 4 * 1024 * 1024
 LOG_LINE = re.compile(
     r"^\s*(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?|\d{2}:\d{2}:\d{2})"
     r"\s*[\[\(]?(?P<level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|致命|错误|警告|信息)")
-KV_LINE = re.compile(r"^\s*(?:[-*•]\s+)?[\w\u4e00-\u9fa5][\w\u4e00-\u9fa5 .\-/]{0,40}?\s*[:=：]\s*\S")
+KV_LINE = re.compile(r"^\s*(?:[-*•]\s+)?[\w\u4e00-\u9fa5][\w\u4e00-\u9fa5 .\-/]{0,40}?\s*(?:(?<!\d)[:：]|=)\s*\S")
 MD_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
 XML_DECL = re.compile(r"<\?xml[^>]*\?>", re.I)
 XML_ROOT = re.compile(r"<([A-Za-z_一-鿿][^\s>/]*)")
@@ -157,7 +157,7 @@ def _csv_shape(text: str) -> Optional[dict]:
     rows = [r for r in rows if any(c.strip() for c in r)]
     if len(rows) < 2:
         return None
-    width = max(len(r) for r in rows[:50])
+    width = len(rows[0])
     if width < 2:
         return None
     consistent = sum(1 for r in rows[:50] if len(r) == width) / min(50, len(rows))
@@ -168,7 +168,7 @@ def _ratio(lines: list[str], rx: re.Pattern) -> float:
     return sum(1 for ln in lines if rx.match(ln)) / len(lines) if lines else 0.0
 
 
-def detect(text: str, encoding: str = "utf-8") -> dict:
+def detect(text: str, encoding: str = "utf-8", file_name: Optional[str] = None) -> dict:
     """→ {format, confidence, encoding, evidence, meta}。"""
     if not text or not text.strip():
         raise DetectError("parse.empty", "没有可解析的文本")
@@ -208,9 +208,18 @@ def detect(text: str, encoding: str = "utf-8") -> dict:
                 "evidence": f"{log_ratio:.0%} 行带时间戳与日志级别", "meta": {"lines": len(lines)}}
 
     shape = _csv_shape(text)
-    if shape and shape["consistent"] >= 0.8:
+    declared = (file_name or "").lower().endswith((".csv", ".tsv"))
+    if declared and not shape:
+        delimiter = "\t" if file_name.lower().endswith(".tsv") else ","
+        try:
+            delimiter = csv.Sniffer().sniff(lines[0], delimiters=",\t;|").delimiter
+        except csv.Error:
+            pass
+        width = len(next(csv.reader([lines[0]], delimiter=delimiter)))
+        shape = {"delimiter": delimiter, "width": width, "consistent": 0.0}
+    if shape and (declared or shape["consistent"] >= 0.8):
         return {"format": "csv", "confidence": round(min(0.97, 0.6 + shape["consistent"] * 0.3), 2),
-                "encoding": encoding, "evidence": f"分隔符 {shape['delimiter']!r}, {shape['width']} 列且列数一致",
+                "encoding": encoding, "evidence": f"分隔符 {shape['delimiter']!r}, {shape['width']} 列表头",
                 "meta": shape}
 
     kv_ratio = _ratio(lines, KV_LINE)

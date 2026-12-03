@@ -7,6 +7,7 @@
 import argparse
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -74,6 +75,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:3110")
     parser.add_argument("--out", default="docs/acceptance/evidence/closure/pipeline-api.json")
+    parser.add_argument("--postgres-baseline", action="store_true",
+                        help="使用本机 Demo ERP 的 PostgreSQL 直连结果核对分页，凭据从环境读取")
     args = parser.parse_args()
     client = JsonClient(args.base)
     steps = []
@@ -83,6 +86,9 @@ def main():
     code = "e2e_quality_" + stamp[-8:]
     slug = "quality_" + stamp[-8:]
     pipeline_id = None
+    extra_pipeline_ids = []
+    failure = None
+    cleanup_results = []
 
     try:
         status, result = client.call("POST", "/api/v1/pipelines", {
@@ -128,6 +134,50 @@ def main():
             "status": status, "row_count": called.get("row_count"), "api": called.get("api")
         }, steps)
 
+        page_ids = []
+        for offset in (0, 3):
+            status, page = client.call("GET", f"/api/open/v1/{slug}?limit=3&offset={offset}"
+                                       "&sort_by=line_id&sort_order=asc", token=token)
+            names = [c.get("name") if isinstance(c, dict) else c for c in page.get("columns", [])]
+            ids = [r[names.index("line_id")] for r in page.get("rows", [])] if "line_id" in names else []
+            check(status == 200 and len(ids) == 3 and page.get("offset") == offset,
+                  f"api.page_{offset}", {"status": status, "ids": ids}, steps)
+            page_ids.extend(ids)
+        check(page_ids == sorted(page_ids) and len(set(page_ids)) == 6,
+              "api.pages_ordered_and_distinct", {"ids": page_ids}, steps)
+        status, reverse = client.call("GET", f"/api/open/v1/{slug}?limit=3&sort_by=line_id&sort_order=desc",
+                                      token=token)
+        names = [c.get("name") if isinstance(c, dict) else c for c in reverse.get("columns", [])]
+        reverse_ids = [r[names.index("line_id")] for r in reverse.get("rows", [])] if "line_id" in names else []
+        check(status == 200 and len(reverse_ids) == 3 and reverse_ids == sorted(reverse_ids, reverse=True),
+              "api.descending_order", {"status": status, "ids": reverse_ids}, steps)
+        status, _ = client.call("GET", f"/api/open/v1/{slug}?limit=3&offset=3", token=token)
+        check(status == 422, "api.offset_requires_sort", {"status": status}, steps)
+
+        if args.postgres_baseline:
+            import psycopg2
+            conn = psycopg2.connect(host=os.environ.get("PG_HOST", "127.0.0.1"),
+                                    port=int(os.environ.get("PG_PORT", "55432")),
+                                    dbname=os.environ.get("ERP_DB", "demo_erp"),
+                                    user=os.environ.get("ERP_USER", "askdata_ro"),
+                                    password=os.environ.get("ERP_PASSWORD", "askdata_ro"),
+                                    connect_timeout=5)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT DISTINCT line_id FROM sales_order_line "
+                                "WHERE line_id IS NOT NULL AND amount_excl_tax >= 0 "
+                                "ORDER BY line_id LIMIT 6")
+                    baseline = [row[0] for row in cur.fetchall()]
+                    cur.execute("SELECT DISTINCT line_id FROM sales_order_line "
+                                "WHERE line_id IS NOT NULL AND amount_excl_tax >= 0 "
+                                "ORDER BY line_id DESC LIMIT 3")
+                    reverse_baseline = [row[0] for row in cur.fetchall()]
+            finally:
+                conn.close()
+            check(page_ids == baseline, "api.pages_match_postgres", {"baseline": baseline}, steps)
+            check(reverse_ids == reverse_baseline, "api.descending_matches_postgres",
+                  {"baseline": reverse_baseline}, steps)
+
         status, rotated = client.call("POST", f"/api/v1/data-apis/{api_id}/token")
         new_token = rotated.get("token") if isinstance(rotated, dict) else None
         check(status == 200 and new_token and new_token != token, "api.rotate_token", {
@@ -149,9 +199,74 @@ def main():
         check(status == 200 and path in spec.get("paths", {}), "api.openapi", {
             "status": status, "contains_path": path in spec.get("paths", {})
         }, steps)
+
+        filtered_graph = graph()
+        filtered_graph["nodes"][1]["config"]["condition"] = "line_id >= $min_id"
+        filtered_graph["nodes"][-1]["config"]["params"] = [{"name": "min_id", "type": "integer"}]
+        sql_graph = {"nodes": [
+            {"id": "v", "type": "logical_view", "x": 40, "y": 80,
+             "config": {"sql": "SELECT line_id FROM erp.public.sales_order_line WHERE line_id >= $min_id",
+                        "sources": ["erp"]}},
+            {"id": "o", "type": "output", "x": 300, "y": 80,
+             "config": {"params": [{"name": "min_id", "type": "integer"}]}}],
+                     "edges": [{"id": "e", "source": "v", "target": "o"}]}
+        for index, minimum in enumerate((100, 500, 900), start=2):
+            extra_code = f"e2e_api{index}_{stamp[-8:]}"
+            extra_slug = f"quality{index}_{stamp[-8:]}"
+            status, created = client.call("POST", "/api/v1/pipelines", {
+                "code": extra_code, "name": "参数过滤验收", "graph": sql_graph if index == 4 else filtered_graph})
+            check(status == 201, f"api{index}.create", {"status": status}, steps)
+            extra_id = created["id"]
+            extra_pipeline_ids.append(extra_id)
+            status, published_extra = client.call("POST", f"/api/v1/pipelines/{extra_id}/publish", {
+                "slug": extra_slug, "name": "参数过滤验收", "max_rows": 50,
+                "method": "get" if index == 2 else "post"})
+            extra_token = published_extra.get("token") if isinstance(published_extra, dict) else None
+            check(status == 200 and extra_token, f"api{index}.publish", {"status": status}, steps)
+            method = "GET" if index == 2 else "POST"
+            url = f"/api/open/v1/{extra_slug}"
+            query = f"?limit=3&min_id={minimum}&sort_by=line_id&sort_order=asc"
+            body = {"params": {"min_id": minimum}, "limit": 3,
+                    "sort_by": "line_id", "sort_order": "asc"} if method == "POST" else None
+            status, result = client.call(method, url if body else url + query, body=body, token=extra_token)
+            names = [c.get("name") if isinstance(c, dict) else c for c in result.get("columns", [])]
+            ids = [r[names.index("line_id")] for r in result.get("rows", [])] if "line_id" in names else []
+            check(status == 200 and len(ids) == 3 and all(x >= minimum for x in ids),
+                  f"api{index}.filter", {"status": status, "min_id": minimum, "ids": ids}, steps)
+            rejected, _ = client.call("POST" if method == "GET" else "GET", url, token=extra_token)
+            check(rejected == 405, f"api{index}.method_enforced", {"status": rejected}, steps)
+            doc_status, published_spec = client.call("GET", "/api/open/openapi.json")
+            operations = published_spec.get("paths", {}).get(f"/api/open/v1/{extra_slug}", {})
+            check(doc_status == 200 and set(operations) == {method.lower()}, f"api{index}.openapi_method",
+                  {"status": doc_status, "methods": list(operations)}, steps)
+            if args.postgres_baseline:
+                conn = psycopg2.connect(host=os.environ.get("PG_HOST", "127.0.0.1"),
+                                        port=int(os.environ.get("PG_PORT", "55432")),
+                                        dbname=os.environ.get("ERP_DB", "demo_erp"),
+                                        user=os.environ.get("ERP_USER", "askdata_ro"),
+                                        password=os.environ.get("ERP_PASSWORD", "askdata_ro"), connect_timeout=5)
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT DISTINCT line_id FROM sales_order_line WHERE line_id >= %s "
+                                    "ORDER BY line_id LIMIT 3", (minimum,))
+                        expected = [row[0] for row in cur.fetchall()]
+                finally:
+                    conn.close()
+                check(ids == expected, f"api{index}.matches_postgres", {"baseline": expected}, steps)
+    except Exception as error:  # 失败也要保存部分证据；不记录可能含凭据的异常文本。
+        failure = type(error).__name__
     finally:
-        if pipeline_id is not None:
-            client.call("DELETE", f"/api/v1/pipelines/{pipeline_id}")
+        for cleanup_id in extra_pipeline_ids + ([pipeline_id] if pipeline_id is not None else []):
+            try:
+                status, _ = client.call("DELETE", f"/api/v1/pipelines/{cleanup_id}")
+                ok = 200 <= status < 300
+                cleanup_results.append({"pipeline_id": cleanup_id, "status": status, "ok": ok})
+            except Exception as error:  # 记录清理未完成，便于人工检查。
+                ok = False
+                cleanup_results.append({"pipeline_id": cleanup_id, "ok": False,
+                                        "error_type": type(error).__name__})
+            if not ok and failure is None:
+                failure = "cleanup_failed"
 
     output = {
         "ran_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -159,14 +274,16 @@ def main():
         "pass": sum(1 for step in steps if step["ok"]),
         "total": len(steps),
         "steps": steps,
-        "cleanup": {"deleted_pipeline_id": pipeline_id},
+        "failure_type": failure,
+        "cleanup": cleanup_results,
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as file:
         json.dump(output, file, ensure_ascii=False, indent=2)
         file.write("\n")
     print(f"\n{output['pass']}/{output['total']} 通过；证据：{args.out}")
+    return 1 if failure or output["pass"] != output["total"] else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

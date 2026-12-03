@@ -2,7 +2,7 @@
 """部署后的接口冒烟测试 (只用标准库, 不需要浏览器)。从任意能访问服务器的机器运行:
     python3 tools/deploy/smoke.py http://<服务器>:3300 <账号文件> [--kb demo/kb]
 账号文件每行 “用户名 密码 …” (即服务器上的 config/accounts.txt)。
-检查: 登录与旧密码失效、行级权限、财务口径、MES (MariaDB)、越权 403, 以及 (--kb 时) 上传 Demo 资料后按资料回答。
+检查: 登录与旧密码失效、行级权限、财务口径、MES (MySQL)、越权 403, 以及 (--kb 时) 上传 Demo 资料后按资料回答。
 """
 import argparse
 import base64
@@ -95,7 +95,7 @@ def main():
     s, _ = users["zhangwei"].call("GET", "/admin/users")
     check("张伟: 用户管理接口", s == 403, "HTTP %s" % s)
     r = users["qa_wang"].ask("上个月的批次放行率是多少?")
-    check("王质量: 批次放行率 (MariaDB)", "97.73" in r["answer"].get("text", ""), "%s · %s 秒" % (r["answer"].get("text", "")[:40], r["seconds"]))
+    check("王质量: 批次放行率 (MySQL)", "97.73" in r["answer"].get("text", ""), "%s · %s 秒" % (r["answer"].get("text", "")[:40], r["seconds"]))
     r = users["qa_wang"].ask("列出上个月被拒收的批次")
     rows = (r["result"] or {}).get("rows") or []
     check("王质量: 拒收批次明细", len(rows) == 2, "%d 行" % len(rows))

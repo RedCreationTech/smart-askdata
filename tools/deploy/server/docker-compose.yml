@@ -35,28 +35,28 @@ services:
       timeout: 5s
       retries: 60
 
-  mariadb:
-    image: mariadb:10.6-focal
+  mysql:
+    image: mysql:8.4
     restart: unless-stopped
     security_opt: *seccomp
     logging: *logging
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     environment:
-      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       RO_PASSWORD: ${RO_PASSWORD}
       TZ: Asia/Shanghai
     volumes:
-      - ./data/mysql:/var/lib/mysql
+      - ./data/mysql8:/var/lib/mysql
       - ./init/mysql:/docker-entrypoint-initdb.d:ro
       - ./demo:/demo:ro
     healthcheck:   # 走 TCP: 初始化期间的临时实例不监听端口, 不算就绪
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MARIADB_ROOT_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 5s
       timeout: 5s
       retries: 60
 
   ai:
-    image: smart-data-ai:latest
+    image: ${SMARTDATA_AI_IMAGE:-smart-data-ai:latest}
     restart: unless-stopped
     security_opt: *seccomp
     logging: *logging
@@ -71,7 +71,7 @@ services:
       ASKDATA_AS_OF: ${ASKDATA_AS_OF}
       ASKDATA_META_DSN: "host=pg port=5432 dbname=askdata user=askdata password=${ASKDATA_DB_PASSWORD}"
       ASKDATA_CORE_URL: http://core:3000      # 达梦语句代理到 Core 的 JVM JDBC 驱动
-      ASKDATA_DATASOURCES: '{"erp":{"type":"postgresql","host":"pg","port":5432,"database":"demo_erp","user":"askdata_ro","password":"${RO_PASSWORD}"},"mes":{"type":"mysql","host":"mariadb","port":3306,"database":"demo_mes","user":"askdata_ro","password":"${RO_PASSWORD}"}}'
+      ASKDATA_DATASOURCES: '{"erp":{"type":"postgresql","host":"pg","port":5432,"database":"demo_erp","user":"askdata_ro","password":"${RO_PASSWORD}"},"mes":{"type":"mysql","host":"mysql","port":3306,"database":"demo_mes","user":"askdata_ro","password":"${RO_PASSWORD}"},"qms":{"type":"postgresql","host":"pg","port":5432,"database":"demo_qms","user":"askdata_ro","password":"${RO_PASSWORD}"}}'
       ASKDATA_EMBED_CACHE: /models
       HF_ENDPOINT: https://hf-mirror.com
       TZ: Asia/Shanghai
@@ -79,7 +79,7 @@ services:
       - ./data/models:/models
     depends_on:
       pg: {condition: service_healthy}
-      mariadb: {condition: service_healthy}
+      mysql: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/internal/v1/health', timeout=4)"]
       interval: 10s

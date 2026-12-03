@@ -9,6 +9,7 @@
    [hongchuang.askdata.semantic.graph :as graph]
    [hongchuang.askdata.semantic.ontology :as ontology]
    [hongchuang.askdata.semantic.service :as svc]
+   [hongchuang.askdata.semantic.release :as release]
    [hongchuang.askdata.semantic.terms :as terms]
    [hongchuang.askdata.semantic.workspace :as ws]
    [ring.util.http-response :as http]))
@@ -218,10 +219,12 @@
   (guarded deps req "model.edit"
     (fn [_]
       (let [snap (ws/snapshot query-fn)
+            active-actions (into {} (map (juxt :ref :pipeline_id)) (:actions (svc/active-snapshot deps)))
             rows (query-fn :list-objects {:tenant_id tenant-id :kind nil :q nil})
             objects (vec (for [r rows :when (#{"entity" "entity_relationship" "action"} (:kind r))]
                            {:kind (:kind r) :ref (:ref r) :label (:label r) :status (:status r)
-                            :revision (:revision r) :definition (ws/->data (:definition r))}))]
+                            :revision (:revision r) :active_pipeline_id (get active-actions (:ref r))
+                            :definition (ws/->data (:definition r))}))]
         (http/ok {:objects objects
                   :entities (:entities snap)
                   :entity_relationships (:entity_relationships snap)
@@ -243,25 +246,33 @@
       (let [{:keys [changes impacts]} (get-in req [:parameters :body])]
         (http/ok (ontology/evolution-plan changes impacts))))))
 
-(defn execute-ontology-action
+(defn- run-ontology-action
   "执行业务动作绑定的低代码编排。动作仍是版本化本体对象，执行沿用编排的数据源权限、策略与审计。"
-  [{:keys [query-fn] :as deps} req]
+  [{:keys [query-fn] :as deps} req preview?]
   (guarded deps req "ask"
     (fn [u]
-      (let [ref (get-in req [:path-params :ref])
-            row (query-fn :get-object {:tenant_id tenant-id :ref ref})
-            definition (some-> row :definition ws/->data)
+      (if (and preview? (not (contains? (:permissions u) "model.edit")))
+        (err 403 "permission.denied" "试跑草稿需要模型编辑权限")
+        (let [ref (get-in req [:path-params :ref])
+            id (when-not preview? (release/active-id (:releases deps) tenant-id))
+            snapshot (when id (:snapshot (release/model-of (:releases deps) id)))
+            row (when preview? (query-fn :get-object {:tenant_id tenant-id :ref ref}))
+            definition (if preview?
+                         (when (= "action" (:kind row)) (ws/->data (:definition row)))
+                         (some #(when (= ref (:ref %)) %) (:actions snapshot)))
             pipeline-id (:pipeline_id definition)]
         (cond
-          (nil? row) (err 404 "ontology.action_not_found" "业务动作不存在")
-          (not= "action" (:kind row)) (err 422 "ontology.not_action" "该本体对象不是业务动作")
+          (nil? definition) (err 404 "ontology.action_not_found" (if preview? "工作区没有该业务动作" "当前生效版本没有该业务动作"))
           (nil? pipeline-id) (err 422 "ontology.action_unbound" "业务动作尚未绑定低代码编排")
           :else
-          (http/ok {:action ref :kind (:kind definition) :entity (:entity definition)
+          (http/ok {:action ref :source (if preview? "workspace" "release") :release_id id :version_label (get-in snapshot [:release :version_label]) :kind (:kind definition) :entity (:entity definition)
                     :result (pipeline/run-saved deps u pipeline-id
                                                 {:params (merge (:params definition)
                                                                 (get-in req [:parameters :body :params]))
-                                                 :limit (get-in req [:parameters :body :limit])})}))))))
+                                                 :limit (get-in req [:parameters :body :limit])})})))))))
+
+(defn execute-ontology-action [deps req] (run-ontology-action deps req false))
+(defn preview-ontology-action [deps req] (run-ontology-action deps req true))
 
 ;; ---------------------------------------------------------------- 知识图谱
 (defn knowledge-graph
@@ -271,11 +282,13 @@
     (fn [_]
       (let [{:strs [focus depth source terms]} (:query-params req)
             workspace? (= "workspace" source)
-            snap (if workspace? (ws/snapshot query-fn) (dissoc (svc/active-snapshot deps) :release :security))
+            id (when-not workspace? (release/active-id (:releases deps) tenant-id))
+            snap (if workspace? (ws/snapshot query-fn) (when id (:snapshot (release/model-of (:releases deps) id))))
             g (graph/build snap)]
         (http/ok (merge (graph/view g {:focus (not-empty focus)
                                        :depth (min 3 (max 1 (or (some-> depth parse-long) 1)))
                                        :terms? (= "true" terms)})
                         {:source (if workspace? "workspace" "release")
+                         :release_id id :version_label (when id (get-in snap [:release :version_label]))
                          :index (mapv #(select-keys % [:id :kind :label]) (:nodes g))
                          :health (graph/health g)}))))))

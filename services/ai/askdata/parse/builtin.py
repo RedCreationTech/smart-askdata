@@ -68,12 +68,31 @@ def _dedupe(names: list[str]) -> list[str]:
 
 def parse_csv(text: str, meta: dict) -> dict:
     delim = (meta or {}).get("delimiter") or ","
-    rows = list(csv.reader(io.StringIO(text), delimiter=delim))
-    rows = [r for r in rows if any((c or "").strip() for c in r)]
-    if not rows:
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delim, strict=True)
+    columns, rows, issues = [], [], []
+    issue_count = 0
+    while True:
+        line = reader.line_num + 1
+        try:
+            record = next(reader)
+        except StopIteration:
+            break
+        except csv.Error as exc:
+            raise ParseError("parse.csv_syntax", f"CSV 第 {line} 行起的记录格式有误（{exc}），请检查引号和分隔符") from None
+        if not record or (len(record) == 1 and not record[0].strip() and len(columns) != 1):
+            continue
+        if not columns:
+            columns = _dedupe(record)
+        else:
+            if len(record) != len(columns):
+                issue_count += 1
+                if len(issues) < 10:
+                    issues.append({"line": line, "actual": len(record), "expected": len(columns)})
+            if len(rows) <= MAX_ROWS:
+                rows.append(record)
+    if not columns:
         raise ParseError("parse.empty", "CSV 没有数据行")
-    columns = _dedupe(rows[0])
-    return _frame(columns, rows[1:], delimiter=delim)
+    return _frame(columns, rows, delimiter=delim, width_error_count=issue_count, width_errors=issues)
 
 
 # ---------------------------------------------------------------- JSON / JSONL

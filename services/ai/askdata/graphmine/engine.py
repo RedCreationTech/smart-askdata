@@ -189,7 +189,7 @@ def search(conns, datasource: str, label: str = "", keyword: str = "", limit: in
         driver.close()
 
 
-def neighbors(conns, datasource: str, node_id: str, depth: int = 1, limit: int = 300) -> dict:
+def neighbors(conns, datasource: str, node_id: str, depth: int = 1, limit: int = 300, rel_type: str = "") -> dict:
     depth = _clamp(depth, 1, 3, 1)
     limit = _clamp(limit, 1, MAX_LIMIT, 300)
     driver = _driver(conns, datasource)
@@ -200,17 +200,22 @@ def neighbors(conns, datasource: str, node_id: str, depth: int = 1, limit: int =
                 raise GraphMineError("graph.node_not_found", "节点不存在或已被删除")
             rows = list(s.run(
                 "MATCH (n) WHERE elementId(n) = $node_id "
-                f"MATCH p=(n)-[*1..{depth}]-(m) RETURN p LIMIT $limit",
-                node_id=node_id, limit=limit))
+                f"MATCH p=(n)-[*1..{depth}]-(m) "
+                "WHERE $rel_type = '' OR all(edge IN relationships(p) WHERE type(edge) = $rel_type) "
+                "RETURN p LIMIT $limit", node_id=node_id, rel_type=rel_type or "", limit=limit + 1))
             totals = _totals(s)
-        out = {"root": _node_json(root["n"]), **_collect_paths([r["p"] for r in rows])}
+        out = {"root": _node_json(root["n"]), **_collect_paths([r["p"] for r in rows[:limit]])}
         out["graph_nodes"] = totals["total_nodes"]
         out["graph_relationships"] = totals["total_relationships"]
         out["scanned_nodes"] = len(out["nodes"])
         out["scanned_edges"] = len(out["edges"])
+        if not out["nodes"]:
+            out["nodes"] = [out["root"]]
+            out["scanned_nodes"] = 1
+        out["rel_type"] = rel_type or ""
         out["depth"] = depth
         out["sampled"] = len(out["nodes"]) < totals["total_nodes"]
-        out["truncated"] = len(rows) >= limit
+        out["truncated"] = len(rows) > limit
         return out
     except GraphMineError:
         raise
@@ -362,12 +367,12 @@ def all_simple_paths(conns, datasource: str, from_id: str, to_id: str,
 
 def _export_subgraph(s, label: str, limit: int):
     nodes = [_node_json(r["n"]) for r in s.run(
-        "MATCH (n) " + f"WHERE {_label_clause()} " + "RETURN n LIMIT $limit", label=label or "", limit=limit)]
+        "MATCH (n) " + f"WHERE {_label_clause()} " + "RETURN n ORDER BY elementId(n) LIMIT $limit", label=label or "", limit=limit)]
     ids = [n["id"] for n in nodes]
     if not ids:
         return nodes, []
     rows = s.run(
-        "MATCH (a)-[r]->(b) WHERE elementId(a) IN $ids AND elementId(b) IN $ids RETURN r", ids=ids)
+        "MATCH (a)-[r]->(b) WHERE elementId(a) IN $ids AND elementId(b) IN $ids RETURN r ORDER BY elementId(r)", ids=ids)
     edges = [_rel_json(r["r"]) for r in rows]
     return nodes, edges
 
@@ -381,6 +386,8 @@ def communities(conns, datasource: str, label: str = "", limit: int = 600, min_s
         with driver.session() as s:
             nodes, edges = _export_subgraph(s, label, limit)
             totals = _totals(s)
+            eligible = (s.run("MATCH (n) WHERE $label IN labels(n) RETURN count(n) AS n", label=label).single()["n"]
+                        if label else totals["total_nodes"])
         if not nodes:
             raise GraphMineError("graph.empty", "没有可分析的节点")
         try:
@@ -393,14 +400,13 @@ def communities(conns, datasource: str, label: str = "", limit: int = 600, min_s
         for e in edges:
             if e["source"] in g and e["target"] in g:
                 g.add_edge(e["source"], e["target"])
-        parts = [c for c in nx.community.louvain_communities(g, seed=42) if len(c) >= min_size]
-        if not parts:
-            raise GraphMineError("graph.no_communities", "在当前子图上没有发现规模达标的社区")
-        modularity = float(nx.community.modularity(g, parts)) if g.number_of_edges() else 0.0
+        partition = nx.community.louvain_communities(g, seed=42) if g.number_of_edges() else [{n} for n in g]
+        parts = sorted((p for p in partition if len(p) >= min_size), key=lambda p: (-len(p), min(p)))
+        modularity = float(nx.community.modularity(g, partition)) if g.number_of_edges() else 0.0
         by_id = {n["id"]: n for n in nodes}
         out = []
-        for idx, part in enumerate(sorted(parts, key=len, reverse=True)):
-            members = [by_id[i] for i in part if i in by_id]
+        for idx, part in enumerate(parts):
+            members = [by_id[i] for i in sorted(part)]
             counts: dict[str, int] = {}
             for m in members:
                 counts[m["label"]] = counts.get(m["label"], 0) + 1
@@ -413,11 +419,12 @@ def communities(conns, datasource: str, label: str = "", limit: int = 600, min_s
                 "members": [{"id": m["id"], "name": m["name"], "label": m["label"]} for m in members[:8]],
             })
         assignment = {}
-        for idx, part in enumerate(sorted(parts, key=len, reverse=True)):
+        for idx, part in enumerate(parts):
             for node_id in part:
                 assignment[node_id] = idx
         return {
-            "algorithm": "networkx-louvain",
+            "algorithm": "networkx-louvain", "seed": 42,
+            "excluded_nodes": len(nodes) - len(assignment),
             "modularity": round(modularity, 4),
             "elapsed_ms": int((time.time() - started) * 1000),
             "communities": out,
@@ -430,7 +437,7 @@ def communities(conns, datasource: str, label: str = "", limit: int = 600, min_s
             "scanned_edges": len(edges),
             "scope_limit": limit,
             "label_filter": label or "",
-            "sampled": len(nodes) < totals["total_nodes"] or bool(label),
+            "eligible_nodes": eligible, "sampled": len(nodes) < eligible,
         }
     except GraphMineError:
         raise

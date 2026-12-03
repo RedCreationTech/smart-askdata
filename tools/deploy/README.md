@@ -7,8 +7,10 @@
 | web | nginx:1.27-alpine | 唯一对外的端口 (默认 3300): 压缩静态资源, 问数事件流不缓冲 |
 | core | eclipse-temurin:21-jre-alpine | Core (`app/askdata-standalone.jar`, JDK 21 编译) |
 | ai | smart-data-ai (在服务器上构建, 基于 python:3.11-slim-bullseye) | AI Plane, 依赖从清华 PyPI 镜像安装, 向量模型从 hf-mirror 下载 |
-| pg | pgvector/pgvector:pg16 | 元数据库 `askdata` + Demo ERP 库 `demo_erp` |
-| mariadb | mariadb:10.6-focal | Demo MES 库 `demo_mes` |
+| pg | pgvector/pgvector:pg16 | 元数据库 `askdata` + Demo ERP 库 `demo_erp` + Demo QMS 库 `demo_qms` |
+| mysql | mysql:8.4 | Demo MES 库 `demo_mes` |
+
+旧版部署使用 MariaDB 的 `data/mysql`，不能直接作为 MySQL 8 数据目录。升级前需备份并通过 SQL 导出/导入迁移业务数据；安装脚本不会删除旧目录，并在发现旧目录时停止。请核对迁移后的数据及账号后，手动创建 `config/mysql8-migration-verified` 再切换服务。
 
 ## 部署 / 升级
 
@@ -21,6 +23,8 @@ tools/deploy/push.sh gpu /mnt/smart-data         # 上传并在服务器上运�
 
 `install.sh` 可重复执行: 首次会生成密钥 (`.env`)、导入 Demo 数据、写入语义模型, 并把 4 个 Demo 账号改成随机密码
 (`config/accounts.txt`); 以后再运行只更新程序, 数据与密钥不变。
+
+安装脚本会在 QMS 库不存在时先导入临时库并授权，再重命名为 `demo_qms`；已有同名库不会覆盖。AI 镜像构建时预装与 DuckDB 版本匹配的 PostgreSQL 和 MySQL 扩展，避免容器重建后的首个跨源请求在线下载扩展；构建镜像仍需要网络或已准备的依赖，离线现场应提前携带并验证完整镜像及模型文件。多个部署共用机器时，应为每个部署设置独立 `COMPOSE_PROJECT_NAME`、`SMARTDATA_AI_IMAGE`、`WEB_PORT` 和目录；这些设置在首次生成的 `.env` 中保存。macOS 自带 rsync 不支持该脚本的权限参数时，可设置 `RSYNC=/opt/homebrew/bin/rsync` 使用新版 rsync。
 
 ### 老版本 Docker (如 18.03) 的两个坑
 
@@ -41,7 +45,7 @@ tools/deploy/push.sh gpu /mnt/smart-data         # 上传并在服务器上运�
   config/llm.env      大模型配置 (仅 root 可读; 用 set-llm-key 写入)
   config/accounts.txt 账号与密码 (仅 root 可读)
   app/  ai/  demo/    程序与 Demo 数据
-  data/pg  data/mysql  data/models   数据库与向量模型
+  data/pg  data/mysql8  data/models   数据库与向量模型
   bin/smartdata.sh    运维命令
 ```
 
@@ -49,14 +53,29 @@ tools/deploy/push.sh gpu /mnt/smart-data         # 上传并在服务器上运�
 
 ```bash
 /mnt/smart-data/bin/smartdata.sh status          # 状态
-/mnt/smart-data/bin/smartdata.sh logs core       # 日志 (web core ai pg mariadb)
+/mnt/smart-data/bin/smartdata.sh logs core       # 日志 (web core ai pg mysql)
 /mnt/smart-data/bin/smartdata.sh restart         # 重启
 /mnt/smart-data/bin/smartdata.sh backup          # 备份元数据库
 ssh -t gpu /mnt/smart-data/bin/smartdata.sh set-llm-key   # 启用 DeepSeek: key 在服务器上隐藏输入, 不经过任何第三方
 ```
 
-容器设置了 `restart: unless-stopped`, 服务器重启或进程崩溃后自动恢复。`smartdata.sh restore backups/<文件>` 用备份覆盖元数据库
-(先自动备份当前数据)。nginx 对登录接口限速 (同一 IP 每分钟 10 次, 突发 20 次, 超出返回 429)。
+容器设置了 `restart: unless-stopped`, 服务器重启或进程崩溃后自动恢复。`smartdata.sh restore backups/<文件>` 会先在临时数据库完整导入并检查核心表，失败时不切换原库。预演通过后停止 Core 和 AI，备份当前库，再切换数据库；切换前的原库以命令输出的 `askdata_previous_...` 名称保留且禁止连接。切换后服务启动或健康检查失败时命令返回非零并保留原库供排查和回退；通过健康检查也不代表业务数据已逐项核验。备份文件仅包含元数据库，不包含业务源、配置、密钥或模型文件。保留原库会占用磁盘，应在确认恢复结果和备份后按现场数据保留制度管理。
+
+需要回退时，在部署目录记录命令输出的原库名，停止 Core 和 AI。用下面命令将当前恢复库保留为另一个**尚不存在**的名称，并将原库名替换为输出的实际名称（仅允许使用输出的字母、数字和下划线）：
+
+```bash
+docker-compose stop core ai
+docker-compose exec -T pg psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres \
+  -c 'ALTER DATABASE askdata ALLOW_CONNECTIONS false' \
+  -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='askdata' AND pid <> pg_backend_pid()" \
+  -c 'ALTER DATABASE askdata RENAME TO askdata_failed_restore' \
+  -c 'ALTER DATABASE askdata_previous_替换为实际名称 RENAME TO askdata' \
+  -c 'ALTER DATABASE askdata ALLOW_CONNECTIONS true'
+docker-compose up -d ai core
+bin/smartdata.sh status
+```
+
+每一步均须成功后才执行下一步；如中断，先检查 `pg_database` 中的实际数据库名及连接状态，再继续，避免覆盖数据。nginx 对登录接口限速 (同一 IP 每分钟 10 次, 突发 20 次, 超出返回 429)。
 
 ## 部署后测试
 

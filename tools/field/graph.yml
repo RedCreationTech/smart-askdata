@@ -1,0 +1,17 @@
+name: zhizhi-field-graph
+services:
+  neo:
+    image: ${FIELD_NEO_IMAGE:-neo4j:5-community}
+    ports:
+      - "127.0.0.1:57689:7687"
+    environment:
+      NEO4J_AUTH: neo4j/${FIELD_NEO_PASSWORD:?Set the local test password}
+      NEO4J_server_memory_heap_initial__size: 128m
+      NEO4J_server_memory_heap_max__size: 256m
+      NEO4J_server_memory_pagecache_size: 128m
+    mem_limit: 768m
+    cpus: 1.5
+    volumes:
+      - graph:/data
+volumes:
+  graph:

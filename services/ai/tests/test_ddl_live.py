@@ -88,6 +88,30 @@ def test_neo4j_roundtrip(conns):
         _cleanup(conns, code, cfg, table, kind="constraint")
 
 
+def test_neo4j_relationship_index_roundtrip(conns):
+    code = "zz_neo4j"
+    cfg = conns.resolve(code)
+    if cfg is None:
+        pytest.skip("zz_neo4j 未配置")
+    table = _table("graph_rel")
+    rel_type = f"REL_{uuid.uuid4().hex[:8]}"
+    spec = ir.parse({"table": table, "columns": [{"name": "id", "type": "integer", "pk": True}],
+                     "relationships": [{"type": rel_type, "to_label": "target", "properties": ["since"]}]})
+    try:
+        out = ddl_apply.run(conns, code, spec, confirm=True, dry_run=False)
+        assert out["readback"]["ok"], out["readback"]
+        assert f"idx_rel_{rel_type}_since" in out["readback"]["found"]
+    finally:
+        conn = connectors.get("neo4j").opener(cfg, 15000, writable=True)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f"DROP INDEX `idx_rel_{rel_type}_since` IF EXISTS")
+                cur.execute(f"DROP CONSTRAINT `uq_{table}_id` IF EXISTS")
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def test_dameng_roundtrip(conns):
     code = "zz_dm"
     cfg = conns.resolve(code)

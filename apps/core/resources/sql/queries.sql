@@ -183,7 +183,9 @@ WHERE d.tenant_id = :tenant_id AND t.id = :id
 
 -- :name list-schema-table-index :? :*
 -- 数据集页: 按 (数据源编码, schema, 表名) 找到扫描结果, 用于从字段添加维度
-SELECT t.id, t.datasource_id, d.code AS datasource, t.schema_name, t.table_name, t.table_type, t.comment
+SELECT t.id, t.datasource_id, d.code AS datasource, t.schema_name, t.table_name, t.table_type, t.comment,
+       CASE WHEN d.type IN ('postgresql','kingbase') THEN 'public'
+            WHEN d.type = 'mysql' THEN d.conn->>'database' WHEN d.type = 'neo4j' THEN 'graph' END AS default_schema
 FROM schema_table t JOIN datasource d ON d.id = t.datasource_id WHERE d.tenant_id = :tenant_id
 
 -- :name list-schema-columns :? :*
@@ -721,15 +723,15 @@ WHERE p.tenant_id = :tenant_id AND p.id = :id
 SELECT id, code FROM data_pipeline WHERE tenant_id = :tenant_id AND code = :code
 
 -- :name insert-data-pipeline! :<! :1
-INSERT INTO data_pipeline (tenant_id, code, name, description, graph, sources, status, created_by, updated_by)
-VALUES (:tenant_id, :code, :name, :description, CAST(:graph AS jsonb), CAST(:sources AS text[]), :status,
+INSERT INTO data_pipeline (tenant_id, code, name, description, graph, sources, input_refs, status, created_by, updated_by)
+VALUES (:tenant_id, :code, :name, :description, CAST(:graph AS jsonb), CAST(:sources AS text[]), CAST(:input_refs AS jsonb), :status,
         :user_id, :user_id)
 RETURNING id
 
 -- :name update-data-pipeline! :! :n
 UPDATE data_pipeline
 SET code = :code, name = :name, description = :description, graph = CAST(:graph AS jsonb),
-    sources = CAST(:sources AS text[]), status = :status, revision = revision + 1,
+    sources = CAST(:sources AS text[]), input_refs = CAST(:input_refs AS jsonb), status = :status, revision = revision + 1,
     updated_by = :user_id, updated_at = now()
 WHERE tenant_id = :tenant_id AND id = :id
 
@@ -738,8 +740,8 @@ DELETE FROM data_pipeline WHERE tenant_id = :tenant_id AND id = :id
 
 -- :name list-data-apis :? :*
 SELECT a.id, a.pipeline_id, p.code AS pipeline_code, a.slug, a.name, a.description, a.version,
-       array_to_string(p.sources, ',') AS sources,
-       CAST(a.params AS text) AS params, a.max_rows, a.timeout_ms, a.token_prefix, a.status,
+       array_to_string(a.sources, ',') AS sources,
+       CAST(a.params AS text) AS params, a.max_rows, a.timeout_ms, a.method, a.token_prefix, a.status,
        a.call_count, a.last_called_at, a.published_by, u.display_name AS published_by_name,
        a.published_at, a.updated_at
 FROM data_api a
@@ -750,7 +752,7 @@ WHERE a.tenant_id = :tenant_id ORDER BY a.id DESC
 -- :name get-data-api :? :1
 SELECT a.id, a.pipeline_id, p.code AS pipeline_code, a.slug, a.name, a.description, a.version,
        CAST(a.graph AS text) AS graph, a.sql_text, array_to_string(a.sources, ',') AS sources,
-       CAST(a.params AS text) AS params, a.max_rows, a.timeout_ms, a.token_prefix, a.status,
+       CAST(a.params AS text) AS params, a.max_rows, a.timeout_ms, a.method, a.token_prefix, a.status,
        a.call_count, a.last_called_at, a.published_by, u.display_name AS published_by_name,
        a.published_at, a.updated_at
 FROM data_api a
@@ -762,7 +764,7 @@ WHERE a.tenant_id = :tenant_id AND a.id = :id
 -- 内部调用: 需要 token_hash 与执行快照
 SELECT a.id, a.pipeline_id, a.slug, a.name, a.description, a.version, a.sql_text,
        array_to_string(a.sources, ',') AS sources, CAST(a.params AS text) AS params,
-       a.max_rows, a.timeout_ms, a.token_hash, a.token_prefix, a.status, a.call_count,
+       a.max_rows, a.timeout_ms, a.method, a.token_hash, a.token_prefix, a.status, a.call_count,
        a.published_by, a.published_at
 FROM data_api a WHERE a.tenant_id = :tenant_id AND a.slug = :slug
 
@@ -771,18 +773,25 @@ SELECT id, slug, token_hash, token_prefix, version, status FROM data_api
 WHERE tenant_id = :tenant_id AND pipeline_id = :pipeline_id
 
 -- :name upsert-data-api! :<! :1
+WITH published AS (
 INSERT INTO data_api (tenant_id, pipeline_id, slug, name, description, version, graph, sql_text, sources,
-                      params, max_rows, timeout_ms, token_hash, token_prefix, status, published_by)
+                      params, max_rows, timeout_ms, method, token_hash, token_prefix, status, published_by)
 VALUES (:tenant_id, :pipeline_id, :slug, :name, :description, 1, CAST(:graph AS jsonb), :sql_text,
-        CAST(:sources AS text[]), CAST(:params AS jsonb), :max_rows, :timeout_ms, :token_hash, :token_prefix,
+        CAST(:sources AS text[]), CAST(:params AS jsonb), :max_rows, :timeout_ms, :method, :token_hash, :token_prefix,
         'published', :user_id)
 ON CONFLICT (tenant_id, pipeline_id) DO UPDATE
 SET slug = EXCLUDED.slug, name = EXCLUDED.name, description = EXCLUDED.description,
     version = data_api.version + 1, graph = EXCLUDED.graph, sql_text = EXCLUDED.sql_text,
     sources = EXCLUDED.sources, params = EXCLUDED.params, max_rows = EXCLUDED.max_rows,
-    timeout_ms = EXCLUDED.timeout_ms, status = 'published', published_by = EXCLUDED.published_by,
+    timeout_ms = EXCLUDED.timeout_ms, method = EXCLUDED.method, status = 'published', published_by = EXCLUDED.published_by,
     published_at = now(), updated_at = now()
-RETURNING id, version
+RETURNING *
+)
+INSERT INTO data_api_release (api_id, version, pipeline_revision, slug, name, method, graph, sql_text, sources,
+                              input_refs, published_by, published_at)
+SELECT id, version, :pipeline_revision, slug, name, method, graph, sql_text, sources, CAST(:input_refs AS jsonb),
+       published_by, published_at FROM published
+RETURNING api_id AS id, version
 
 -- :name update-data-api-token! :! :n
 UPDATE data_api SET token_hash = :token_hash, token_prefix = :token_prefix, updated_at = now()
@@ -838,3 +847,60 @@ UPDATE data_pipeline_schedule
 SET last_finished_at = now(), last_status = :status, last_error = :error,
     last_row_count = :row_count, run_count = run_count + 1, updated_at = now()
 WHERE id = :id
+
+-- :name archive-parse-document! :<! :1
+INSERT INTO parse_document (tenant_id, owner_id, file_name, checksum, content, excerpt)
+VALUES (:tenant_id, :owner_id, :file_name, :checksum, :content, :excerpt)
+ON CONFLICT (tenant_id, owner_id, checksum, file_name) DO UPDATE
+SET excerpt = CASE WHEN parse_document.excerpt = '' THEN EXCLUDED.excerpt ELSE parse_document.excerpt END
+RETURNING id, file_name, checksum
+
+-- :name record-parse-output! :! :n
+INSERT INTO parse_document_output (document_id, datasource_id, schema_name, table_name, parse_mode, inserted_rows)
+VALUES (:document_id, :datasource_id, :schema_name, :table_name, :parse_mode, :inserted_rows)
+
+-- :name list-parse-documents :? :*
+SELECT p.id, p.file_name, p.checksum, u.display_name AS owner, p.created_at, o.created_at AS imported_at, (p.excerpt <> '') AS has_excerpt, d.code AS datasource, o.schema_name, o.table_name, o.inserted_rows, o.parse_mode
+FROM parse_document p JOIN app_user u ON u.id = p.owner_id
+LEFT JOIN parse_document_output o ON o.document_id = p.id
+LEFT JOIN datasource d ON d.id = o.datasource_id
+WHERE p.tenant_id = :tenant_id AND p.owner_id = :owner_id
+ORDER BY p.id DESC, o.created_at DESC
+
+-- :name get-parse-original :? :1
+SELECT file_name, content FROM parse_document
+WHERE tenant_id = :tenant_id AND owner_id = :owner_id AND id = :id
+
+-- :name get-parse-excerpt :? :1
+SELECT excerpt FROM parse_document
+WHERE tenant_id = :tenant_id AND owner_id = :owner_id AND id = :id
+
+-- :name list-lineage-pipelines :? :*
+SELECT p.id, p.name, p.code, p.status, p.revision, u.display_name AS owner, p.updated_at AS at,
+       CAST(p.graph AS text) AS graph, CAST(p.input_refs AS text) AS refs
+FROM data_pipeline p LEFT JOIN app_user u ON u.id = p.updated_by
+WHERE p.tenant_id = :tenant_id AND p.sources <@ CAST(:allowed AS text[])
+
+-- :name list-lineage-releases :? :*
+SELECT r.id, r.api_id, a.pipeline_id, r.name, r.version, r.pipeline_revision, r.slug, r.method,
+       r.version = a.version AS current, u.display_name AS owner, r.published_at AS at,
+       CAST(r.graph AS text) AS graph, CAST(r.input_refs AS text) AS refs
+FROM data_api_release r JOIN data_api a ON a.id = r.api_id LEFT JOIN app_user u ON u.id = r.published_by
+WHERE a.tenant_id = :tenant_id AND a.status = 'published' AND r.sources <@ CAST(:allowed AS text[])
+
+-- :name get-lineage-release :? :1
+SELECT r.id, r.version, r.sql_text, array_to_string(r.sources, ',') AS sources, CAST(r.graph AS text) AS graph
+FROM data_api_release r JOIN data_api a ON a.id = r.api_id
+WHERE r.id = :id AND a.tenant_id = :tenant_id AND a.status = 'published'
+  AND r.sources <@ CAST(:allowed AS text[])
+
+-- :name list-lineage-calls :? :*
+SELECT l.at, r.version, l.detail->>'row_count' AS row_count, l.detail->>'elapsed_ms' AS elapsed_ms,
+       l.detail->>'auth_mode' AS auth_mode, l.detail->>'method' AS method, u.display_name AS caller_name
+FROM data_api_release r JOIN data_api a ON a.id = r.api_id
+JOIN audit_log l ON l.tenant_id = a.tenant_id AND l.action = 'data_api.call' AND l.object_type = 'data_api'
+   AND l.object_id = CAST(a.id AS text) AND l.detail->>'version' = CAST(r.version AS text)
+LEFT JOIN app_user u ON u.id = l.actor_id AND u.tenant_id = l.tenant_id
+WHERE a.tenant_id = :tenant_id AND a.status = 'published' AND r.sources <@ CAST(:allowed AS text[])
+  AND ((:kind = 'release' AND r.id = :id) OR (:kind = 'api' AND a.id = :id AND r.version = a.version))
+ORDER BY l.at DESC, l.id DESC LIMIT 10

@@ -88,11 +88,15 @@
                        [:dispatch [:hongchuang.askdata.model.events/open (:ref params)]]]}
          :releases {:fx [[:dispatch [:hongchuang.askdata.model.events/load-releases]]]}
          :graph {:fx [[:dispatch [:hongchuang.askdata.graph/load]]]}
+         :asset-lineage {:dispatch [:hongchuang.askdata.views.lineage/open (:kind params) (:id params)]}
+         :assets {:dispatch [:hongchuang.askdata.views.assets/load]}
          :sources {:fx [[:dispatch [:hongchuang.askdata.sources/load-list]]]}
          :ddl {:fx [[:dispatch [:hongchuang.askdata.ddl/init]]]}
          :parse {:fx [[:dispatch [:hongchuang.askdata.parse/init]]
                        [:dispatch [:hongchuang.askdata.sources/load-list]]]}
          :graphmine {:fx [[:dispatch [:hongchuang.askdata.graphmine/load]]]}
+         :pipeline {:fx [[:dispatch [:hongchuang.askdata.pipelines/load]]
+                         [:dispatch [:hongchuang.askdata.pipelines/open (:id params)]]]}
          :pipelines {:fx [[:dispatch [:hongchuang.askdata.pipelines/load]]]}
          :federation {:fx (cond-> [[:dispatch [:hongchuang.askdata.federation/load]]]
                             (some #{"model.edit"} (get-in db [:user :permissions]))

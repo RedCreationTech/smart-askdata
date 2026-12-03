@@ -160,11 +160,24 @@
           [:> ui/Button {:onClick #(rf/dispatch [::g/set :focus nil])} "回到全景"]]
          [:label.switch-label
           [:> ui/Switch {:size "small" :checked terms? :onChange #(rf/dispatch [::g/set :terms? %])}] " 显示同义词"])
+       [:> ui/Button {:loading loading? :onClick #(rf/dispatch [::g/load])} "重新查询"]
+       (when-let [id (:release_id data)]
+         [:> ui/Tag {:color "green"} (str "当前生效 · " (or (:version_label data) id))])
        [:span.grow]
        [:div.graph-legend
         (for [[k {:keys [name color]}] kinds] ^{:key k} [:span [:i {:style {:background color}}] name])
         [:span "虚线: 可按…分析 / 歧义"]]]
       (when error [:> ui/Alert {:type "error" :showIcon true :title error}])
+      (when focus
+        (let [relations (filter :ref (:edges data))]
+          [:section.graph-live-relations
+           [:h4 "业务关系查询结果"]
+           (if (seq relations)
+             (for [{:keys [ref source target rel cardinality provenance]} relations]
+               ^{:key ref}
+               [:div [:b rel] "　" [:code source] " → " [:code target] "　" cardinality
+                (when (:datasource provenance) [:span (str "　来源 " (:datasource provenance))])])
+             [:p "当前展开范围内没有业务关系"])]))
       (when-let [h (:health data)] [health-bar h])
       [:> ui/Row {:gutter 16 :class "graph-row"}
        [:> ui/Col {:xs 24 :xl 17}

@@ -41,7 +41,7 @@ def main():
         lines.append("%-10s %s    %s" % (name, pw, u["display_name"]))
     with open(out, "w") as f:
         f.write("# 红创智能问数 账号 (可在 “用户与角色” 页修改)\n" + "\n".join(lines) + "\n")
-    print("\n".join(lines))
+    print("已更新 %d 个账号；密码保存在受限权限的账号文件中。" % len(lines))
 
 
 if __name__ == "__main__":

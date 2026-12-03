@@ -53,6 +53,48 @@ def test_dameng_uses_core_jdbc_proxy(monkeypatch):
     conn.close()
 
 
+def test_dameng_foreign_keys_use_same_jdbc_session(monkeypatch):
+    from askdata.connectors import jdbc_proxy
+    calls = []
+    def fake_call(path, payload, _timeout):
+        calls.append((path, payload))
+        if path == "/open":
+            return {"handle": "h1", "writable": False}
+        if path == "/foreign-keys":
+            return {"rows": [["f", "SYSDBA", "child", "parent_id", "SYSDBA", "parent", "id"]]}
+        return {}
+    monkeypatch.setattr(jdbc_proxy, "_call", fake_call)
+    conn = connectors.get("dameng").opener({"host": "localhost", "user": "ro", "password": "x"}, 1000)
+    assert conn.foreign_keys("SYSDBA", "child") == [("f", "SYSDBA", "child", "parent_id", "SYSDBA", "parent", "id")]
+    assert calls[-1] == ("/foreign-keys", {"handle": "h1", "schema": "SYSDBA", "table": "child"})
+    conn.close()
+    with pytest.raises(jdbc_proxy.ProxyError):
+        conn.foreign_keys("SYSDBA", "child")
+
+
+def test_dameng_metadata_fails_closed_if_visible_foreign_key_cannot_be_read():
+    from askdata.connectors import dameng
+    class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def execute(self, sql, _params=None): self.sql = sql
+        def fetchone(self): return ["SYSDBA"]
+        def fetchall(self):
+            if self.sql == dameng.DM_TABLES:
+                return [("SYSDBA", "child", "table", None, None)]
+            if self.sql == dameng.DM_COLUMNS:
+                return [("SYSDBA", "child", "parent_id", 1, "INT", 1, None)]
+            if self.sql == dameng.DM_FK_TABLES:
+                return [("SYSDBA", "child")]
+            return []
+    class Connection:
+        def cursor(self): return Cursor()
+        def foreign_keys(self, _schema, _table): return []
+    with pytest.raises(ExecutionError) as exc:
+        dameng.introspect(Connection(), {}, profile=False)
+    assert exc.value.code == "dm.foreign_keys_incomplete"
+
+
 def test_inline_dameng_config_is_forwarded_instead_of_looked_up(monkeypatch):
     from askdata.connectors import jdbc_proxy
 

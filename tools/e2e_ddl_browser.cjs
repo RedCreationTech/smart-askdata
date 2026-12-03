@@ -39,7 +39,7 @@ function arg(name, dflt) {
 const BASE = arg('base', 'http://localhost:3110')
 const USER = arg('user', 'admin')
 const PASS = arg('password', 'demo123')
-const OUT = path.resolve(__dirname, '..', 'docs', 'acceptance', 'evidence', 'indicator3')
+const OUT = path.resolve(arg('out', path.join(__dirname, '..', 'docs', 'acceptance', 'evidence', 'indicator3')))
 const SHOTS = path.join(OUT, 'screenshots')
 const TABLE = 'zz_ui_ddl_' + new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
 

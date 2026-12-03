@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import decimal
+import os
 import time
 from typing import Any, Optional
 
@@ -54,8 +55,12 @@ def profile(conns, code: str, schema: Optional[str], table: str, columns: list[d
     t0 = time.monotonic()
     conn = conns.connect(code, max(1000, min(int(timeout_ms), 300000)))
     try:
+        pg_snapshot = cfg.get("type", "postgresql") == "postgresql"
+        if pg_snapshot:
+            conn.set_session(isolation_level="REPEATABLE READ", readonly=True)
         cur = conn.cursor()
         try:
+            started_ns = time.monotonic_ns()
             cur.execute(f"SELECT COUNT(*) FROM {relation}")
             total = int(cur.fetchone()[0])
             results = []
@@ -63,6 +68,17 @@ def profile(conns, code: str, schema: Optional[str], table: str, columns: list[d
                 name = str(column.get("name") or "")
                 data_type = str(column.get("type") or "")
                 ident = _q(name, dialect)
+                is_dm_lob = cfg.get("type") == "dameng" and any(
+                    kind in data_type.lower() for kind in ("clob", "blob", "text"))
+                if is_dm_lob:
+                    # 达梦不支持对 LOB 做 DISTINCT/GROUP BY；只给可验证的空值统计。
+                    cur.execute(f"SELECT SUM(CASE WHEN {ident} IS NULL THEN 1 ELSE 0 END) FROM {relation}")
+                    null_count = int(cur.fetchone()[0] or 0)
+                    results.append({"name": name, "type": data_type, "null_count": null_count,
+                                    "null_ratio": (null_count / total) if total else 0.0,
+                                    "distinct_count": None, "distinct_ratio": None, "min": None, "max": None,
+                                    "top_values": [], "warning": "达梦 LOB 字段不支持去重与分布统计"})
+                    continue
                 bounds = f", MIN({ident}), MAX({ident})" if _comparable(data_type) else ""
                 cur.execute(
                     f"SELECT SUM(CASE WHEN {ident} IS NULL THEN 1 ELSE 0 END), "
@@ -73,15 +89,15 @@ def profile(conns, code: str, schema: Optional[str], table: str, columns: list[d
                 distinct_count = int(row[1] or 0)
                 top_values = []
                 try:
-                    cur.execute(
-                        f"SELECT {ident}, COUNT(*) AS n FROM {relation} "
-                        f"WHERE {ident} IS NOT NULL GROUP BY {ident} ORDER BY n DESC FETCH FIRST {int(top_n)} ROWS ONLY"
-                        if dialect != "mysql" else
-                        f"SELECT {ident}, COUNT(*) AS n FROM {relation} "
-                        f"WHERE {ident} IS NOT NULL GROUP BY {ident} ORDER BY n DESC LIMIT {int(top_n)}"
-                    )
+                    cap = (f"LIMIT {int(top_n)}" if pg_snapshot or dialect == "mysql" else
+                           f"FETCH FIRST {int(top_n)} ROWS ONLY")
+                    cur.execute(f"SELECT {ident}, COUNT(*) FROM {relation} "
+                                f"WHERE {ident} IS NOT NULL GROUP BY {ident} "
+                                f"ORDER BY 2 DESC, 1 ASC {cap}")
                     top_values = [{"value": _norm(v), "count": int(n)} for v, n in cur.fetchall()]
                 except Exception:  # Some large-object or vendor-specific types cannot GROUP BY.
+                    if pg_snapshot:
+                        raise
                     try:
                         conn.rollback()
                     except Exception:
@@ -97,12 +113,14 @@ def profile(conns, code: str, schema: Optional[str], table: str, columns: list[d
                     "max": _norm(row[3]) if len(row) > 3 else None,
                     "top_values": top_values,
                 })
+            finished_ns = time.monotonic_ns()
         finally:
             cur.close()
         return {
             "datasource": code,
             "schema": schema,
             "table": table,
+            **({"execution_ns": [started_ns, finished_ns]} if os.getenv("ASKDATA_BENCH_TIMINGS") == "1" else {}),
             "scope": "full_table",
             "row_count": total,
             "column_count": len(results),

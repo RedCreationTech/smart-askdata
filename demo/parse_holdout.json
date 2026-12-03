@@ -1,0 +1,22 @@
+[
+  {"name":"holdout/inspection.txt","cls":"text","encoding":"utf-8","fmt":"text",
+   "text":"11月3日，检验员李敏对批次 B-781 进行了抽检，抽取 24 件，其中 2 件不合格。",
+   "instruction":"从记录中提取批次号、检验员、抽检数量和不合格数量。每个字段只填对应的值，数量用数字。",
+   "cols_for_llm":["batch","inspector","checked","failed"],"rows":[["B-781","李敏",24,2]]},
+  {"name":"holdout/dispatch.txt","cls":"text","encoding":"utf-8","fmt":"text",
+   "text":"仓库今天发出伺服阀 8 台，发往成都，单号 CK-204；签收人尚未确定。",
+   "instruction":"提取单号、物品、数量、目的地和签收人；没有提供的签收人填 null，不要猜测。",
+   "cols_for_llm":["order","item","quantity","destination","recipient"],"rows":[["CK-204","伺服阀",8,"成都",null]]},
+  {"name":"holdout/maintenance.txt","cls":"text","encoding":"utf-8","fmt":"text",
+   "text":"设备 E-16 于 2026-09-08 完成维护，更换过滤器 3 个；执行人为周宁。下一次维护时间待定。",
+   "instruction":"提取设备编号、维护日期、维护人、更换的部件和数量；日期用 YYYY-MM-DD。",
+   "cols_for_llm":["device","date","worker","part","quantity"],"rows":[["E-16","2026-09-08","周宁","过滤器",3]]},
+  {"name":"holdout/inventory.txt","cls":"text","encoding":"utf-8","fmt":"text",
+   "text":"盘点发现密封圈余量仅 17 件，比安全库存 30 件少 13 件，位于 A03 库位。",
+   "instruction":"提取物料名称、现有数量、安全库存数量、库位。只返回这四个字段。",
+   "cols_for_llm":["material","on_hand","safety_stock","location"],"rows":[["密封圈",17,30,"A03"]]},
+  {"name":"holdout/temperature.txt","cls":"text","encoding":"utf-8","fmt":"text",
+   "text":"传感器 S-09 在 08:30 记录温度 36.8 摄氏度；09:30 复测为 37.1 摄氏度。",
+   "instruction":"每个测量时间输出一行，提取传感器编号、时间和温度，保留原始时间。",
+   "cols_for_llm":["sensor","time","temperature"],"rows":[["S-09","08:30",36.8],["S-09","09:30",37.1]]}
+]

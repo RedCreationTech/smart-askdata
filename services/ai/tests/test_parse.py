@@ -100,6 +100,13 @@ def test_detect_formats(text, fmt):
     assert 0 < d["confidence"] <= 1
 
 
+def test_time_colon_in_prose_is_not_a_key_value_separator():
+    text = "传感器 S-09 在 08:30 记录温度 36.8 摄氏度；09:30 复测为 37.1 摄氏度。"
+    assert detect.detect(text)["format"] == "text"
+    assert detect.detect(text.replace(":", "："))["format"] == "text"
+    assert detect.detect("时间:08:30\n设备:S-09")["format"] == "kv"
+
+
 def test_detect_gbk_and_utf16():
     gbk = "姓名,成绩\n张三,95\n".encode("gbk")
     text, enc = detect.decode(gbk)
@@ -296,10 +303,60 @@ def test_author_auto_fixes_after_bad_code():
 
     bad = {"code": "def parse(text):\n    return {'columns': ['x'], 'rows': []}"}
     good = {"code": GOOD_CODE, "notes": "按行拆分"}
-    llm = _Scripted([bad, good])
+    llm = _Scripted([bad, good, {"valid": True, "issues": []}])
     out = author.generate(llm, "a 1\nb 2\n", max_attempts=2)
     assert out["attempts"] == 2 and out["fixed"] is True
     assert out["preview"]["rows"] == [["a", "1"], ["b", "2"]]
+    assert out["review"]["status"] == "ai_reviewed"
+
+
+def test_author_retries_a_parser_that_stops_at_the_row_limit():
+    from askdata.parse import author
+
+    clipped = "def parse(t):\n    rows=[]\n    for v in t.splitlines():\n        rows.append([v])\n        if len(rows)>=50000: break\n    return {'columns':['value'],'rows':rows}"
+    llm = _Scripted([{"code": clipped}, {"code": GOOD_CODE}, {"valid": True, "issues": []}])
+    assert author.generate(llm, "a 1\nb 2", max_attempts=2)["attempts"] == 2
+
+
+def test_sandbox_reports_incomplete_and_rejects_malformed_output():
+    from askdata.parse import sandbox
+
+    code = "def parse(t): return {'columns':['a'],'rows':[[1]],'truncated':True}"
+    assert sandbox.run(code, "x")["truncated"]
+    for invalid in ("{'columns':['a','b'],'rows':[[1]]}", "{'columns':['a','a'],'rows':[[1,2]]}"):
+        with pytest.raises(sandbox.SandboxError):
+            sandbox.run("def parse(t): return " + invalid, "x")
+
+
+def test_author_retries_when_review_finds_wrong_value():
+    from askdata.parse import author
+
+    wrong = {"code": "def parse(text):\n    return {'columns': ['key'], 'rows': [['wrong']]}"}
+    right = {"code": "def parse(text):\n    return {'columns': ['key'], 'rows': [['right']]}"}
+    llm = _Scripted([wrong, {"valid": False, "issues": ["字段值与原文不一致"]},
+                     right, {"valid": True, "issues": []}])
+    out = author.generate(llm, "right", columns=["key"], max_attempts=2)
+    assert out["attempts"] == 2 and out["fixed"] is True
+    assert out["preview"]["rows"] == [["right"]]
+    assert out["review"]["scope"] == "preview"
+
+
+def test_author_discloses_review_unavailable():
+    from askdata.parse import author
+
+    llm = _Scripted([{"code": GOOD_CODE}, RuntimeError("review unavailable")])
+    out = author.generate(llm, "a 1\n", max_attempts=1)
+    assert out["review"]["status"] == "unavailable"
+
+
+def test_source_evidence_distinguishes_unique_ambiguous_and_derived_values():
+    from askdata.parse.author import _literal_evidence
+
+    evidence = _literal_evidence("设备 A，设备 B，共 2 台", {
+        "columns": ["device", "kind", "count", "missing"], "rows": [["A", "设备", 3, None]]})
+    assert [e["status"] for e in evidence] == ["matched", "ambiguous", "not_literal", "missing_value"]
+    assert evidence[0]["start"] == 3 and evidence[0]["end"] == 4
+    assert all("start" not in e for e in evidence[1:])
 
 
 def test_author_requires_columns_match():
@@ -412,3 +469,24 @@ def test_http_export_reparses_all_rows(client):
     assert body["row_count"] == 1205 and body["file_name"] == "parsed_data.json"
     records = json.loads(body["content"])
     assert len(records) == 1205 and records[-1] == {"id": "1204", "name": "item-1204"}
+
+
+def test_csv_reports_source_lines_and_prevents_loss_on_export_and_load(client):
+    csv_text = 'id,note\r\n1,"first\r\nsecond"\r\n2\r\n3,x,extra\r\n,\r\n'
+    file = {"file_name": "batch.csv", "content_base64": base64.b64encode(csv_text.encode()).decode()}
+    resp = client.post("/internal/v1/parse/detect", headers=H, json={**file, "limit": 1})
+    assert resp.status_code == 200, resp.text
+    frame = resp.json()["parse"]
+    assert frame["rows"] == [["1", "first\r\nsecond"]]
+    assert frame["row_count"] == 4 and frame["width_error_count"] == 2
+    assert frame["width_errors"] == [{"line": 4, "actual": 1, "expected": 2},
+                                     {"line": 5, "actual": 3, "expected": 2}]
+    for route, extra in [("export", {"output_format": "csv"}), ("load", {"datasource": "erp", "table": "batch"})]:
+        reply = client.post("/internal/v1/parse/" + route, headers=H, json={**file, **extra})
+        assert reply.status_code == 422 and "parse.csv_width" in reply.text
+
+
+def test_csv_unterminated_quote_reports_record_start():
+    with pytest.raises(builtin.ParseError, match="第 3 行") as exc:
+        builtin.parse("csv", 'id,note\n1,ok\n2,"open\nnew line', {"delimiter": ","})
+    assert exc.value.code == "parse.csv_syntax"

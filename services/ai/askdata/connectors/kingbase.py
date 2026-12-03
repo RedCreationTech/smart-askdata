@@ -1,8 +1,8 @@
 """金仓 KingbaseES 连接器: V8 默认兼容 PostgreSQL 网络协议, 连接复用 psycopg2。
 
 -- 与 PostgreSQL 的实际差异 (已在 V8R3 实测) --
-1. 无 pg_roles / pg_class 等 PG 系统目录 (系统视图为 sys_*), 连接探测与元数据采集改走
-   sys_roles + information_schema;
+1. 无 pg_roles / pg_class 等 PG 系统目录 (系统视图为 sys_*), 元数据采集使用
+   sys_roles、information_schema 及 sys_catalog 注释目录;
 2. 元数据 schema 名返回大写 (PUBLIC), 表/列名保留建表时大小写 (实例默认 case-insensitive);
 3. statement_timeout / default_transaction_read_only 可用, 只读连接与 PG 一致。
 """
@@ -15,21 +15,27 @@ from askdata.connectors.base import (ConnectorSpec, apply_fk_keys, infer_fks, js
 SYS_SCHEMAS = "'information_schema','sys_catalog','sysaudit','sysmac','syslogical','sys'"
 
 KES_TABLES = f"""
-SELECT table_schema, table_name, CASE WHEN UPPER(table_type) = 'VIEW' THEN 'view' ELSE 'table' END, NULL, NULL
-FROM information_schema.tables
-WHERE LOWER(table_schema) NOT IN ({SYS_SCHEMAS}) AND table_schema NOT LIKE 'pg\\_%'
+SELECT t.table_schema, t.table_name, CASE WHEN UPPER(t.table_type) = 'VIEW' THEN 'view' ELSE 'table' END,
+       sys_catalog.obj_description(c.oid, 'sys_class'), NULL
+FROM information_schema.tables t
+LEFT JOIN sys_catalog.sys_namespace n ON n.nspname = t.table_schema
+LEFT JOIN sys_catalog.sys_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
+WHERE LOWER(t.table_schema) NOT IN ({SYS_SCHEMAS}) AND t.table_schema NOT LIKE 'pg\\_%'
 ORDER BY 1, 2"""
 
 KES_COLUMNS = f"""
-SELECT table_schema, table_name, column_name, ordinal_position,
-       CASE WHEN LOWER(data_type) = 'character varying' AND character_maximum_length IS NOT NULL
-                 THEN 'varchar(' || character_maximum_length || ')'
-            WHEN LOWER(data_type) IN ('numeric','decimal') AND numeric_precision IS NOT NULL
-                 THEN 'numeric(' || numeric_precision || ',' || COALESCE(numeric_scale, 0) || ')'
-            ELSE LOWER(data_type) END,
-       CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END, NULL
-FROM information_schema.columns
-WHERE LOWER(table_schema) NOT IN ({SYS_SCHEMAS})
+SELECT t.table_schema, t.table_name, t.column_name, t.ordinal_position,
+       CASE WHEN LOWER(t.data_type) = 'character varying' AND t.character_maximum_length IS NOT NULL
+                 THEN 'varchar(' || t.character_maximum_length || ')'
+            WHEN LOWER(t.data_type) IN ('numeric','decimal') AND t.numeric_precision IS NOT NULL
+                 THEN 'numeric(' || t.numeric_precision || ',' || COALESCE(t.numeric_scale, 0) || ')'
+            ELSE LOWER(t.data_type) END,
+       CASE WHEN t.is_nullable = 'YES' THEN 1 ELSE 0 END, sys_catalog.col_description(c.oid, a.attnum)
+FROM information_schema.columns t
+LEFT JOIN sys_catalog.sys_namespace n ON n.nspname = t.table_schema
+LEFT JOIN sys_catalog.sys_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
+LEFT JOIN sys_catalog.sys_attribute a ON a.attrelid = c.oid AND a.attname = t.column_name AND a.attnum > 0
+WHERE LOWER(t.table_schema) NOT IN ({SYS_SCHEMAS})
 ORDER BY 1, 2, 4"""
 
 KES_KEYS = f"""
@@ -40,18 +46,26 @@ JOIN information_schema.key_column_usage kcu
 WHERE tc.constraint_type = 'PRIMARY KEY' AND LOWER(tc.table_schema) NOT IN ({SYS_SCHEMAS})
 UNION ALL
 SELECT 'f', tc.table_schema, tc.table_name, kcu.column_name,
-       ccu.table_schema, ccu.table_name, ccu.column_name
+       target.table_schema, target.table_name, target.column_name
 FROM information_schema.table_constraints tc
 JOIN information_schema.key_column_usage kcu
-  ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
-JOIN information_schema.constraint_column_usage ccu
-  ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+  ON kcu.constraint_catalog = tc.constraint_catalog AND kcu.constraint_name = tc.constraint_name
+ AND kcu.constraint_schema = tc.constraint_schema AND kcu.table_schema = tc.table_schema
+ AND kcu.table_name = tc.table_name
+JOIN information_schema.referential_constraints ref
+  ON ref.constraint_catalog = tc.constraint_catalog AND ref.constraint_schema = tc.constraint_schema
+ AND ref.constraint_name = tc.constraint_name
+JOIN information_schema.key_column_usage target
+  ON target.constraint_catalog = ref.unique_constraint_catalog
+ AND target.constraint_schema = ref.unique_constraint_schema
+ AND target.constraint_name = ref.unique_constraint_name
+ AND target.ordinal_position = kcu.position_in_unique_constraint
 WHERE tc.constraint_type = 'FOREIGN KEY' AND LOWER(tc.table_schema) NOT IN ({SYS_SCHEMAS})"""
 
 
 def probe(conn, cfg: dict):
     with conn.cursor() as cur:
-        cur.execute("SHOW server_version")
+        cur.execute("SELECT version()")
         version = cur.fetchone()[0]
         superuser = False
         try:

@@ -5,6 +5,23 @@ from askdata.federation import sql as fsql
 from askdata.federation.engine import _secure_mapping
 
 
+def test_pagination_sorts_before_limit_and_keeps_identifiers_quoted():
+    con = duckdb.connect(":memory:")
+    try:
+        con.execute('CREATE TABLE records (id INTEGER, "odd\"\"name" INTEGER)')
+        con.execute('INSERT INTO records VALUES (1, 10), (2, 20), (3, 30), (4, 40)')
+        sql = fsql.wrap_limit('SELECT id, "odd\"\"name" FROM records', 2, 1, 'odd"name', "desc")
+        assert con.execute(sql).fetchall() == [(3, 30), (2, 20), (1, 10)]
+        with pytest.raises(fsql.FederationError) as error:
+            fsql.wrap_limit("SELECT id FROM records", 2, 1)
+        assert error.value.code == "federation.sort_required"
+        with pytest.raises(fsql.FederationError):
+            fsql.wrap_limit("SELECT id FROM records", 2, 0, "id", "desc; DROP TABLE records")
+        assert con.execute("SELECT count(*) FROM records").fetchone()[0] == 4
+    finally:
+        con.close()
+
+
 def test_federation_sql_rejects_unqualified_tables_and_writes():
     with pytest.raises(fsql.FederationError) as exc:
         fsql.parse("select * from orders")
@@ -71,3 +88,23 @@ def test_secure_mapping_fails_closed_when_required_row_policy_table_is_absent():
         assert exc.value.code == "federation.policy_unresolved"
     finally:
         con.close()
+
+
+def test_timeout_covers_source_attachment_and_does_not_fallback(monkeypatch):
+    import time
+    from askdata.compiler.execute import Connections
+    from askdata.federation import engine
+
+    def slow_attach(*_args):
+        time.sleep(0.7)
+        raise RuntimeError("source unavailable")
+
+    def unexpected_fallback(*_args):
+        raise AssertionError("超时后不能继续抽取")
+
+    monkeypatch.setattr(engine, "_attach", slow_attach)
+    monkeypatch.setattr(engine, "_materialize", unexpected_fallback)
+    with pytest.raises(fsql.FederationError) as exc:
+        engine.query(Connections(config={"erp": {"type": "postgresql"}}),
+                     "select * from erp.public.orders", ["erp"], timeout_ms=500)
+    assert exc.value.code == "federation.timeout"

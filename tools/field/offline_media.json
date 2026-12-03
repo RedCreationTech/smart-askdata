@@ -1,0 +1,22 @@
+{
+  "llama-b12939-bin-win-cpu-x64.zip": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12939/llama-b12939-bin-win-cpu-x64.zip",
+    "bytes": 25586205,
+    "sha256": "68a6b1fa1c3ed2ee6e0944fb2b377b6f751c6f6942d45d12ba186773332978be"
+  },
+  "VSCodium-win32-x64-1.143.17232.zip": {
+    "url": "https://github.com/VSCodium/vscodium/releases/download/1.143.17232/VSCodium-win32-x64-1.143.17232.zip",
+    "bytes": 231406156,
+    "sha256": "a1090868af8ac0ac04c22d79fdd02246fa115a78daf38a741d8db06df1753c1d"
+  },
+  "wsl.3.0.5.0.x64.msi": {
+    "url": "https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.x64.msi",
+    "bytes": 367788032,
+    "sha256": "2313efc5873e3f8552f42e77f950fabd913c0289078fa89d2100f3421a525eaa"
+  },
+  "Docker Desktop Installer.exe": {
+    "url": "https://desktop.docker.com/win/main/amd64/247714/Docker%20Desktop%20Installer.exe",
+    "bytes": 603889584,
+    "sha256": "a0b3689ecab384bd17db0d34c1ae4c9ff84e3923a309473d42e1d4c7b930a492"
+  }
+}

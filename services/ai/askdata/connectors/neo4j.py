@@ -78,8 +78,12 @@ def open(cfg: dict, timeout_ms: int, writable: bool = False) -> Neo4jConn:
     uri = cfg.get("uri") or f"bolt://{cfg.get('host', 'localhost')}:{int(cfg.get('port', 7687))}"
     driver = GraphDatabase.driver(uri, auth=(cfg.get("user", "neo4j"), cfg.get("password", "")),
                                   connection_timeout=10)
-    driver.verify_connectivity()
-    session = driver.session()
+    try:
+        driver.verify_connectivity()
+        session = driver.session(database=cfg.get("database") or None)
+    except Exception:
+        driver.close()
+        raise
     return Neo4jConn(driver, session)
 
 
@@ -211,20 +215,23 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
     return out
 
 
-def sample(conn, cfg: dict, schema: Optional[str], table: str, limit: int) -> dict:
+def sample(conn, cfg: dict, schema: Optional[str], table: str, limit: int,
+           offset: int = 0, order_by: Optional[list[str]] = None) -> dict:
     limit = max(1, min(int(limit), 100))
+    offset = max(0, min(int(offset), 1_000_000))
     if table.startswith("edge_") or table.startswith(":"):
         rt = table[len("edge_"):] if table.startswith("edge_") else table[1:]
         head = ["rel_id", "start_id", "end_id", "start_label", "end_label"]
         cypher = (f"MATCH (a)-[r:{_ident(rt)}]->(b) RETURN elementId(r), elementId(a), elementId(b), "
-                  f"labels(a)[0], labels(b)[0], properties(r) AS p LIMIT {limit}")
+                  f"labels(a)[0], labels(b)[0], properties(r) AS p ORDER BY elementId(r) SKIP {offset} LIMIT {limit + 1}")
     else:
         head = ["node_id", "labels"]
         cypher = (f"MATCH (n:{_ident(table)}) RETURN elementId(n), labels(n), properties(n) AS p "
-                  f"LIMIT {limit}")
+                  f"ORDER BY elementId(n) SKIP {offset} LIMIT {limit + 1}")
     with conn.cursor() as cur:
         cur.execute(cypher)
-        recs = [list(r) for r in cur.fetchall()]
+        all_recs = [list(r) for r in cur.fetchall()]
+        recs = all_recs[:limit]
     names: list[str] = list(head)
     for r in recs:
         for k in (r[-1] or {}):
@@ -232,7 +239,8 @@ def sample(conn, cfg: dict, schema: Optional[str], table: str, limit: int) -> di
                 names.append(k)
     rows = [[json_value(v) for v in r[:-1]] + [json_value((r[-1] or {}).get(k)) for k in names[len(head):]]
             for r in recs]
-    return {"columns": names, "rows": rows, "sql": cypher}
+    return {"columns": names, "rows": rows, "sql": cypher, "offset": offset, "limit": limit,
+            "sort_keys": [head[0]], "pageable": True, "has_more": len(all_recs) > limit}
 
 
 spec = ConnectorSpec(type="neo4j", label="Neo4j 图数据库", default_port=7687,

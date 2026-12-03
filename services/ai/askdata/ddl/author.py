@@ -58,11 +58,13 @@ def draft(llm, intent: Optional[str] = None, sample: Optional[dict] = None,
     for attempt in range(1, max_attempts + 1):
         prompt = user if last_err is None else f"{user}\n上一次输出不合法: {last_err}。请修正后重新输出完整 JSON。"
         # 单表 IR 通常只有数百 token；限制输出可避免本地模型在 JSON 模式下长时间续写空白/冗余内容。
-        obj, usage = llm.complete_json(SYSTEM, prompt, max_tokens=512)
+        obj, usage = llm.complete_json(SYSTEM, prompt, max_tokens=1536)
         usages.append(usage)
         try:
             spec = ir.parse(obj)
-            return spec, {"attempts": attempt, "usage": usages, "model": llm.model}
+            if table and spec.table != table or schema and spec.schema != schema:
+                raise ir.DdlError("ddl.target_mismatch", "必须原样使用页面指定的表名和 schema")
+            return spec, {"source": "intent", "attempts": attempt, "usage": usages, "model": llm.model}
         except ir.DdlError as e:
             last_err = e.message
     raise ir.DdlError("ddl.llm_invalid", f"模型输出连续 {max_attempts} 次不合法: {last_err}")

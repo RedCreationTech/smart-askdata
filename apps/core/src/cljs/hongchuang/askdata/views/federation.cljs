@@ -51,7 +51,8 @@
      [:> ui/Space {:wrap true :size 8 :class "fed-result-meta"}
       [:> ui/Tag {:color "blue"} (str (or row_count (count rows)) " 行 · " (or elapsed_ms 0) " ms")]
       (when truncated [:> ui/Tag {:color "orange"} "已截断"])
-      (map-indexed (fn [i s] ^{:key i} [:> ui/Tag {} (str (:code s) " · " (mode-label (:mode s)))])
+      (map-indexed (fn [i s] ^{:key i} [:> ui/Tag {} (str (:code s) " · " (mode-label (:mode s)) " · "
+                                      (str/join "、" (map #(str (:schema %) "." (:table %)) (:tables s))))])
                    sources)]
      (map-indexed (fn [i w] ^{:key i} [:> ui/Alert {:type "warning" :showIcon true :class "page-alert" :title w}])
                   warnings)
@@ -199,6 +200,27 @@
                                           :onConfirm #(rf/dispatch [::f/delete (:id v)])}
                         [:> ui/Button {:size "small" :danger true :icon (ui/i :delete)} "删除"]])])))}])}])
 
+(defn- delta-rows [before after]
+  (let [remaining (frequencies before)]
+    (second
+      (reduce (fn [[counts rows] row]
+                (if (pos? (get counts row 0))
+                  [(update counts row dec) rows]
+                  [counts (conj rows row)]))
+              [remaining []] after))))
+
+(defn- comparison [previous result]
+  (when previous
+    (let [added (delta-rows (:rows previous) (:rows result))
+          removed (delta-rows (:rows result) (:rows previous))]
+      [:div.fed-compare
+       [:h4 (str "同参数复查 · 新增 " (count added) " 行，移出 " (count removed) " 行")]
+       (when (or (:truncated previous) (:truncated result))
+         [:> ui/Text {:type "warning"} "结果有截断，比较范围仅含两次返回的行。"])
+       (for [[title rows] [["本次新增" added] ["上次有、本次移出" removed]] :when (seq rows)]
+         ^{:key title} [:div [:b title] [result-table {:columns (:columns result) :rows (take 10 rows)}]
+                        (when (> (count rows) 10) [:small "仅展示前 10 行"])])])))
+
 (defn- query-modal [q]
   (when q
     (let [{:keys [view params result error running?]} q]
@@ -212,13 +234,14 @@
              ^{:key p}
              [:div.fed-field
               [:> ui/Text {:type "secondary"} (str "参数 $" p)]
-              [:> ui/Input {:value (get params p "") :placeholder p
+              [:> ui/Input {:value (get params p "") :disabled running? :placeholder p
                             :onChange #(sync! [::f/query-param p (value %)])}]])])
         [:div
          [:> ui/Button {:type "primary" :loading (boolean running?)
                         :onClick #(rf/dispatch [::f/run-query])} "执行"]]
         (when error [:> ui/Alert {:type "error" :showIcon true :title error}])
-        [result-block result]]])))
+        [result-block result]
+        [comparison (:previous q) result]]])))
 
 (defn page []
   (let [{:keys [items loading? error editor publishing published]} @(rf/subscribe [::f/state])

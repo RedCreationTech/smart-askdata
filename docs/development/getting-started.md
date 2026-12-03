@@ -17,7 +17,7 @@ tools/nrepl_eval.py 终端里的极简 nREPL 客户端
 
 ## 依赖
 
-JDK 21+, Clojure CLI, Node 20+, Python 3.10+, PostgreSQL 15+ (元数据库 + Demo ERP), MySQL 8 / MariaDB 10.6+ (Demo MES)。
+JDK 21+, Clojure CLI, Node 20+, Python 3.10+, PostgreSQL 15+ (元数据库 + Demo ERP), MySQL 8 (Demo MES)。
 
 ## 0. 一键在本机运行 (先看效果)
 
@@ -31,12 +31,13 @@ tools/local/down.sh                              # 停止 (数据保留);  --kee
 
 macOS 上也可以在访达里双击 `tools/local/start.command` / `stop.command` (在 “终端” 里运行上面两个脚本)。
 
-脚本依次: 检查环境 → 生成 Demo 数据 → 用 Docker 启动 PostgreSQL 16 + pgvector (127.0.0.1:55432) 与 MariaDB 11.4 (127.0.0.1:53306),
+脚本依次: 检查环境 → 生成 Demo 数据 → 用 Docker 启动 PostgreSQL 16 + pgvector (127.0.0.1:55432) 与 MySQL 8.4 (127.0.0.1:53306),
 建库、导入 Demo ERP / MES 数据、建只读账号 `askdata_ro` → 建 `services/ai/.venv` 并安装依赖 → 启动 AI Plane (127.0.0.1:8100) →
 编译前端 → 启动 Core (http://localhost:3000, 进程内 nREPL 127.0.0.1:7001), 导入 Demo 语义模型与账号 → 打开浏览器。重复运行是安全的 (已有的数据不覆盖)。
 
 - 端口被占用时换一个: `CORE_PORT=3001 AI_PORT=8101 tools/local/up.sh` (全部可调项见 `tools/local/env.sh`)。
 - 不用 Docker: `USE_DOCKER=0 PG_PORT=5432 PG_SUPER_PASSWORD=... MYSQL_PORT=3306 MYSQL_ROOT_PASSWORD=... tools/local/up.sh` 使用本机已有的 PostgreSQL / MySQL (需要 psql / mysql 客户端; 没有 pgvector 时向量改用内存索引)。
+- 原演示环境的 MariaDB 卷 `askdata-local_mysqldata` 不会被 MySQL 复用或删除。新 MySQL 使用 `askdata-local_mysql8data` 并重新导入 Demo 数据；旧卷中自行添加的数据不会自动迁移，需先备份并通过 SQL 导出/导入迁移。
 - 访问不了 Hugging Face 时自动用 hf-mirror.com 下载向量模型; 向量模型装不上 (如较旧的 macOS 没有 onnxruntime) 时自动关闭向量召回, 其余功能不受影响。
 - 日志在 `tools/local/.run/` (core.log、ai.log、cljs.log)。拉取镜像失败时, 在 OrbStack / Docker Desktop 里配置镜像加速后重试。
 - 这是开发模式 (dev 配置、默认密钥), 只监听 127.0.0.1, 不要直接用于生产。

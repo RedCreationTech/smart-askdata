@@ -142,6 +142,7 @@
                   [:keyword {:optional true} [:maybe :string]]
                   [:limit {:optional true} [:maybe :int]]])
 (def GraphNeighbors [:map
+                     [:rel_type {:optional true} :string]
                      [:datasource :string]
                      [:node_id :string]
                      [:depth {:optional true} [:maybe :int]]
@@ -198,7 +199,8 @@
                 [:name {:optional true} [:maybe :string]]
                 [:description {:optional true} [:maybe :string]]
                 [:max_rows {:optional true} [:maybe :int]]
-                [:timeout_ms {:optional true} [:maybe :int]]])
+                [:timeout_ms {:optional true} [:maybe :int]]
+                [:method {:optional true} [:maybe :string]]])
 
 (defn api-routes [opts]
   (let [h (fn [f] (fn [req] (f opts req)))]
@@ -271,6 +273,11 @@
                                   [:params {:optional true} [:maybe AnyMap]]
                                   [:limit {:optional true} [:maybe :int]]]}
                :handler (h #'sm/execute-ontology-action)}}]
+      ["/semantic/ontology/actions/:ref/preview"
+       {:post {:parameters {:body [:map
+                                  [:params {:optional true} [:maybe AnyMap]]
+                                  [:limit {:optional true} [:maybe :int]]]}
+               :handler (h #'sm/preview-ontology-action)}}]
       ["/semantic/structure" {:get {:handler (h #'sm/structure)}}]
       ["/admin/users" {:get {:handler (h #'adc/users)}
                        :post {:parameters {:body AnyMap} :handler (h #'adc/save-user)}}]
@@ -394,6 +401,8 @@
       ["/datasources/:id/tables" {:get {:handler (h #'dsc/tables)}}]
       ["/datasources/:id/parse/load" {:post {:parameters {:body ParseLoad} :handler (h #'dsc/parse-load)}}]
       ;; 多模态解析 (06 §5, 指标 2): 识别 / 生成代码 / 沙箱运行 不绑定数据源
+      ["/parse/documents/:id/excerpt" {:get {:handler (h #'dsc/parse-excerpt)}}]
+      ["/parse/documents/:id/original" {:get {:handler (h #'dsc/parse-original)}}]
       ["/parse/detect" {:post {:parameters {:body ParseInput} :handler (h #'dsc/parse-detect)}}]
       ["/parse/codegen" {:post {:parameters {:body ParseCodegen} :handler (h #'dsc/parse-codegen)}}]
       ["/parse/run" {:post {:parameters {:body ParseRun} :handler (h #'dsc/parse-run)}}]
@@ -431,6 +440,14 @@
                                          :handler (h #'plc/save-schedule)}
                                    :delete {:handler (h #'plc/delete-schedule)}}]
       ["/pipelines/:id/publish" {:post {:parameters {:body PublishIn} :handler (h #'plc/publish)}}]
+      ["/assets/lineage/:kind/:id" {:get {:handler (h #'plc/lineage-detail)}}]
+      ["/assets/lineage/:kind/:id/records" {:post {:parameters {:body [:map [:step :string] [:revision :int]
+                                                                             [:params {:optional true} AnyMap]]}
+                                                 :handler (h #'plc/lineage-records)}}]
+      ["/assets" {:get {:handler (h #'plc/assets)}}]
+      ["/published/:slug/docs" {:get {:handler (h #'plc/account-docs)}}]
+      ["/published/:slug/call" {:get {:handler (h #'plc/account-api)}
+                                :post {:parameters {:body [:maybe AnyMap]} :handler (h #'plc/account-api)}}]
       ["/data-apis" {:get {:handler (h #'plc/list-apis)}}]
       ["/data-apis/:id" {:get {:handler (h #'plc/get-api)}
                          :patch {:parameters {:body [:map [:status [:enum "published" "disabled"]]]}
@@ -440,6 +457,7 @@
      ["/internal/v1/dm" {:no-doc true}
       ["/open" {:post {:parameters {:body AnyMap} :handler (h #'ic/open)}}]
       ["/query" {:post {:parameters {:body AnyMap} :handler (h #'ic/query)}}]
+      ["/foreign-keys" {:post {:parameters {:body AnyMap} :handler (h #'ic/foreign-keys)}}]
       ["/execute" {:post {:parameters {:body AnyMap} :handler (h #'ic/execute)}}]
       ["/commit" {:post {:parameters {:body AnyMap} :handler (h #'ic/commit)}}]
       ["/rollback" {:post {:parameters {:body AnyMap} :handler (h #'ic/rollback)}}]

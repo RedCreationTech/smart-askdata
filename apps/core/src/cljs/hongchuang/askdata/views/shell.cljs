@@ -9,6 +9,8 @@
    [hongchuang.askdata.ui :as ui]
    [hongchuang.askdata.views.admin :as admin]
    [hongchuang.askdata.views.ask :as ask]
+   [hongchuang.askdata.views.assets :as assets]
+   [hongchuang.askdata.views.lineage :as lineage]
    [hongchuang.askdata.views.datasets :as datasets]
    [hongchuang.askdata.views.ddl :as ddl]
    [hongchuang.askdata.views.evaluation :as evaluation]
@@ -65,6 +67,8 @@
   {:ask {:label "治理成果问答" :icon :ask}
    :sources {:label "数据源" :icon :source :group "数据接入"}
    :ddl {:label "智能建库建表" :icon :build :group "数据接入"}
+   :asset-lineage {:label "上下游追溯" :icon :database :group "数据治理"}
+   :assets {:label "资产目录" :icon :database :group "数据治理"}
    :parse {:label "多模态解析" :icon :file :group "数据接入"}
    :federation {:label "多源逻辑视图" :icon :link :group "数据治理"}
    :guide {:label "跨源可视向导" :icon :swap :group "数据治理"}
@@ -86,7 +90,7 @@
 (defn- menu-items [perms]
   (let [item (fn [k] {:key (name k) :icon (ui/i (get-in pages [k :icon])) :label (get-in pages [k :label])})
         access-pages (filter #(router/allowed? perms %) [:sources :parse :ddl])
-        governance-pages (filter #(router/allowed? perms %) [:pipelines :federation :guide])
+        governance-pages (filter #(router/allowed? perms %) [:assets :pipelines :federation :guide])
         ontology-pages (filter #(router/allowed? perms %) [:ontology :datasets :graph :graphmine :releases])
         result-pages (filter #(router/allowed? perms %) [:ask :eval])
         admin-pages (filter #(router/allowed? perms %) [:users :policies :audit])
@@ -117,6 +121,7 @@
   (case name
     :metric (if (= "new" (:ref params)) "新建指标" "指标详情")
     :source "数据源详情"
+    :pipeline "治理编排详情"
     (get-in pages [name :label] "智能问数")))
 
 (defn header []
@@ -132,6 +137,14 @@
                                           true (conj {:title (page-title route)})))}]
      [:span.grow]
      [:> ui/Space {:size 16}
+      (when (contains? #{:parse :sources :pipelines :pipeline :assets :graphmine} (:name route))
+        [:button.screen-measure-link {:type "button"
+                                      :on-click #(let [url (js/URL. (.-href js/location))]
+                                                   (.set (.-searchParams url) "screenTime" "1")
+                                                   (if (= (.-href url) (.-href js/location))
+                                                     (.reload js/location)
+                                                     (.assign js/location (.-href url))))}
+         "测量本页首屏"])
       (when active
         [:> ui/Tooltip {:title "问数当前使用的语义模型版本"}
          [:> ui/Tag {:icon (ui/i :release) :color "processing" :class "release-tag"
@@ -167,7 +180,9 @@
          (= name :parse) [parse/page]
          (= name :federation) [federation/page]
          (= name :guide) [guide/page]
-         (= name :pipelines) [pipelines/page]         (= name :graphmine) [graphmine/page]
+         (= name :assets) [assets/page]
+         (= name :asset-lineage) [lineage/page]
+         (#{:pipelines :pipeline} name) [pipelines/page]         (= name :graphmine) [graphmine/page]
          (= name :kb) [kb/kb-page]
          (= name :datasets) [datasets/datasets-page]
          (= name :ontology) [ontology/page]

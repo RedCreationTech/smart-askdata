@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智治引擎 · Windows 现场操作清单</title>
+<style>
+*{box-sizing:border-box} html{scroll-behavior:smooth} body{margin:0;color:#182f39;background:#edf1f1;font:16px/1.65 "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:950px;margin:28px auto;padding:0 16px} .sheet{background:white;margin:0 0 18px;padding:36px 44px 32px;border:1px solid #cbd7d7;border-radius:6px}
+h1,h2,h3{line-height:1.35;color:#123b43} h1{font-size:31px;margin:0 0 12px} h2{font-size:25px;margin:0 0 14px} h3{font-size:18px;margin:18px 0 6px}
+p{margin:6px 0 11px} ul,ol{margin:6px 0 12px;padding-left:1.6em} li{margin:4px 0} code,pre{font-family:Consolas,"Microsoft YaHei",monospace;font-size:.94em} code{overflow-wrap:anywhere} pre{margin:8px 0;padding:11px 14px;background:#f1f5f5;border-left:3px solid #45757a;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:14px 0} a{color:#075b69;text-underline-offset:3px} .note{background:#f3f7f5;border-left:3px solid #258078;padding:9px 13px;margin:10px 0}.notice{background:#fff7e8;border-color:#a46117}
+table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:.94em;line-height:1.5} th,td{padding:8px 9px;text-align:left;vertical-align:top;border:1px solid #d1dbdc;overflow-wrap:anywhere} th{background:#edf3f3;color:#213f43} .num{white-space:nowrap}.tick{display:block;padding-left:1.5em;text-indent:-1.5em;margin:6px 0}.tick input{width:15px;height:15px;vertical-align:middle;margin:0 5px 3px 0;accent-color:#187570} .small{font-size:.91em;color:#354e55}.line{border-bottom:1px dashed #71868a;display:inline-block;min-width:8em}
+@media(max-width:600px){main{padding:0 8px;margin:8px auto}.sheet{padding:20px 14px}h1{font-size:25px}th,td{padding:5px}.num{white-space:normal}}
+@page{size:A4;margin:13mm 15mm}
+@media print{html{scroll-behavior:auto}body{background:white;font-size:10pt;line-height:1.48;color:black}main{max-width:none;margin:0;padding:0}.sheet{box-shadow:none;border:0;border-radius:0;margin:0;padding:0;break-before:page}.sheet:first-child{break-before:auto}nav{display:none}h1{font-size:21pt}h2{font-size:17pt}h3{font-size:12pt;margin:11px 0 3px}p,ul,ol{margin:4px 0 7px}th,td{padding:4px 6px}pre,.note{padding:6px 8px}table{margin:5px 0 9px}tr,.note,pre{break-inside:avoid}h3{break-after:avoid}.tick input{width:11px;height:11px}a{color:black}}
+</style>
+</head>
+<body><main>
+<section class="sheet" id="setup">
+<h1>智治引擎 · Windows 现场操作清单</h1>
+<p>在目标 Windows 电脑上按下表顺序操作。请先保留首次离线安装证据，再测性能，最后开五库做页面演示。可用 Edge 离线打开本页，按 <kbd>Ctrl+P</kbd> 打印勾选。</p>
+<nav aria-label="清单目录"><a href="#setup">介质与解压</a><a href="#cold">断网首装与 F21–F22</a><a href="#performance">P1–P4</a><a href="#live">五库与模型</a><a href="#handover">交证与复测</a></nav>
+<table><thead><tr><th>顺序</th><th>在 FieldQA 根目录运行</th><th>进入下一步的标志</th></tr></thead><tbody>
+<tr><td>1</td><td>解压两卷 → <b>Verify.cmd</b></td><td>两个 ZIP 哈希相符、五个 TAR 在位、主包文件校验通过</td></tr>
+<tr><td>2</td><td>断网 → <b>Prepare.cmd</b></td><td>WSL 与 Docker 安装就绪。若提示重启，断网重启后再运行 Prepare</td></tr>
+<tr><td>3</td><td><b>OfflineTest.cmd</b></td><td>看到“断网启动与本机推理复测通过”；立即归档本轮目录</td></tr>
+<tr><td>4</td><td><b>Test.cmd</b></td><td>看到“复测完成”；核对 P1–P4，并另存本轮目录</td></tr>
+<tr><td>5</td><td><b>Start.cmd</b> → <b>Sources.cmd</b></td><td>保持 Start 窗口打开。五库查询和本地模型就绪，开始页面演示</td></tr>
+<tr><td>6</td><td>按需 <b>Assistant.cmd</b> → 收证 → <b>Stop.cmd</b></td><td>关闭编辑器，在 Start 窗口按 Ctrl+C，待它退出再运行 Stop</td></tr>
+</tbody></table>
+<h3>核对介质，解压到同一个父目录</h3>
+<label class="tick"><input type="checkbox">准备 Windows 11 x64、已启用硬件虚拟化、系统 Edge，以及可安装系统组件的管理员账号。建议至少 16 GB 内存、30 GB 可用磁盘；确认 Docker 数据盘也有空间。</label>
+<label class="tick"><input type="checkbox">把 <b>智治引擎-Windows-x64-离线冻结版.zip</b>、<b>智治引擎-Windows-x64-五库数据源.zip</b> 和各自的 <code>.zip.sha256</code> 放在同一文件夹。在该文件夹打开 PowerShell，以下命令会显示并核对两卷 SHA-256。</label>
+<pre>$names = '智治引擎-Windows-x64-离线冻结版.zip','智治引擎-Windows-x64-五库数据源.zip'
+foreach ($n in $names) {
+  $expected = ((Get-Content -LiteralPath "$n.sha256" -Encoding UTF8 -ErrorAction Stop -TotalCount 1) -split '\s+')[0]
+  $actual = (Get-FileHash -LiteralPath $n -Algorithm SHA256 -ErrorAction Stop).Hash
+  if ($actual -ne $expected) { throw "校验失败，请重新复制 $n" }
+  "$n  $actual"
+}</pre>
+<label class="tick"><input type="checkbox">选择一个新的短路径父目录，例如 <code>C:\FieldEval</code>。两个 ZIP 均自带顶层 <code>FieldQA</code>。在上一步的 PowerShell 中运行下面命令，将两卷解压到同一处。</label>
+<pre>$dest = 'C:\FieldEval'
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+foreach ($n in $names) {
+  tar.exe -xf "$n" -C "$dest"
+  if ($LASTEXITCODE -ne 0) { throw "解压失败 $n" }
+}
+Set-Location "$dest\FieldQA"</pre>
+<p>现场应看到 <code>Verify.cmd</code>、<code>pg-amd64.tar</code>、<code>neo-amd64.tar</code> 与 <code>offline\databases\{mysql,dm8,kingbase}.tar</code>（三个文件）。双击 <b>Verify.cmd</b>，保存“交付文件 SHA-256 全部匹配”的截图。补充卷的三个 TAR 还会在 Sources 启动时逐个校验。</p>
+</section>
+<section class="sheet" id="cold">
+<h2>断网首装与本地推理 · F21–F22</h2>
+<div class="note notice"><strong>洁净机首次打开的业务脚本应是 OfflineTest.cmd。</strong> Start.cmd 和 Test.cmd 都会安装助手。提前运行会改变首装状态。F21 移植在另一台 Windows 或可识别的洁净快照上取证，写下机器编号或快照名称。</div>
+<ol>
+<li>关闭 Wi-Fi、拔掉有线网络，退出 VPN。记录 Windows 版本、CPU、内存和网络状态截图。保持本机回环和 WSL/Docker 可用。</li>
+<li>双击 <b>Prepare.cmd</b>，允许提权并依提示完成包内 WSL 与 Docker Desktop 的安装。出现重启提示或返回码 <code>3010</code>，重启后确认仍已断网，再运行 Prepare。保存 <code>run\prerequisites.log</code>。</li>
+<li>需要操作系统冷启动证据时，从断网重启开始录像，记录登录时间。确认本套件的启动窗口已关闭。双击 <b>OfflineTest.cmd</b>，保留终端与自动打开的编辑器，等待脚本自行结束。首次会装载两千万行数据。</li>
+<li>记录终端显示的 <code>run\年月日-时分秒-微秒</code> 目录。下表中的文件均位于这一轮目录。先复制整个时间戳目录，再运行其他脚本。</li>
+</ol>
+<table><thead><tr><th>检查项</th><th>通过条件</th><th>保留证据</th></tr></thead><tbody>
+<tr><td><b>冷启动与首次移植条件</b></td><td><code>baseline_containers_already_running=[]</code>。洁净首装应同时看到 <code>extension_preexisted=false</code>、<code>prior_local_state=false</code>。对照机器指纹和快照记录。</td><td><code>cold-start.json</code>、<code>startup.json</code>、安装或重启录像。启动耗时包含介质校验和本次数据库准备。</td></tr>
+<tr><td><b>F21</b><br>助手移植、改题、执行与写库</td><td>在编辑器宿主中实际激活 <code>zhizhi.offline-parser</code>。两次生成使用不同的分隔符和列名，分别输出 <code>lot,qty</code> 与 <code>batch,qty</code>。每份沙箱结果均写入目标表，独立 SQL 回读各 2 行，与本轮输入逐值相符。</td><td><code>extension-install.log</code>、<code>extension-host.log</code>、<code>extension-host.json</code>（<code>activated=true</code>）、<code>assistant.json</code>、<code>parser-0.py</code>、<code>parser-1.py</code>、<code>F21-F22.json</code> 中的 <code>samples</code>（表、SQL、实际行）。</td></tr>
+<tr><td><b>F22</b><br>断网启动、本地模型与建表</td><td>模型为 <code>qwen2.5-coder-3b-field</code>，端点为 <code>http://127.0.0.1:19111/v1</code>。自然语言生成 DDL 并执行，数据库回读 <code>batch_id varchar(20)</code> 主键、<code>qty integer NOT NULL</code>。<code>F21-F22.json</code> 与 <code>offline-result.json</code> 均为 <code>passed=true</code>，后者 <code>errors=[]</code>。</td><td><code>model.log</code>、<code>ai.log</code>、<code>core.log</code>、<code>F21-F22.json</code> 中的 <code>model_receipt</code>、<code>ddl</code>、<code>schema_readback</code>、<code>pk</code>，以及 <code>network.jsonl</code>、<code>offline-result.json</code>。</td></tr>
+</tbody></table>
+<p><b>核对断网证据。</b> 打开 <code>network.jsonl</code>，逐行可见采样时间。正式断网轮的 <code>active_physical</code> 与 <code>default_routes</code> 均应为空；已记录的产品进程 TCP 远端应为回环地址。该文件覆盖启动和模型用例期间的网卡、路由与连接采样。保留断网操作录像配合说明。</p>
+<p><b>重启复用。</b> 首装证据另存后，如需证明第二次断网可用，关闭编辑器，运行 <code>Stop.cmd</code>，重启并保持断网，再运行 <code>OfflineTest.cmd</code>。第二轮保留新的目录；已有安装及本机状态字段可为 true。</p>
+</section>
+<section class="sheet" id="performance">
+<h2>性能实测 · P1–P4</h2>
+<p>保持断网，待 OfflineTest 的业务进程退出，运行 <b>Test.cmd</b>。它会重新启动所需服务、运行模型用例，然后依次执行全表画像、三轮导入、治理编排、并发及六页首屏。开始前打开资源采样并记下时间，保持现场负载稳定。额外数据库装载、数据源重扫和页面演示放在本轮结束后。</p>
+<table><thead><tr><th>项目</th><th>打开本轮结果，逐项判定</th><th>留存及登记</th></tr></thead><tbody>
+<tr><td class="num"><b>P1</b><br>单任务</td><td><code>P1.json</code> 的 <code>passed=true</code>，<code>response.scope=full_table</code>，<code>row_count=20000000</code>、4 列。<code>record_id</code> 去重数 2000 万，<code>quality_flag=0</code> 有 2 万条。记录请求 <code>seconds</code> 与服务统计 <code>elapsed_ms</code>。</td><td>保存 <code>P1.json</code>、<code>run\data\test-20m\manifest.json</code>、终端中的七项库内核对值及画像结果录像。按资源要求另留任务管理器/性能监视器采样，标明采样时段、CPU 和内存峰值。</td></tr>
+<tr><td class="num"><b>P2</b><br>批量导入</td><td>三份结果均须 <code>passed=true</code>、<code>correct=true</code>。每轮新表 <code>inserted=profile_rows=30000</code>，独立回读 <code>rows=distinct_record_ids=30000</code>。逐轮核 <code>rows_per_minute ≥ 30000</code>；记录三轮及最慢一轮。</td><td><code>P2-1.json</code>、<code>P2-2.json</code>、<code>P2-3.json</code>、<code>run\data\test-30k\manifest.json</code>、页面导入录像。计时从发送文件内容到写库和治理回执返回；独立 SQL 回读在计时结束后进行。</td></tr>
+<tr><td class="num"><b>P3</b><br>在线与并发</td><td><code>P3.json</code> 的 <code>passed=true</code>，<code>unique_before=unique_after=400</code>、<code>background_identities=380</code>。客户端与服务端峰值均为 20；<code>tasks</code> 有 20 个起止区间，每项返回 3 万行。元库、源库死锁计数的前后差均为 0。</td><td>保留完整 <code>P3.json</code> 和本轮服务日志。登记 <code>server_peak_executing</code>、<code>task_and_heartbeat_seconds</code> 和两个死锁增量。</td></tr>
+<tr><td class="num"><b>P4</b><br>核心首屏</td><td><code>P4-browser.json</code> 的 <code>within_3s=true</code>、<code>functional=true</code>。登录、解析、数据源、编排、图关系、资产目录共六页，各有 10 次空 HTTP 缓存、10 次复用缓存。120 个业务就绪读数均须 ≤ 3000 ms。</td><td>保留 <code>P4-browser.json</code> 中的 <code>pages</code>、<code>warm</code>、<code>traces</code> 及 Edge 版本，连同本轮 PNG 和首屏录像。记录最慢页、缓存状态、轮次及毫秒数；超时原始轮一并归档。</td></tr>
+</tbody></table>
+<p>脚本还有 <code>flow.json</code> 与 <code>canvas\</code> 的治理结果。若终端报告某项失败，先保存该轮全部可用文件和报错画面，其他项目按各自回执登记。</p>
+<h3>在持续运行模式补录页面</h3>
+<ol>
+<li><b>P1</b>　Start 就绪后，进“数据源 → 现场赛容量样本”，搜索并点选 <code>volume_20m</code>，进入“全量数据画像”。录到“全表统计完成”、2000 万行、4 列及耗时。</li>
+<li><b>P2</b>　进“多模态解析”，上传 <code>run\data\test-30k\volume.csv</code>，点“识别格式”；目标选“现场赛容量样本”，schema 填 <code>field_bench</code>，填写新的英文表名，点“写入数据源”。录到目标表名、新增 3 万行和写入回执。</li>
+<li><b>P4</b>　登录页可在退出登录的浏览器窗口打开 <code>http://127.0.0.1:13111/?screenTime=1#/</code>。登录后切至五个业务页，分别点“测量本页首屏”，录下页面名称和毫秒读数。现场视频标注当时缓存条件；120 次基准取自 Test 的 JSON。</li>
+</ol>
+</section>
+<section class="sheet" id="live">
+<h2>五库与模型 · 现场确认</h2>
+<p>在 Test 结束后双击 <b>Start.cmd</b>。出现本机网址后保持窗口打开，用 Edge 访问 <code>http://127.0.0.1:13111</code>，使用包内演示账号 <code>admin</code>、口令 <code>demo123</code>。再双击 <b>Sources.cmd</b>，等到“五库已就绪，真值及三库联查 SQL”。</p>
+<table><thead><tr><th>数据库</th><th>Docker 容器名</th><th>本机端口</th><th>页面数据源编码</th></tr></thead><tbody>
+<tr><td>PostgreSQL 16.15</td><td><code>zhizhi-field-pg-1</code></td><td>56432</td><td><code>eam</code>；容量用 <code>sprint_volume</code></td></tr>
+<tr><td>Neo4j 5</td><td><code>zhizhi-field-graph-neo-1</code></td><td>57689（Bolt）</td><td><code>kg</code></td></tr>
+<tr><td>MySQL 9.7.1</td><td><code>zhizhi-field-extra-wms-1</code></td><td>58406</td><td><code>wms</code></td></tr>
+<tr><td>达梦 DM8</td><td><code>zhizhi-field-extra-lims-1</code></td><td>58436</td><td><code>lims_ddl</code></td></tr>
+<tr><td>金仓 KingbaseES V8R3</td><td><code>zhizhi-field-extra-srm-1</code></td><td>58421</td><td><code>srm</code></td></tr>
+</tbody></table>
+<h3>查看运行状态和真实查询</h3>
+<p>在 <code>FieldQA</code> 目录另开 PowerShell，运行以下只读检查。保存五个容器的名称、状态与端口截图，以及三条本机 HTTP 检查的输出。</p>
+<pre>&amp; "$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe" ps --filter "name=zhizhi-field" --format "{{.Names}}  {{.Status}}  {{.Ports}}"
+(Invoke-WebRequest 'http://127.0.0.1:13111/api/health' -UseBasicParsing).StatusCode
+(Invoke-WebRequest 'http://127.0.0.1:18111/internal/v1/health' -UseBasicParsing).StatusCode
+(Invoke-WebRequest 'http://127.0.0.1:19111/health' -UseBasicParsing).StatusCode</pre>
+<label class="tick"><input type="checkbox"><b>五库可查。</b> 打开 <code>run\extra-truth.json</code>。在 <code>relations</code> 中核对上述四种关系库各自的 <code>server</code>、<code>table</code>、<code>sorted_rows</code>。页面打开同一表，对一条批次记录；图关系页应为 33 节点、30 条边，与 <code>graph.counts</code> 一致。三库联查的 <code>view_readback</code> 应为 <code>[["A",4],["B",2]]</code>。保存 JSON、页面和 Sources 成功画面。</label>
+<label class="tick"><input type="checkbox"><b>模型可推理。</b> 三个健康接口均应返回 200。打开本次 Start 的 <code>startup.json</code>，核对模型别名 <code>qwen2.5-coder-3b-field</code>。在 <code>model.log</code> 核对 GGUF 加载，再以 F21–F22 回执或下面的交互演示确认模型能完成任务。</label>
+<h3>用两份本地样本向评委演示</h3>
+<ol>
+<li>双击 <b>Assistant.cmd</b>，打开 <code>tools\fixtures\离线助手\样本A.txt</code>。按 <kbd>Ctrl+Shift+P</kbd> 选“智治：从当前样本生成解析代码”。输入列名 <code>lot,qty</code>，要求“每行按竖线分成两个字段，跳过空行，均保留字符串”，并按提示登录。</li>
+<li>在新打开的 Python 编辑页运行“智治：对当前代码执行沙箱试跑”。输出应含 <code>LOT-0012 / 12</code> 和 <code>LOT-0018 / 7</code>。换 <code>样本B.txt</code>，分隔符改为分号，输出列改为 <code>batch,qty</code>。与同目录 <code>预期.json</code> 比较，两份结果均录入演示视频。</li>
+<li>录像保留输入变化、生成代码、沙箱输出和模型名。写库与数据库独立回读以正式轮 <code>F21-F22.json</code> 中本轮随机表名、SQL 和实际行值为准。</li>
+</ol>
+</section>
+<section class="sheet" id="handover">
+<h2>证据交接与复测记录</h2>
+<p>从 <code>FieldQA\run</code> 中按执行时间选目录。正式首装、性能测试、持续演示各用自己的时间戳。先复制原始回执，再填写现场结果。缺少最终回执的项目登记“未完成”，保留已有证据。</p>
+<table><thead><tr><th>归档分组</th><th>收集范围</th></tr></thead><tbody>
+<tr><td>机器与介质</td><td>测试日期、机器/快照、Windows 版本、CPU、内存、Edge 与 Docker 版本、执行人与复核人；两个 <code>.zip.sha256</code>、校验截图、主包 <code>offline\release.json</code>、<code>offline\sources.json</code> 以及 <code>run\prerequisites.log</code>。</td></tr>
+<tr><td>F21–F22 断网首装</td><td>完整复制 OfflineTest 的时间戳目录；附断网/冷启动录像。第二机、洁净快照或重启复用各建一份目录，保留各自 <code>machine_fingerprint</code>、首次安装状态和结果。</td></tr>
+<tr><td>P1–P4 性能</td><td>完整复制 Test 的时间戳目录，另存 <code>test-20m</code> 和 <code>test-30k</code> 中各自的真值 <code>manifest.json</code>。附 P1、P2、P4 页面录像和负载说明。P3 用服务端执行区间作并发凭据。</td></tr>
+<tr><td>五库与人工演示</td><td>复制 <code>run\extra-truth.json</code>、Start 的时间戳目录、五库容器/页面截图、健康检查输出与助手演示录像。复测前先复制上一轮的 <code>extra-truth.json</code>。</td></tr>
+</tbody></table>
+<p>原始资料按本机留存。提交副本仅选本轮时间戳目录和上表列出的公共资料，核看日志与终端截图中的凭据。<code>run\local.json</code>、<code>run\extra-password</code> 留在部署机，分别保存服务密钥和数据库口令。</p>
+<h3>遇到这些现象时</h3>
+<ul>
+<li><b>镜像缺失或校验失败。</b> 从同一版介质重拷相应 ZIP，核对外部 SHA-256，再解压至同一父目录。检查 <code>FieldQA\offline\databases</code> 的三个 TAR；若出现两层 FieldQA 或两个并列解压目录，先纠正路径。</li>
+<li><b>断网检查失败。</b> 查本轮 <code>network.jsonl</code>；有活动物理网卡、默认路由或应用非回环连接时，确认有线、无线和 VPN 状态。WSL 或 Docker 未就绪时查 <code>prerequisites.log</code> 和 Docker Desktop 本地界面，按需完成重启。</li>
+<li><b>已有窗口、端口占用或基准库已运行。</b> 结束上次 Start、退出助手，运行 Stop，保持断网后重跑 OfflineTest。若 <code>extension_preexisted=true</code>，仍可验证复用；首次移植证据另取洁净快照或第二台机器。</li>
+<li><b>模型、写库或单项性能失败。</b> 记下时间戳和报错，依次核看该项 JSON、<code>model.log</code>、<code>ai.log</code>、<code>core.log</code>。P3 期间暂停额外重扫。P4 查 <code>traces</code> 定位具体页面、冷热状态和轮次。在新一轮目录复测，归档首轮和复测两份。</li>
+</ul>
+<h3>现场填写</h3>
+<p>机器 / 快照 <span class="line"></span>　测试日期 <span class="line"></span>　执行 / 复核 <span class="line"></span></p>
+<p>首装目录 <span class="line"></span>　性能目录 <span class="line"></span>　五库演示目录 <span class="line"></span></p>
+<p>F21 <span class="line"></span>　F22 <span class="line"></span>　P1 行数 / 秒 <span class="line"></span></p>
+<p>P2 最低条/分 <span class="line"></span>　P3 身份 / 服务端峰值 <span class="line"></span></p>
+<p>P4 最慢页 / 冷热 / 毫秒 <span class="line"></span>　异常或复测编号 <span class="line"></span></p>
+</section>
+</main></body></html>

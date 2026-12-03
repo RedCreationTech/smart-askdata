@@ -101,6 +101,16 @@ def client(base, user, password):
     return call
 
 
+def config_mismatch(source, spec):
+    """核对类型及目标连接身份，不能把高权限账号误当作只读验收账号。"""
+    conn = source.get("conn") or {}
+    mismatch = [key for key in ("host", "port", "database", "user")
+                if conn.get(key) != spec["conn"].get(key)]
+    if source.get("type") != spec["type"]:
+        mismatch.append("type")
+    return mismatch
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=f"http://127.0.0.1:{os.environ.get('CORE_PORT', '3000')}")
@@ -133,6 +143,11 @@ def main():
                 continue
             ds = body
             created.append(code)
+        mismatch = config_mismatch(ds, spec)
+        if mismatch:
+            failures.append(f"{code}: 保存的类型或连接配置与预期不一致")
+            print(f"FAIL {code:<8} 保存的类型或连接配置与预期不一致 (字段: {', '.join(mismatch)})")
+            continue
         st, t = call("POST", f"/datasources/{ds['id']}/test")
         ok = st == 200 and bool((t or {}).get("ok"))
         tests[code] = {"ok": ok, "latency_ms": (t or {}).get("latency_ms"),

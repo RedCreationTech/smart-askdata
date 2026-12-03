@@ -22,8 +22,9 @@
 (defn- status [{st :status}]
   (let [[b t] (status-badge st ["default" st])] [:> ui/Badge {:status b :text t}]))
 
-(defn- readonly-tag [{:keys [readonly_verified status]}]
+(defn- readonly-tag [{:keys [readonly_verified status type]}]
   (cond
+    (and (= type "neo4j") (= status "active")) [:> ui/Tag {} "只读权限未核验"]
     readonly_verified [:> ui/Tag {:color "green"} "只读账号"]
     (= "active" status) [:> ui/Tooltip {:title "账号有写权限。问数始终以只读事务执行, 仍建议换成只读账号"}
                          [:> ui/Tag {:color "orange"} "非只读账号"]]
@@ -246,7 +247,7 @@
    (when fk_ref
      [:> ui/Tooltip {:title (str (if (= "inferred" (:fk_source profile)) "按字段命名推断的外键, 请确认: " "外键: ") fk_ref)}
       [:> ui/Tag {:color "purple" :class (when (= "inferred" (:fk_source profile)) "tag-assumed")}
-       (str "→ " (second (str/split fk_ref #"\." 2)))]])])
+       (str (if (= "inferred" (:fk_source profile)) "推断关联 → " "声明外键 → ") fk_ref)]])])
 
 (defn- profile-text [{:keys [null_ratio distinct_in_sample]}]
   (str/join " · " (remove nil? [(when (some? null_ratio) (str "空值 " (js/Math.round (* 100 null_ratio)) "%"))
@@ -284,19 +285,37 @@
          :render (fn [_ r] (let [samples (get-in (rec r) [:profile :samples])]
                              (if (seq samples) (str/join "、" (take 5 samples)) "—")))}])}]))
 
-(defn- sample-table [{:keys [loading? data error]}]
+(defn- sample-table
+  "展示数据预览以及按主键或图元素标识排序的分页操作。"
+  [{:keys [loading? data error table-id]}]
   (cond
     loading? [:div.ds-test [:> ui/Spin {}]]
     error [:> ui/Alert {:type "error" :showIcon true :title "读取样例失败" :description error}]
     data
-    (let [cols (:columns data)]
+    (let [cols (:columns data) offset (or (:offset data) 0) limit (or (:limit data) 20)]
       [:div
+       (when (seq (:sort_keys data))
+         [:> ui/Tag {} (str "分页排序 · " (str/join "、" (:sort_keys data)))])
        [:> ui/Text {:type "secondary" :class "sample-sql"} [:code (:sql data)]]
        [:> ui/Table
-        {:rowKey "__i" :size "small" :pagination false :scroll #js {:x "max-content" :y 440}
-         :dataSource (clj->js (map-indexed (fn [i row] (assoc (zipmap cols (map #(if (nil? %) "∅" (str %)) row)) "__i" i))
-                                           (:rows data)))
-         :columns (clj->js (for [c cols] {:title c :dataIndex c :key c :ellipsis true}))}]])
+        {:rowKey "index" :size "small" :pagination false :scroll #js {:x "max-content" :y 440}
+         :dataSource (clj->js (map-indexed (fn [i row] {:index (+ offset i) :cells row}) (:rows data)))
+         :columns (clj->js (map-indexed
+                            (fn [i c]
+                              {:title c :key c :dataIndex ["cells" i] :ellipsis true
+                               :render (fn [v]
+                                         (cond
+                                           (nil? v) (ui/el [:span {:title "数据库空值 (NULL)" :class "sample-null"} "∅"])
+                                           (= "" v) (ui/el [:span {:title "长度为零的文本" :class "sample-empty"} "空字符串"])
+                                           (object? v) (js/JSON.stringify v)
+                                           :else (str v)))}) cols))}]
+       [:> ui/Space {:style #js {:marginTop 12}}
+        [:> ui/Button {:disabled (zero? offset)
+                       :onClick #(rf/dispatch [::s/load-sample table-id (max 0 (- offset limit))])} "上一页"]
+        [:> ui/Text {} (str "第 " (inc (quot offset limit)) " 页 · " (count (:rows data)) " 行")]
+        [:> ui/Button {:disabled (not (:has_more data))
+                       :onClick #(rf/dispatch [::s/load-sample table-id (+ offset limit)])} "下一页"]
+        (when-not (:pageable data) [:> ui/Text {:type "secondary"} "无可用排序键，仅显示首页"])]] )
     :else nil))
 
 (defn- full-profile [{:keys [loading? data error]}]
@@ -308,7 +327,10 @@
      [:> ui/Alert {:type "success" :showIcon true :style {:marginBottom 12}
                    :title (str "全表统计完成 · " (.toLocaleString (:row_count data) "zh-CN") " 行 · "
                                (:column_count data) " 列 · " (:elapsed_ms data) " ms")
-                   :description "空值率、基数、范围和高频值均由数据源端全量聚合，不是 200 行抽样估算。"}]
+                   :description "可用统计由数据源端全量聚合，不是 200 行抽样估算；不支持的指标显示为未提供。"}]
+     (when-let [warnings (seq (keep (fn [c] (when (:warning c) (str (:name c) "：" (:warning c)))) (:columns data)))]
+       [:> ui/Alert {:type "warning" :showIcon true :style {:marginBottom 12}
+                     :title "部分字段统计受限" :description (str/join "；" warnings)}])
      [:> ui/Table
       {:rowKey "name" :size "small" :pagination false :scroll #js {:x "max-content" :y 420}
        :dataSource (clj->js (:columns data))
@@ -544,6 +566,8 @@
             [:> ui/Button {:danger true :icon (ui/i :delete) :loading (boolean (:delete busy))} "删除"]]])]
        (when (and (= "error" (:status ds)) (:last_error ds))
          [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title "最近一次连接失败" :description (:last_error ds)}])
+       (when-let [r (:connection-test d)]
+         [test-result {:result r}])
        [latest-scan-alert d]
        [:> ui/Card {:size "small"}
         [:> ui/Descriptions {:size "small" :column 4

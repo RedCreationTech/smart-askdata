@@ -10,10 +10,12 @@
    ["/sources" {:name :sources}]
    ["/sources/:id" {:name :source}]
    ["/ddl" {:name :ddl}]
+   ["/assets" {:name :assets}]
+   ["/assets/lineage/:kind/:id" {:name :asset-lineage}]
    ["/parse" {:name :parse}]
    ["/federation" {:name :federation}]
    ["/guide" {:name :guide}]
-   ["/pipelines" {:name :pipelines}]   ["/graph-mine" {:name :graphmine}]
+   ["/pipelines" {:name :pipelines}] ["/pipelines/:id" {:name :pipeline}]   ["/graph-mine" {:name :graphmine}]
    ["/kb" {:name :kb}]
    ["/model/datasets" {:name :datasets}]
    ["/model/ontology" {:name :ontology}]
@@ -31,12 +33,12 @@
 (def page-perms {:sources "model.edit" :source "model.edit" :ddl "model.edit" :parse "model.edit" :kb "kb.manage" :datasets "model.edit" :terms "model.edit" :eval "eval.run"
                  :runs "eval.run" :users "policy.manage" :policies "policy.manage" :audit "audit.read"
                  :metrics "model.edit" :metric "model.edit" :ontology "model.edit" :graph "model.edit" :releases "model.edit"
-                 :federation "ask" :graphmine "ask" :pipelines "ask"
+                 :assets "ask" :asset-lineage "ask" :federation "ask" :graphmine "ask" :pipelines "ask" :pipeline "ask"
                  :guide "model.edit"})
 
 (def section
   "菜单高亮用的页面分组"
-  {:metric :metrics :source :sources :ddl :ddl})
+  {:pipeline :pipelines :asset-lineage :assets :metric :metrics :source :sources :ddl :ddl})
 
 (defn allowed?
   "页面需要的权限; 后端接口同样校验, 这里只决定是否显示入口。"

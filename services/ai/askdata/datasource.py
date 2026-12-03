@@ -144,7 +144,8 @@ def introspect(conns, code: str, dialect: Optional[str] = None, timeout_ms: int 
 
 # ============================================================================ 样例数据
 def sample(conns, code: str, dialect: Optional[str] = None, schema: Optional[str] = None,
-           table: str = "", limit: int = 20, timeout_ms: int = 15000) -> dict:
+           table: str = "", limit: int = 20, timeout_ms: int = 15000,
+           offset: int = 0, order_by: Optional[list[str]] = None) -> dict:
     """数据预览: SQL 类经 Guard 只读执行; 图类走 Cypher 采样。"""
     from askdata.compiler.execute import ExecutionError
 
@@ -156,7 +157,16 @@ def sample(conns, code: str, dialect: Optional[str] = None, schema: Optional[str
         raise ExecutionError("datasource.unsupported", f"数据源类型 {cfg.get('type')} 不支持数据预览")
     conn = conns.connect(code, timeout_ms)
     try:
-        return spec.sampler(conn, cfg, schema, table, limit)
+        import inspect
+        parameters = inspect.signature(spec.sampler).parameters
+        supports_paging = ("offset" in parameters and "order_by" in parameters) or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+        if supports_paging:
+            return spec.sampler(conn, cfg, schema, table, limit, offset=offset, order_by=order_by)
+        if offset:
+            raise ExecutionError("sample.pagination_unsupported", "该数据源适配器不支持分页")
+        return {**spec.sampler(conn, cfg, schema, table, limit), "offset": 0, "limit": limit,
+                "pageable": False, "has_more": False}
     finally:
         conn.close()
 

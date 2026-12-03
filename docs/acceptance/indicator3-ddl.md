@@ -114,6 +114,21 @@ CREATE TABLE "zz_ui_ddl_20261028072657" (
 每条 1.1–1.9 s、均一次生成通过（`attempts=1`），证据
 `docs/acceptance/evidence/indicator3/ddl-nl.json`（`ran_at` 2026-10-28 15:25，`total=15, passed=15`）。
 
+**证据口径更正**：上述 15/15 仅为生成结果的字段和方言检查，不代表 15 条均已在目标库真实执行。
+五库各一次的样本建表实跑是另一组测试，两组不能相互替代。
+
+当前脚本支持在明确指定的验收靶库上，逐条生成、执行并回读。执行会创建带随机后缀的表、索引或约束，
+不自动删除；必须先确认这些数据源是允许写入的隔离验收库。证据单独记录生成通过、执行回读通过、失败及未执行，
+默认写入被 Git 忽略的 `tools/local/.run/ddl-nl-current.json`，不覆盖上述历史记录：
+
+```bash
+services/ai/.venv/bin/python tools/e2e_ddl_nl.py --base http://127.0.0.1:3000 --execute \
+  --target postgresql=eam --target mysql=wms --target dameng=lims_ddl \
+  --target kingbase=srm --target neo4j=trace
+```
+
+回读由平台连接目标数据库完成；如需第三方独立核对，还需另行保存各库客户端的查询结果。该脚本目前不自动修正执行失败的 DDL，失败会如实记录。
+
 图库用例的判定口径：Neo4j 的 DDL 只含约束/索引、不承载属性类型，故对 Neo4j 只断言
 "关键属性存在 + 唯一约束落在描述指定的键上 + 语句全为 `CREATE CONSTRAINT/INDEX`"，
 不比对 IR 逻辑类型；SQL 四方言仍逐字段比对类型。

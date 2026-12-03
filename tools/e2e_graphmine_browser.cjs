@@ -38,7 +38,7 @@ const BASE = arg('base', 'http://localhost:3110')
 const USER = arg('user', 'admin')
 const PASS = arg('password', 'demo123')
 const LIMIT = Number(arg('limit', '2000'))
-const OUT = path.resolve(__dirname, '..', 'docs', 'acceptance', 'evidence', 'closure')
+const OUT = path.resolve(arg('out', path.join(__dirname, '..', 'docs', 'acceptance', 'evidence', 'closure')))
 const SHOTS = path.join(OUT, 'screenshots')
 
 const steps = []
@@ -184,7 +184,9 @@ async function main() {
   await limitInput.press('Enter')
   await page.waitForTimeout(300)
 
+  const communityResponse = page.waitForResponse(r => r.url().endsWith('/api/v1/graphmine/communities') && r.request().method() === 'POST')
   await page.click('button:has-text("发现社区")')
+  const communityData = await (await communityResponse).json()
   await page.waitForSelector('.gm-community', { timeout: 120000 })
   await page.waitForTimeout(2500)
 
@@ -319,29 +321,14 @@ async function main() {
            ratio: Number((width1 / width0).toFixed(3)) })
   record('shot.zoomed', true, { file: await snap('graphmine-zoomed') })
 
-  // ---------------------------------------------------------------- 前端状态交叉核对
-  const appDb = await page.evaluate(() => {
-    try {
-      const kw = cljs.core.keyword, get = cljs.core.get, pr = cljs.core.pr_str
-      const gm = get(re_frame.db.app_db.state, kw('graphmine'))
-      const com = get(gm, kw('communities'))
-      return {
-        mode: pr(get(gm, kw('mode'))),
-        scanned_nodes: get(com, kw('scanned_nodes')),
-        graph_nodes: get(com, kw('graph_nodes')),
-        sampled: get(com, kw('sampled')),
-        scope_limit: get(com, kw('scope_limit')),
-        assignment: cljs.core.count(get(gm, kw('assignment'))),
-        canvas_nodes: cljs.core.count(cljs.core.get(get(gm, kw('graph')), kw('nodes'))),
-        selected: pr(cljs.core.some_QMARK_(get(gm, kw('selected')))),
-      }
-    } catch (e) { return { error: String(e) } }
-  })
-  record('frontend.state_matches',
-         appDb.mode === '"communities"' && appDb.scanned_nodes === graphTotal &&
-         appDb.assignment === graphTotal && appDb.canvas_nodes === graphTotal &&
-         appDb.sampled === false && appDb.selected === 'true',
-         appDb)
+  // ---------------------------------------------------------------- 与实际网络响应交叉核对；不依赖构建模式暴露内部 app-db。
+  const responseScope = { scanned_nodes: communityData.scanned_nodes, graph_nodes: communityData.graph_nodes,
+    sampled: communityData.sampled, assignment: Object.keys(communityData.assignment || {}).length,
+    selected_visible: await page.locator('.gm-selected').count() > 0 }
+  record('frontend.response_matches',
+         responseScope.scanned_nodes === graphTotal && responseScope.graph_nodes === graphTotal &&
+         responseScope.assignment === graphTotal && responseScope.sampled === false && responseScope.selected_visible,
+         responseScope)
 
   // 资源加载失败由 badResponses 逐条核对 (已排除 /me 的 401), 这里只看 JS 运行期报错
   const runtimeErrors = consoleErrors.filter((t) => !/Failed to load resource/.test(t))
@@ -356,7 +343,7 @@ async function main() {
     verified_at: new Date().toISOString(),
     base: BASE,
     page: BASE + '/#/graph-mine (侧边栏「图关系挖掘」真实点击)',
-    method: 'Playwright 无头 Chromium (1680×1200) 真实鼠标点击/拖拽/滚轮 + 画布像素直方图 + DOM 与 re-frame app-db 交叉核对',
+    method: 'Playwright 无头 Chromium (1680×1200) 真实鼠标点击/拖拽/滚轮 + 画布像素直方图 + DOM 与网络响应交叉核对',
     scope: { datasource: 'kg', limit: LIMIT, scanned, graph_total: graphTotal,
              full_graph: scanned === graphTotal, communities: communities.length,
              sizes: communities.map((c) => c.size), distinct_colors: distinct.size,

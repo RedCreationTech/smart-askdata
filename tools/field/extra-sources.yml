@@ -1,0 +1,48 @@
+name: zhizhi-field-extra
+services:
+  wms:
+    image: field-extra-mysql:x64
+    platform: linux/amd64
+    pull_policy: never
+    environment:
+      MYSQL_ROOT_PASSWORD: ${FIELD_EXTRA_PASSWORD:?}
+      MYSQL_DATABASE: zz
+      MYSQL_USER: field_user
+      MYSQL_PASSWORD: ${FIELD_EXTRA_PASSWORD:?}
+    ports: ["127.0.0.1:58406:3306"]
+    volumes: ["wms:/var/lib/mysql"]
+    mem_limit: 768m
+  lims:
+    image: field-extra-dm8:x64
+    platform: linux/amd64
+    pull_policy: never
+    environment:
+      SYSDBA_PWD: ${FIELD_EXTRA_PASSWORD:?}
+      CASE_SENSITIVE: "1"
+      CHARSET: "1"
+      LENGTH_IN_CHAR: "1"
+      PAGE_SIZE: "16"
+    ports: ["127.0.0.1:58436:5236"]
+    volumes: ["lims:/home/dmdba/data"]
+    mem_limit: 1600m
+  srm:
+    image: field-extra-kingbase:x64
+    platform: linux/amd64
+    pull_policy: never
+    environment:
+      SYSTEM_PASSWORD: ${FIELD_EXTRA_PASSWORD:?}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        BIN=/opt/kingbase/ES/Server/bin
+        if [ ! -s /data/kingbase.conf ]; then
+          "$$BIN/initdb" -USYSTEM --password "$$SYSTEM_PASSWORD" --encoding=UTF8 --case-insensitive /data
+        fi
+        exec "$$BIN/kingbase" -D /data -h '*' -p 54321
+    ports: ["127.0.0.1:58421:54321"]
+    volumes: ["srm:/data"]
+    mem_limit: 768m
+volumes:
+  wms:
+  lims:
+  srm:

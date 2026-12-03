@@ -153,10 +153,25 @@ def rewrite(parsed: Parsed, mapping: dict[tuple[str, Optional[str], str], str]) 
     return parsed.node.copy().transform(swap).sql(dialect="duckdb")
 
 
-def wrap_limit(sql: str, limit: int) -> str:
+def wrap_limit(sql: str, limit: int, offset: int = 0, sort_by: Optional[str] = None,
+               sort_order: str = "asc") -> str:
+    if not 0 <= offset <= 100000:
+        _bad("federation.offset", "分页偏移量必须在 0 到 100000 之间")
+    if sort_order not in ("asc", "desc"):
+        _bad("federation.sort_order", "排序方向只能是 asc 或 desc")
+    if sort_by is not None and (not sort_by.strip() or len(sort_by) > 128 or
+                                any(ord(c) < 32 for c in sort_by)):
+        _bad("federation.sort_by", "排序字段无效")
+    if offset and not sort_by:
+        _bad("federation.sort_required", "非首页查询必须指定稳定排序字段")
     node = sqlglot.parse_one(sql, read="duckdb")
     wrapped = exp.select("*").from_(exp.Subquery(this=node, alias=exp.TableAlias(
         this=exp.to_identifier("_federation")))).limit(int(limit) + 1)
+    if sort_by:
+        wrapped = wrapped.order_by(exp.Ordered(this=exp.column(sort_by, quoted=True),
+                                                desc=sort_order == "desc"))
+    if offset:
+        wrapped = wrapped.offset(offset)
     return wrapped.sql(dialect="duckdb")
 
 

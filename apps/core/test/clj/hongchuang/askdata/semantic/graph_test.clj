@@ -8,6 +8,10 @@
 (defn- ids [v] (set (map :id (:nodes v))))
 (defn- rels [v from] (set (for [e (:edges v) :when (= from (:source e))] [(:rel e) (:target e)])))
 
+(deftest absent-focus-has-no-business-relationships
+  (is (= {:focus "entity.unpublished" :nodes [] :edges []}
+         (graph/view (graph/build (snap)) {:focus "entity.unpublished"}))))
+
 (deftest build-covers-all-semantic-objects
   (let [s (snap)
         g (graph/build s)

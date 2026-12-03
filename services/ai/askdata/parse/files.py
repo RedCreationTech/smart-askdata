@@ -38,7 +38,11 @@ def to_text(text: Optional[str] = None, file_name: Optional[str] = None,
 
         t, enc = decode(data)
         return {"text": t, "source": "file", "file_name": name,
-                "meta": {"chars": len(t), "encoding": enc, "bytes": len(data)}}
+                "meta": {"chars": len(t), "encoding": enc, "bytes": len(data), "source_excerpt": t[:4000]}}
+    if ext in (".docx", ".pdf"):
+        from askdata.parse.documents import extract
+
+        return extract(name, data, ext)
     from askdata.kb import parse as kb_parse
 
     try:

@@ -78,14 +78,21 @@
 (rf/reg-event-fx
  ::test-config
  (fn [{:keys [db]} _]
-   (let [{:keys [form]} (get-in db [:sources :wizard])]
-     {:db (assoc-in db [:sources :wizard :test] {:loading? true})
+   (let [{:keys [form]} (get-in db [:sources :wizard])
+         token (random-uuid)]
+     {:db (assoc-in db [:sources :wizard :test] {:loading? true :request-id token})
       :http {:method "POST" :url "/datasource-tests"
              :body {:type (:type form) :conn (conn-of form) :password (:password form)}
-             :on-ok [::config-tested] :on-err [::config-test-failed]}})))
+             :on-ok [::config-tested token] :on-err [::config-test-failed token]}})))
 
-(rf/reg-event-db ::config-tested (fn [db [_ r]] (assoc-in db [:sources :wizard :test] {:result r})))
-(rf/reg-event-db ::config-test-failed (fn [db [_ e]] (assoc-in db [:sources :wizard :test] {:result {:ok false :error (err-msg e)}})))
+(defn- config-result [db token result]
+  (if (= token (get-in db [:sources :wizard :test :request-id]))
+    (assoc-in db [:sources :wizard :test] {:result result})
+    db))
+
+(rf/reg-event-db ::config-tested (fn [db [_ token r]] (config-result db token r)))
+(rf/reg-event-db ::config-test-failed
+ (fn [db [_ token e]] (config-result db token {:ok false :error (err-msg e)})))
 
 (rf/reg-event-fx
  ::create
@@ -209,19 +216,25 @@
 
 (rf/reg-event-fx
  ::load-sample
- (fn [{:keys [db]} [_ tid]]
-   {:db (assoc-in db [:sources :detail :sample] {:loading? true :table-id tid})
-    :http {:url (str "/tables/" tid "/sample?limit=20") :on-ok [::sample-loaded tid] :on-err [::sample-failed tid]}}))
+ (fn [{:keys [db]} [_ tid requested-offset]]
+   (let [offset (max 0 (or requested-offset 0))]
+     {:db (assoc-in db [:sources :detail :sample] {:loading? true :table-id tid :offset offset})
+      :http {:url (str "/tables/" tid "/sample?limit=20&offset=" offset)
+             :on-ok [::sample-loaded tid offset] :on-err [::sample-failed tid offset]}})))
 
 (rf/reg-event-db
  ::sample-loaded
- (fn [db [_ tid r]]
-   (cond-> db (= tid (get-in db [:sources :detail :table-id])) (assoc-in [:sources :detail :sample] {:table-id tid :data r}))))
+ (fn [db [_ tid offset r]]
+   (cond-> db (and (= tid (get-in db [:sources :detail :table-id]))
+                   (= offset (get-in db [:sources :detail :sample :offset])))
+     (assoc-in [:sources :detail :sample] {:table-id tid :offset offset :data r}))))
 
 (rf/reg-event-db
  ::sample-failed
- (fn [db [_ tid e]]
-   (cond-> db (= tid (get-in db [:sources :detail :table-id])) (assoc-in [:sources :detail :sample] {:table-id tid :error (err-msg e)}))))
+ (fn [db [_ tid offset e]]
+   (cond-> db (and (= tid (get-in db [:sources :detail :table-id]))
+                   (= offset (get-in db [:sources :detail :sample :offset])))
+     (assoc-in [:sources :detail :sample] {:table-id tid :offset offset :error (err-msg e)}))))
 
 (rf/reg-event-fx
  ::load-profile
@@ -246,13 +259,15 @@
 (rf/reg-event-fx
  ::test-saved
  (fn [{:keys [db]} [_ id]]
-   {:db (assoc-in db [:sources :detail :busy :test] true)
+   {:db (-> db (update-in [:sources :detail] dissoc :connection-test)
+            (assoc-in [:sources :detail :busy :test] true))
     :http {:method "POST" :url (str "/datasources/" id "/test") :on-ok [::saved-tested id] :on-err [::busy-failed :test]}}))
 
 (rf/reg-event-fx
  ::saved-tested
  (fn [{:keys [db]} [_ id r]]
-   {:db (update-in db [:sources :detail :busy] dissoc :test)
+   {:db (cond-> db (= id (get-in db [:sources :detail :id]))
+          (update-in [:sources :detail] #(-> % (update :busy dissoc :test) (assoc :connection-test r))))
     :toast (if (:ok r)
              [(if (:readonly r) :success :warning)
               (str "连接成功 · " (:latency_ms r) " ms" (when-not (:readonly r) (str " · " (:readonly_detail r))))]

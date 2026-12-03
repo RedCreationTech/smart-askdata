@@ -1,0 +1,40 @@
+# 仅供 4-C1 实测：独立数据卷和端口，并限制容器资源；Docker 主机仍与其他应用共享。
+name: askdata-perf-isolated
+services:
+  pg:
+    image: ${FIELD_PG_IMAGE:-pgvector/pgvector:pg16}
+    environment:
+      POSTGRES_PASSWORD: ${PERF_PG_PASSWORD:-askdata-perf-local}
+    ports:
+      - "127.0.0.1:${PERF_PG_PORT:-56432}:5432"
+    volumes:
+      - perf-pg:/var/lib/postgresql/data
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 160
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${PERF_MYSQL_PASSWORD:-askdata-perf-local}
+    ports:
+      - "127.0.0.1:${PERF_MYSQL_PORT:-54306}:3306"
+    volumes:
+      - perf-mysql:/var/lib/mysql
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 160
+    command: ["--innodb-buffer-pool-size=128M", "--max-connections=50", "--performance-schema=OFF", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 90
+volumes:
+  perf-pg:
+  perf-mysql:

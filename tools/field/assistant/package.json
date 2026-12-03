@@ -1,0 +1,10 @@
+{
+  "name": "offline-parser", "displayName": "智治引擎 · 离线解析助手",
+  "description": "用本机模型从样本生成解析代码，编辑代码后在智治引擎沙箱试跑。",
+  "version": "1.0.0", "publisher": "zhizhi", "engines": {"vscode":"^1.85.0"},
+  "main": "./extension.cjs", "activationEvents": ["onCommand:zhizhi.generateParser","onCommand:zhizhi.runParser"],
+  "contributes": {"commands": [
+    {"command":"zhizhi.generateParser","title":"智治：从当前样本生成解析代码"},
+    {"command":"zhizhi.runParser","title":"智治：对当前代码执行沙箱试跑"}
+  ]}
+}

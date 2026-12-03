@@ -18,13 +18,18 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import decimal
+import hashlib
 import json
 import os
+import subprocess
+import sys
+import time
 import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
 
 RUNS_DEFAULT = 20
+MIN_RUNS_FOR_ACCEPTANCE = 20
 VIEW_CODES = ("trace_eam_wms_alarm_out", "trace_graph_quality")
 # 视图里的过滤条件在保存时变成了命名参数 ($f0); 性能实测固定用同一组参数值, 保证逐次可比
 PARAM_SAMPLES = {"f0": "3"}
@@ -32,8 +37,10 @@ PARAM_SAMPLES = {"f0": "3"}
 # 与 demo/generate_sources.py / demo/generate.py 一致的靶库连接 (口令仅本机演示用)
 ZZ_PW = os.environ.get("ZZ_PASSWORD", "zztest1234")
 RO_PW = os.environ.get("ASKDATA_RO_PASSWORD", "askdata_ro")
-PG_LOCAL = {"host": "127.0.0.1", "port": 55432, "user": "askdata_ro", "password": RO_PW}
-MY_LOCAL = {"host": "127.0.0.1", "port": 53306, "user": "askdata_ro", "password": RO_PW,
+PG_LOCAL = {"host": os.environ.get("PERF_PG_HOST", "127.0.0.1"),
+            "port": int(os.environ.get("PERF_PG_PORT", "55432")), "user": "askdata_ro", "password": RO_PW}
+MY_LOCAL = {"host": os.environ.get("PERF_MYSQL_HOST", "127.0.0.1"),
+            "port": int(os.environ.get("PERF_MYSQL_PORT", "53306")), "user": "askdata_ro", "password": RO_PW,
             "database": "demo_mes", "charset": "utf8mb4"}
 
 # 逐源真实行数 (驱动直连统计, 不用平台返回的估算值)
@@ -90,23 +97,26 @@ def client(base, username="admin", password="demo123"):
             data=json.dumps(body).encode("utf-8") if body is not None else None,
             headers={"Content-Type": "application/json"})
         try:
-            with opener.open(req) as response:
+            with opener.open(req, timeout=45) as response:
                 raw = response.read().decode("utf-8")
                 return response.status, json.loads(raw) if raw else None
         except urllib.error.HTTPError as error:
             raw = error.read().decode("utf-8")
             return error.code, json.loads(raw) if raw else None
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            return 0, {"error": {"code": type(error).__name__}}
 
     status, result = call("POST", "/auth/login", {"username": username, "password": password})
     assert status == 200, result
     return call
 
 
-def row_counts():
+def row_counts(bench_only=False):
     import psycopg2
     import pymysql
     out = {}
-    for name, (kind, dbname, sql) in {**VOLUME_QUERIES, **BENCH_VOLUME_QUERIES}.items():
+    queries = BENCH_VOLUME_QUERIES if bench_only else {**VOLUME_QUERIES, **BENCH_VOLUME_QUERIES}
+    for name, (kind, dbname, sql) in queries.items():
         if kind == "pg":
             conn = psycopg2.connect(**{**PG_LOCAL, "dbname": dbname})
         elif kind == "zz_pg":
@@ -119,6 +129,26 @@ def row_counts():
             cur.execute(sql)
             out[name] = cur.fetchone()[0]
     return out
+
+
+def verify_baseline_sources(call):
+    """拒绝拿不同数据库的直连结果作为平台查询的基准。"""
+    status, body = call("GET", "/datasources")
+    if status != 200:
+        raise RuntimeError(f"无法读取平台数据源配置: HTTP {status}")
+    items = body.get("items", body) if isinstance(body, dict) else body
+    actual = {item.get("code"): item for item in items}
+    expected = {
+        "erp": ("postgresql", PG_LOCAL["host"], PG_LOCAL["port"], "demo_erp"),
+        "qms": ("postgresql", PG_LOCAL["host"], PG_LOCAL["port"], "demo_qms"),
+        "mes": ("mysql", MY_LOCAL["host"], MY_LOCAL["port"], MY_LOCAL["database"]),
+    }
+    for name, wanted in expected.items():
+        item = actual.get(name) or {}
+        conn = item.get("conn") or {}
+        got = (item.get("type"), conn.get("host"), conn.get("port"), conn.get("database"))
+        if got != wanted:
+            raise RuntimeError(f"{name} 平台数据源与基准目标不一致: {got!r} != {wanted!r}")
 
 
 def num(v):
@@ -172,17 +202,73 @@ def pct(values, q):
     return round(s[lo] + (s[hi] - s[lo]) * frac, 1)
 
 
-def timed(fn, runs):
-    ms, first = [], None
-    for _ in range(runs):
-        t0 = dt.datetime.now()
+class BenchmarkError(RuntimeError):
+    def __init__(self, message, *, iteration, samples_ms, iterations=None, http_status=None, error_code=None):
+        super().__init__(message)
+        self.iteration = iteration
+        self.samples_ms = samples_ms
+        self.iterations = iterations or []
+        self.http_status = http_status
+        self.error_code = error_code
+
+
+def docker_memory_available_mib(container):
+    """只读目标容器所在 Linux 虚拟机的 MemAvailable，不读取容器进程信息。"""
+    try:
+        result = subprocess.run(["docker", "exec", container, "cat", "/proc/meminfo"],
+                                check=True, capture_output=True, text=True, timeout=10)
+        values = {line.split(":", 1)[0]: line.split(":", 1)[1].strip().split()[0]
+                  for line in result.stdout.splitlines() if ":" in line}
+        return int(values["MemAvailable"]) // 1024
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError, IndexError) as exc:
+        raise RuntimeError("无法读取 Docker 虚拟机可用内存") from exc
+
+
+def proc_memory_available_mib():
+    """读取当前 Linux 内核报告的可用内存；不代表容器自身的 cgroup 余量。"""
+    try:
+        with open('/proc/meminfo', encoding='ascii') as f:
+            return int(next(line.split()[1] for line in f if line.startswith('MemAvailable:'))) // 1024
+    except (OSError, ValueError, IndexError, StopIteration) as exc:
+        raise RuntimeError('无法读取 Linux 可用内存') from exc
+
+
+def timed(fn, runs, resource_guard=None):
+    ms, first, iterations = [], None, []
+    for index in range(runs):
+        available_mib = None
+        if resource_guard:
+            try:
+                available_mib = resource_guard()
+            except RuntimeError as error:
+                iterations.append({"iteration": index + 1, "stage": "resource_guard", "message": str(error)})
+                raise BenchmarkError(str(error), iteration=index + 1, samples_ms=ms,
+                                     iterations=iterations, error_code="resource.guard") from error
+        t0 = time.monotonic()
         r = fn()
-        ms.append(round((dt.datetime.now() - t0).total_seconds() * 1000, 1))
+        elapsed = round((time.monotonic() - t0) * 1000, 1)
+        if r[0] != 200 or not isinstance(r[1], dict) or "rows" not in r[1]:
+            error = r[1].get("error", {}) if isinstance(r[1], dict) else {}
+            code = error.get("code") if isinstance(error, dict) else None
+            iterations.append({"iteration": index + 1, "http_status": r[0], "elapsed_ms": elapsed,
+                               "error_code": code, "available_memory_mib": available_mib})
+            raise BenchmarkError(f"第 {index + 1} 轮查询失败，HTTP {r[0]}，不计入性能数据",
+                                 iteration=index + 1, samples_ms=ms, iterations=iterations,
+                                 http_status=r[0], error_code=code)
+        canonical = json.dumps({"rows": r[1]["rows"], "columns": r[1].get("columns")},
+                               ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        iterations.append({"iteration": index + 1, "http_status": r[0], "elapsed_ms": elapsed,
+                           "result_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+                           "available_memory_mib": available_mib})
         if first is None:
             first = r
+        elif r[1]["rows"] != first[1]["rows"] or r[1].get("columns") != first[1].get("columns"):
+            raise BenchmarkError(f"第 {index + 1} 轮结果与首轮不一致，不计入性能数据",
+                                 iteration=index + 1, samples_ms=ms, iterations=iterations, http_status=r[0])
+        ms.append(elapsed)
     return {"runs": runs, "ms_sorted_head": sorted(ms)[:3], "p50": pct(ms, 50),
             "p95": pct(ms, 95), "max": max(ms), "min": min(ms), "samples_ms": ms,
-            "first_result": first}
+            "iterations": iterations, "first_result": first}
 
 
 def main():
@@ -190,22 +276,87 @@ def main():
     ap.add_argument("--base", default="http://127.0.0.1:3110")
     ap.add_argument("--runs", type=int, default=RUNS_DEFAULT)
     ap.add_argument("--out", default="docs/acceptance/evidence/closure/federation-perf.json")
+    ap.add_argument("--bench-only", action="store_true", help="只运行 4-C1 三源万行级基准")
+    memguard = ap.add_mutually_exclusive_group()
+    memguard.add_argument("--docker-memory-guard", metavar="CONTAINER",
+                    help="每轮前读取该容器所在 Docker 虚拟机的可用内存；不可读取或不足时中止")
+    memguard.add_argument("--proc-memory-guard", action="store_true",
+                          help="每轮读取当前 Linux 内核的 /proc/meminfo；不反映容器 cgroup 余量")
+    ap.add_argument("--min-docker-available-mib", type=int, default=1536,
+                    help="Docker 虚拟机可用内存下限 MiB；默认 1536")
     args = ap.parse_args()
-    call = client(args.base)
+    if args.runs < 1 or args.min_docker_available_mib < 1:
+        ap.error("--runs 和 --min-docker-available-mib 必须大于零")
+    def resource_guard():
+        available = (proc_memory_available_mib() if args.proc_memory_guard
+                     else docker_memory_available_mib(args.docker_memory_guard))
+        if available < args.min_docker_available_mib:
+            raise RuntimeError(f"Docker 虚拟机可用内存仅 {available} MiB，低于 "
+                               f"{args.min_docker_available_mib} MiB，已停止性能测试")
+        return available
+    guard = resource_guard if args.docker_memory_guard or args.proc_memory_guard else None
+    guard_info = ({"enabled": True, "container": args.docker_memory_guard,
+                   "source": "proc_meminfo" if args.proc_memory_guard else "docker_exec_meminfo",
+                   "min_available_mib": args.min_docker_available_mib} if guard else {"enabled": False})
+    call = client(args.base, os.environ.get("PERF_USER", "admin"), os.environ.get("PERF_PASSWORD", "demo123"))
+    verify_baseline_sources(call)
 
-    volumes = row_counts()
+    volumes = row_counts(bench_only=args.bench_only)
     print("逐源真实行数:", json.dumps(volumes, ensure_ascii=False))
     bench_rows = {k: volumes.pop(k) for k in BENCH_VOLUME_QUERIES}
 
-    bench = timed(lambda: call("POST", "/federation/preview",
-                               {"sql": " ".join(BENCH_JOIN.split()),
-                                "sources": ["erp", "mes", "qms"], "limit": 10}), args.runs)
-    print("4-C1 万行级三源关联:", json.dumps({k: v for k, v in bench.items() if k != "samples_ms"},
+    completed = {}
+    def run_case(name, fn):
+        try:
+            result = timed(fn, args.runs, guard)
+            completed[name] = {k: v for k, v in result.items() if k != "first_result"}
+            return result
+        except BenchmarkError as error:
+            failure = {"indicator": "跨源查询性能实测", "base": args.base, "failed_case": name,
+                       "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                       "status": "failed", "requested_runs": args.runs,
+                       "successful_runs": len(error.samples_ms), "failed_iteration": error.iteration,
+                       "http_status": error.http_status, "error_code": error.error_code,
+                       "samples_ms": error.samples_ms, "iterations": error.iterations, "message": str(error),
+                       "completed_cases": completed, "resource_guard": guard_info}
+            os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+            with open(args.out, "w", encoding="utf-8") as f:
+                json.dump(failure, f, ensure_ascii=False, indent=2)
+            print("性能测试失败，已保存部分结果:", args.out, str(error))
+            raise
+    try:
+        bench = run_case("bench_3_source_10k_join", lambda: call("POST", "/federation/preview",
+                         {"sql": " ".join(BENCH_JOIN.split()), "sources": ["erp", "mes", "qms"], "limit": 10}))
+    except BenchmarkError:
+        return 1
+    print("4-C1 万行级三源关联:", json.dumps({k: v for k, v in bench.items()
+                                               if k not in ("samples_ms", "iterations", "first_result")},
                                        ensure_ascii=False))
 
-    big = timed(lambda: call("POST", "/federation/preview",
-                             {"sql": " ".join(BIG_JOIN.split()),
-                              "sources": ["erp", "mes", "qms"], "limit": 10}), args.runs)
+    if args.bench_only:
+        baseline = bench_baseline()
+        row = bench["first_result"][1]["rows"][0]
+        got = {"matched": num(row[0]), "feedback_qty": num(row[1]),
+               "failed_inspections": num(row[2]), "orders": num(row[3])}
+        verdict = {"measurement_sufficient": args.runs >= MIN_RUNS_FOR_ACCEPTANCE,
+                   "bench_p95_le_5s": (bench["p95"] <= 5000 if args.runs >= MIN_RUNS_FOR_ACCEPTANCE else None),
+                   "each_source_ge_10k_rows": min(bench_rows.values()) >= 10000,
+                   "bench_result_matches_driver_baseline": got == baseline}
+        body = {"indicator": "4-C1 三源万行级基准", "base": args.base,
+                "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                "runs_per_case": args.runs, "bench_row_counts": bench_rows, "bench_baseline": baseline,
+                "case": bench, "verdict": verdict, "resource_guard": guard_info}
+        os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(body, f, ensure_ascii=False, indent=2)
+        print("写入", args.out, json.dumps(verdict, ensure_ascii=False))
+        return 0 if all(verdict.values()) else 1
+
+    try:
+        big = run_case("relational_3_source_big_join", lambda: call("POST", "/federation/preview",
+                       {"sql": " ".join(BIG_JOIN.split()), "sources": ["erp", "mes", "qms"], "limit": 10}))
+    except BenchmarkError:
+        return 1
     print("erp×qms×mes 三源关联:", json.dumps({k: v for k, v in big.items() if k != "samples_ms"},
                                        ensure_ascii=False))
 
@@ -220,17 +371,20 @@ def main():
             continue
         params = {p: PARAM_SAMPLES[p] for p in (v.get("params") or [])}
         assert all(p in PARAM_SAMPLES for p in (v.get("params") or [])), (code, v.get("params"))
-        graph_runs[code] = timed(
-            lambda vid=v["id"], params=params: call("POST", f"/federation/views/{vid}/query",
-                                                    {"limit": 2000, "params": params}),
-            args.runs)
+        try:
+            graph_runs[code] = run_case(code, lambda vid=v["id"], params=params:
+                                        call("POST", f"/federation/views/{vid}/query", {"limit": 2000, "params": params}))
+        except BenchmarkError:
+            return 1
         print(f"视图 {code} ({'/'.join(v.get('sources', []))}) 参数 {params}:",
               json.dumps({k: x for k, x in graph_runs[code].items() if k != "samples_ms"},
                          ensure_ascii=False))
 
-    graph_only = timed(lambda: call("POST", "/federation/preview",
-                                    {"sql": " ".join(GRAPH_VIEW_SQL.split()),
-                                     "sources": ["trace", "eam"], "limit": 10}), args.runs)
+    try:
+        graph_only = run_case("graph_x_relational", lambda: call("POST", "/federation/preview",
+                              {"sql": " ".join(GRAPH_VIEW_SQL.split()), "sources": ["trace", "eam"], "limit": 10}))
+    except BenchmarkError:
+        return 1
     print("trace×eam 图+表:", json.dumps({k: v for k, v in graph_only.items() if k != "samples_ms"},
                                   ensure_ascii=False))
 
@@ -248,7 +402,11 @@ def main():
 
     p95_all = [bench["p95"], big["p95"]] + [g["p95"] for g in graph_runs.values()] + [graph_only["p95"]]
     verdict = {
-        "latency_p95_le_5s": all(x is not None and x <= 5000 for x in p95_all),
+        "measurement_sufficient": args.runs >= MIN_RUNS_FOR_ACCEPTANCE,
+        "latency_p95_le_5s": (all(x is not None and x <= 5000 for x in p95_all)
+                              if args.runs >= MIN_RUNS_FOR_ACCEPTANCE else None),
+        "bench_p95_le_5s": (bench["p95"] is not None and bench["p95"] <= 5000
+                             if args.runs >= MIN_RUNS_FOR_ACCEPTANCE else None),
         "each_source_ge_10k_rows": min(bench_rows.values()) >= 10000,
         "bench_result_matches_driver_baseline": bench_ok,
         "note": "4-C1 用独立基准表 (erp.sales_order 14,646 + qms.bench_field_feedback 20,000 + "
@@ -263,12 +421,14 @@ def main():
             "bench_seed": "tools/seed_perf_volume.py",
             "cases": {"bench_3_source_10k_join": bench, "relational_3_source_big_join": big,
                       "saved_views": graph_runs, "graph_x_relational": graph_only},
-            "verdict": verdict}
+            "verdict": verdict, "resource_guard": guard_info}
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(body, f, ensure_ascii=False, indent=2)
     print("写入", args.out, json.dumps(verdict, ensure_ascii=False))
+    return 0 if all(verdict[k] for k in ("measurement_sufficient", "latency_p95_le_5s", "bench_p95_le_5s",
+                                         "each_source_ge_10k_rows", "bench_result_matches_driver_baseline")) else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)

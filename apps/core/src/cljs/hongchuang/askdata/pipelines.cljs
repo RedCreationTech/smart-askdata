@@ -348,7 +348,7 @@
 (rf/reg-event-db
  ::update-config
  (fn [db [_ id k v]]
-   (let [g (update-in db [:pipelines :draft :graph :nodes]
+   (let [g (update-in (get-in db [:pipelines :draft :graph]) [:nodes]
                       (fn [ns*] (mapv (fn [n] (if (= id (:id n))
                                                 (assoc-in n [:config k] v)
                                                 n)) ns*)))]
@@ -533,22 +533,24 @@
 
 (rf/reg-event-fx
  ::open-preview
- (fn [{:keys [db]} _]
-   (let [draft (get-in db [:pipelines :draft])]
+ (fn [{:keys [db]} [_ mode]]
+   (let [saved? (= :saved mode)
+         draft (get-in db [:pipelines (if saved? :current :draft)])]
      (if (nil? draft)
        {:db (assoc-in db [:pipelines :error] "请先新建或打开一个编排")}
        (let [params (merge (default-params (:graph draft))
                            (get-in db [:pipelines :preview-params]))
-             body {:graph (:graph draft)
-                   :params (into {} (remove (fn [[_ v]] (or (nil? v) (and (string? v) (empty? v)))) params))
+             body {:params (into {} (remove (fn [[_ v]] (or (nil? v) (and (string? v) (empty? v)))) params))
                    :limit 100}]
          {:db (-> db
                   (assoc-in [:pipelines :preview-open?] true)
+                  (assoc-in [:pipelines :preview-mode] mode)
                   (assoc-in [:pipelines :preview-loading?] true)
                   (assoc-in [:pipelines :preview] nil)
                   (assoc-in [:pipelines :preview-params] params)
                   (assoc-in [:pipelines :error] nil))
-          :http {:method "POST" :url "/pipelines/0/preview" :body body
+          :http {:method "POST" :url (if saved? (str "/pipelines/" (:id draft) "/run") "/pipelines/0/preview")
+                 :body (cond-> body (not saved?) (assoc :graph (:graph draft)))
                  :on-ok [::preview-loaded] :on-err [::preview-failed]}})))))
 
 (rf/reg-event-db
@@ -587,7 +589,7 @@
                 (assoc-in [:pipelines :publish-form]
                           {:slug (:code draft) :name (:name draft)
                            :description (:description draft)
-                           :max_rows 1000 :timeout_ms 30000}))}))))
+                           :max_rows 1000 :timeout_ms 30000 :method "both"}))}))))
 
 (rf/reg-event-db
  ::set-publish

@@ -108,6 +108,8 @@ tools/local/verify.sh --full               # 一键自检, 结论见 tools/local
 
 ## 文档
 
+- [现场操作手册](docs/user-guide/现场操作手册.md)（[Word 版本](docs/user-guide/智治引擎现场操作手册.docx)）：陌生数据库、文件、建表和跨源操作。
+- [现场陌生数据验证方案](docs/acceptance/现场陌生数据验证方案.md)与[现场验证记录表](docs/acceptance/现场验证记录表.md)：独立基准、逐项判定及证据记录。
 - docs/architecture/system-design.md
 - docs/architecture/adr.md
 - docs/development/roadmap.md

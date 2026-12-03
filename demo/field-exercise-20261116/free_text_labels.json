@@ -1,0 +1,6 @@
+[
+  {"id": "sensor-note-20261116-a", "format": "text", "columns": ["sensor", "time", "reading", "operator", "reason"], "rows": [
+    ["JX-204", "09:10", 3.6, "林舟", null],
+    ["JX-204", "09:40", 2.9, "林舟", null]
+  ]}
+]

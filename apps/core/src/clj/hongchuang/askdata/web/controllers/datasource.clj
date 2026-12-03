@@ -75,9 +75,13 @@
 (defn table [deps req]
   (guarded deps req "model.edit" (fn [_] (http/ok (ds/table-detail deps (id-param req :id))))))
 
-(defn sample [deps req]
+(defn sample
+  "按页读取表样例；无主键的表由数据源明确报告不可稳定翻页。"
+  [deps req]
   (guarded deps req "model.edit"
-    (fn [_] (http/ok (ds/sample deps (id-param req :id) (some-> (get-in req [:query-params "limit"]) parse-long))))))
+    (fn [_] (http/ok (ds/sample deps (id-param req :id)
+                                  (some-> (get-in req [:query-params "limit"]) parse-long)
+                                  (some-> (get-in req [:query-params "offset"]) parse-long))))))
 
 (defn profile [deps req]
   (guarded deps req "model.edit"
@@ -100,6 +104,24 @@
   [deps req]
   (guarded deps req "model.edit"
     (fn [u] (http/ok (ds/parse-detect deps u (get-in req [:parameters :body]))))))
+
+(defn parse-excerpt [deps req]
+  (guarded deps req "model.edit"
+    (fn [u]
+      {:status 200
+       :headers {"Content-Type" "text/plain; charset=utf-8" "Cache-Control" "private, no-store"
+                 "X-Content-Type-Options" "nosniff"}
+       :body (:excerpt (ds/original-excerpt deps u (id-param req :id)))})))
+
+(defn parse-original [deps req]
+  (guarded deps req "model.edit"
+    (fn [u]
+      (let [{:keys [file_name content]} (ds/original-file deps u (id-param req :id))
+            name (clojure.string/replace (java.net.URLEncoder/encode (str file_name) "UTF-8") "+" "%20")]
+        {:status 200
+         :headers {"Content-Type" "application/octet-stream" "Cache-Control" "private, no-store"
+                   "Content-Disposition" (str "attachment; filename*=UTF-8''" name)}
+         :body (java.io.ByteArrayInputStream. ^bytes content)}))))
 
 (defn parse-codegen
   "大模型生成解析代码并试跑 (不落库)。"

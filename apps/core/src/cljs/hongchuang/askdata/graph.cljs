@@ -13,12 +13,20 @@
 (rf/reg-event-fx
  ::load
  (fn [{:keys [db]} _]
-   (let [g (merge defaults (:graph db))]
-     {:db (assoc db :graph (assoc g :loading? true))
-      :http {:url (query g) :on-ok [::loaded] :on-err [::failed]}})))
+   (let [g (merge defaults (:graph db)) token (random-uuid)]
+     {:db (assoc db :graph (assoc g :loading? true :pending token :error nil))
+      :http {:url (query g) :on-ok [::loaded token] :on-err [::failed token]}})))
 
-(rf/reg-event-db ::loaded (fn [db [_ r]] (update db :graph assoc :loading? false :data r :error nil)))
-(rf/reg-event-db ::failed (fn [db [_ e]] (update db :graph assoc :loading? false :error (get-in e [:error :message] "加载失败"))))
+(rf/reg-event-db ::loaded
+  (fn [db [_ token r]]
+    (if (= token (get-in db [:graph :pending]))
+      (update db :graph assoc :loading? false :pending nil :data r :error nil)
+      db)))
+(rf/reg-event-db ::failed
+  (fn [db [_ token e]]
+    (if (= token (get-in db [:graph :pending]))
+      (update db :graph assoc :loading? false :pending nil :data nil :error (get-in e [:error :message] "加载失败"))
+      db)))
 
 (rf/reg-event-fx
  ::set

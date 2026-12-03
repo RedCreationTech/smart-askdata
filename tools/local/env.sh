@@ -98,7 +98,7 @@ pg_val() {
 
 my_cmd() {
   if [ "$USE_DOCKER" = 1 ]; then
-    compose exec -T mariadb mariadb --default-character-set=utf8mb4 -u"$MYSQL_ROOT" -p"$MYSQL_ROOT_PASSWORD" ${1+"$@"}
+    compose exec -T mysql mysql --default-character-set=utf8mb4 -u"$MYSQL_ROOT" -p"$MYSQL_ROOT_PASSWORD" ${1+"$@"}
   else
     mysql --default-character-set=utf8mb4 -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u"$MYSQL_ROOT" -p"$MYSQL_ROOT_PASSWORD" ${1+"$@"}
   fi

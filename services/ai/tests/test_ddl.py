@@ -36,6 +36,30 @@ def test_parse_sets_pk_not_null():
     assert ddl_ir.to_dict(s)["columns"][0]["autoincrement"] is True
 
 
+def test_ir_roundtrip_preserves_explicit_not_null_columns():
+    original = _spec()
+    restored = ddl_ir.parse(ddl_ir.to_dict(original))
+    assert [c.nullable for c in restored.columns] == [c.nullable for c in original.columns]
+    assert dd.compile_ddl(restored, "mysql") == dd.compile_ddl(original, "mysql")
+
+
+def test_readback_detects_wrong_length_nullability_and_primary_key(monkeypatch):
+    from types import SimpleNamespace
+
+    obj = {"table": "t", "columns": [{"name": "code", "type": "varchar", "length": 10,
+                                       "nullable": False, "pk": True}]}
+    spec = ddl_ir.parse(obj)
+    actual = [{"schema": "public", "name": "t", "columns": [
+        {"name": "code", "data_type": "varchar(20)", "nullable": True, "is_pk": False}]}]
+    conn = SimpleNamespace(close=lambda: None)
+    conns = SimpleNamespace(connect=lambda *_: conn, resolve=lambda *_: {"type": "postgresql"})
+    monkeypatch.setattr(ddl_apply.connectors, "get", lambda *_: SimpleNamespace(introspector=lambda *_: actual))
+    result = ddl_apply.verify(conns, "test", spec, "postgresql")
+    column = result["columns"][0]
+    assert not result["ok"]
+    assert not column["type_ok"] and not column["nullable_ok"] and not column["pk_ok"]
+
+
 @pytest.mark.parametrize("mutate,code", [
     (lambda o: o.update(table="1bad"), "ddl.invalid_ir"),
     (lambda o: o["columns"].append({"name": "name", "type": "text"}), "ddl.invalid_ir"),
@@ -105,6 +129,24 @@ def test_compile_neo4j_uses_backticks_and_constraints_only():
         'CREATE CONSTRAINT `uq_student_id` IF NOT EXISTS FOR (n:`student`) REQUIRE n.`id` IS UNIQUE',
         'CREATE INDEX `idx_student_name` IF NOT EXISTS FOR (n:`student`) ON (n.`name`)',
     ]
+
+
+def test_neo4j_avoids_redundant_constraint_index_and_compiles_composite():
+    obj = json.loads(json.dumps(SPEC))
+    obj["indexes"] = [{"columns": ["id"]}, {"columns": ["name", "enrolled"]}]
+    spec = ddl_ir.parse(obj)
+    statements = dd.compile_ddl(spec, "neo4j")
+    assert len(statements) == 2
+    assert "idx_student_id" not in " ".join(statements)
+    assert "ON (n.`name`, n.`enrolled`)" in statements[1]
+    assert dd._neo4j_constraint_names(spec) == ["uq_student_id", "idx_student_name_enrolled"]
+
+
+def test_neo4j_unique_composite_index_becomes_unique_constraint():
+    obj = json.loads(json.dumps(SPEC))
+    obj["indexes"] = [{"columns": ["name", "enrolled"], "unique": True}]
+    statements = dd.compile_ddl(ddl_ir.parse(obj), "neo4j")
+    assert "REQUIRE (n.`name`, n.`enrolled`) IS UNIQUE" in statements[1]
 
 
 def test_compile_neo4j_never_reports_zero_statement_success():
@@ -191,6 +233,32 @@ def test_from_sample_bigint_and_pk_override():
     assert spec.pk == ["v"]
 
 
+def test_sample_inference_preserves_precision_and_identifiers():
+    spec = ddl_ir.from_sample(
+        ["code", "amount", "small", "large_int", "bad_date", "zoned"],
+        [["00123", "1234.12345678", "1e-8", 9_223_372_036_854_775_808,
+          "2026-99-99", "2026-01-01T08:00:00+08:00"]], "sample")
+    cols = {c.name: c for c in spec.columns}
+    assert cols["code"].type == "varchar"
+    assert (cols["amount"].type, cols["amount"].scale) == ("decimal", 8)
+    assert (cols["small"].type, cols["small"].scale) == ("decimal", 8)
+    assert cols["large_int"].type == "decimal"
+    assert cols["bad_date"].type == "varchar"
+    assert cols["zoned"].type == "varchar"
+
+
+def test_sample_excessive_decimal_scale_fails_instead_of_truncating():
+    with pytest.raises(ddl_ir.DdlError, match="精度或小数位"):
+        ddl_ir.from_sample(["amount"], [["0." + "0" * 30 + "1"]], "sample")
+
+
+def test_sample_does_not_infer_a_primary_key_from_duplicate_or_null_values():
+    duplicated = ddl_ir.from_sample(["device_id", "seq_id"], [[1, 7], [1, 8]], "sample")
+    assert duplicated.pk == ["seq_id"]
+    nulls = ddl_ir.from_sample(["device_id"], [[1], [None]], "sample")
+    assert not nulls.pk
+
+
 def test_from_sample_sanitizes_names_and_rejects_empty():
     spec = ddl_ir.from_sample(["学生 姓名"], [["张三"]], "学生表")
     assert spec.table == "t_sample" or spec.table.isidentifier()
@@ -254,6 +322,34 @@ def test_natural_language_draft_retries_invalid_ir_then_compiles_all_targets():
         statements = dd.compile_ddl(spec, target)
         assert statements
         ddl_guard.check_all(statements)
+
+
+def test_model_cannot_redirect_explicit_table_or_schema():
+    llm = _StubLlm([SPEC, {**SPEC, "table": "qc", "schema": "lab"}])
+    spec, meta = ddl_author.draft(llm, intent="按批次建表", table="qc", schema="lab")
+    assert (spec.table, spec.schema, meta["attempts"], meta["source"]) == ("qc", "lab", 2, "intent")
+
+
+def test_committed_ddl_preserves_receipt_if_catalog_connection_fails(monkeypatch):
+    from unittest.mock import MagicMock
+    conns = MagicMock()
+    conns.resolve.return_value = {"type": "postgresql"}
+    adapter = MagicMock()
+    monkeypatch.setattr(ddl_apply.connectors, "get", lambda _: adapter)
+    conns.connect.side_effect = ConnectionError()
+    result = ddl_apply.run(conns, "lab", _spec(), confirm=True, dry_run=False)
+    adapter.opener.return_value.commit.assert_called_once()
+    assert result["executed"] > 0
+    assert result["readback"] == {"ok": False, "reason": "catalog_unavailable"}
+
+
+def test_graph_readback_rejects_equally_named_index_on_wrong_label():
+    from unittest.mock import MagicMock
+    conns = MagicMock()
+    cur = conns.connect.return_value.cursor.return_value.__enter__.return_value
+    cur.fetchall.side_effect = [[], [("idx_event_message", "RANGE", "NODE", ["other"], ["message"])]]
+    spec = ddl_ir.parse({"table": "event", "columns": [{"name": "message", "type": "text"}]})
+    assert ddl_apply.verify(conns, "trace", spec, "neo4j")["missing"] == ["idx_event_message"]
 
 
 # ============================================================================ dry-run / 执行门槛

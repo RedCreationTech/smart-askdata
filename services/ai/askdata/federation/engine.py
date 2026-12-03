@@ -336,8 +336,12 @@ def _norm(v: Any) -> Any:
     return v
 
 
-def _timeout(con, timeout_ms: int):
-    timer = threading.Timer(max(0.2, timeout_ms / 1000.0), con.interrupt)
+def _timeout(con, timeout_ms: int, expired: threading.Event):
+    def interrupt():
+        expired.set()
+        con.interrupt()
+
+    timer = threading.Timer(max(0.2, timeout_ms / 1000.0), interrupt)
     timer.daemon = True
     timer.start()
     return timer
@@ -467,7 +471,8 @@ def validate(conns, sql_text: str, sources: Optional[list[str]]) -> dict:
 
 def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[dict] = None,
           limit: int = 200, timeout_ms: int = 30000, mode: Optional[str] = None,
-          policies: Optional[list[dict]] = None) -> dict:
+          policies: Optional[list[dict]] = None, offset: int = 0,
+          sort_by: Optional[str] = None, sort_order: str = "asc") -> dict:
     t0 = time.monotonic()
     parsed = fsql.parse(sql_text)
     resolved = _source_codes(conns, parsed, sources)
@@ -479,6 +484,8 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
         _bad("federation.mode", f"未知联邦模式 {mode}")
 
     con = duckdb.connect(database=":memory:")
+    expired = threading.Event()
+    timer = _timeout(con, timeout, expired)
     sources_info: list[dict] = []
     warnings: list[str] = []
     mapping: dict[tuple[str, Optional[str], str], str] = {}
@@ -490,6 +497,8 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
                 pass
 
         for code in sorted(parsed.sources):
+            if expired.is_set():
+                _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
             cfg = resolved[code]["cfg"]
             typ = _type_info(cfg)
             refs = sorted(parsed.refs[code], key=lambda x: (x[0] or "", x[1]))
@@ -512,6 +521,8 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
                 except FederationError:
                     raise
                 except Exception as e:  # noqa: BLE001  直连失败 (驱动/协议/权限) → 抽取
+                    if expired.is_set():
+                        _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
                     _drop_local_views(con, code)
                     try:
                         con.execute(f"DETACH {_q(code)}")
@@ -523,12 +534,17 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
             if used_mode == "materialize":
                 fetch = _materialize_graph if resolved[code]["spec"].kind == "graph" else _materialize
                 try:
-                    m, w, tables = fetch(con, conns, code, cfg, refs, timeout)
+                    remaining = max(1, timeout - int((time.monotonic() - t0) * 1000))
+                    m, w, tables = fetch(con, conns, code, cfg, refs, remaining)
                 except FederationError:
                     raise
                 except ExecutionError as e:
+                    if expired.is_set():
+                        _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
                     _bad(e.code, f"数据源 {code} 抽取失败: {e.message}")
                 except Exception as e:  # noqa: BLE001
+                    if expired.is_set():
+                        _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
                     _bad("federation.materialize_failed",
                          f"数据源 {code} 抽取失败: {str(e).splitlines()[0] if str(e).strip() else type(e).__name__}")
                 mapping.update(m)
@@ -536,9 +552,10 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
                 src_tables = tables
             sources_info.append({"code": code, "type": typ, "mode": used_mode, "tables": src_tables})
 
+        if expired.is_set():
+            _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
         mapping, policy_applied = _secure_mapping(con, mapping, policies)
-        final_sql = fsql.wrap_limit(fsql.rewrite(parsed, mapping), lim)
-        timer = _timeout(con, timeout)
+        final_sql = fsql.wrap_limit(fsql.rewrite(parsed, mapping), lim, offset, sort_by, sort_order)
         try:
             cur = con.execute(final_sql, bind)
             description = [(d[0], str(d[1])) for d in cur.description]
@@ -546,10 +563,12 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
         except duckdb.InterruptException:
             _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
         except duckdb.Error as e:
+            if expired.is_set():
+                _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
             _bad("federation.sql_failed", str(e).splitlines()[0] if str(e).strip() else type(e).__name__)
-        finally:
-            timer.cancel()
 
+        if expired.is_set():
+            _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
         truncated = len(raw) > lim
         raw = raw[:lim]
         return {
@@ -557,6 +576,9 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
             "rows": [[_norm(v) for v in r] for r in raw],
             "row_count": len(raw),
             "truncated": truncated,
+            "offset": offset,
+            "sort_by": sort_by,
+            "sort_order": sort_order if sort_by else None,
             "elapsed_ms": int((time.monotonic() - t0) * 1000),
             "sources": sources_info,
             "params": sorted(parsed.params),
@@ -564,5 +586,8 @@ def query(conns, sql_text: str, sources: Optional[list[str]], params: Optional[d
             "warnings": warnings,
             "policy_applied": policy_applied,
         }
+    except duckdb.InterruptException:
+        _bad("federation.timeout", f"查询超过 {timeout} ms, 已中断")
     finally:
+        timer.cancel()
         con.close()

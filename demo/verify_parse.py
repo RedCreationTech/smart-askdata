@@ -307,7 +307,7 @@ def eq(a, b):
 
 
 def compare(expected_rows, actual_rows):
-    """逐单元格比对: 缺行按整行不计, 多出的行忽略。"""
+    """逐单元格比对；行数一致性由调用方单独验证。"""
     total = sum(len(r) for r in expected_rows)
     hit = 0
     for i, exp in enumerate(expected_rows):
@@ -318,8 +318,11 @@ def compare(expected_rows, actual_rows):
     return hit, total
 
 
-def run_sample(s):
-    res = {"name": s["name"], "class": s["cls"], "expected_format": s["fmt"]}
+def run_sample(s, include_values=False):
+    # 即使请求失败也将预期单元格计入分母，不能靠遗漏失败样本抬高准确率。
+    res = {"name": s["name"], "class": s["cls"], "expected_format": s["fmt"],
+           "cell_hit": 0, "cell_total": sum(len(row) for row in s["rows"]),
+           "columns_ok": False, "rows_ok": False}
     try:
         d = post("/internal/v1/parse/detect", {**payload(s), "limit": 100})
     except urllib.error.HTTPError as e:
@@ -340,6 +343,7 @@ def run_sample(s):
         res["attempts"] = g.get("attempts", 0)
         res["fixed"] = bool(g.get("fixed"))
         res["code_lines"] = len((g.get("code") or "").splitlines())
+        res["review"] = g.get("review")
     else:
         frame = d["parse"]
         if d["requires_llm"]:
@@ -347,13 +351,18 @@ def run_sample(s):
             return res
     res["columns"] = frame.get("columns", [])
     rows = frame.get("rows", [])
+    if include_values:
+        res["actual_rows"] = rows
+        res["expected_rows"] = s["rows"]
     res["row_count"] = len(rows)
+    res["expected_row_count"] = len(s["rows"])
+    res["rows_ok"] = len(rows) == len(s["rows"])
     want_cols = s.get("columns") or s.get("cols_for_llm") or []
     res["columns_ok"] = all(eq(a, b) for a, b in zip(res["columns"], want_cols)) \
         and len(res["columns"]) == len(want_cols)
     hit, total = compare(s["rows"], rows)
     res["cell_hit"], res["cell_total"] = hit, total
-    res["ok"] = bool(res["format_ok"] and res["columns_ok"] and hit == total)
+    res["ok"] = bool(res["format_ok"] and res["columns_ok"] and res["rows_ok"] and hit == total)
     return res
 
 
@@ -380,12 +389,15 @@ def main():
     classes = {}
     for r in results:
         key = class_key(r["class"])
-        c = classes.setdefault(key, {"n": 0, "fmt": 0, "cells": 0, "hits": 0, "ok": 0})
+        c = classes.setdefault(key, {"n": 0, "fmt": 0, "cells": 0, "hits": 0, "ok": 0,
+                                     "column_mismatches": 0, "row_count_mismatches": 0})
         c["n"] += 1
         c["fmt"] += 1 if r.get("format_ok") else 0
         c["ok"] += 1 if r.get("ok") else 0
         c["cells"] += r.get("cell_total", 0)
         c["hits"] += r.get("cell_hit", 0)
+        c["column_mismatches"] += not r.get("columns_ok", False)
+        c["row_count_mismatches"] += not r.get("rows_ok", False)
 
     # 2-A1 识别率 ≥90%; 2-A2 结构化 100%, 半结构化/自由文本 ≥85%
     fmt_min = {"csv": .9, "json": .9, "log": .9, "markdown+kv": .9, "yaml+xml": 1.0}
@@ -396,7 +408,8 @@ def main():
     for name, c in classes.items():
         facc = c["fmt"] / c["n"]
         cacc = c["hits"] / c["cells"] if c["cells"] else 0
-        ok = facc >= fmt_min.get(name, 1.0) and cacc >= cell_min.get(name, 1.0)
+        ok = (facc >= fmt_min.get(name, 1.0) and cacc >= cell_min.get(name, 1.0)
+              and not c["column_mismatches"] and not c["row_count_mismatches"])
         if not ok:
             failures.append(name)
         print(f"{name:<14} {c['n']:>3}   {c['fmt']:>4}/{c['n']:<4}  {cacc:>9.1%}   "

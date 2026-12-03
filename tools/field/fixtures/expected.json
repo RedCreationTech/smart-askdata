@@ -1,0 +1,25 @@
+{
+  "source_rows": 7,
+  "bad_physical_line": 4,
+  "key_issue_rows": [
+    1,
+    2,
+    5,
+    6,
+    7
+  ],
+  "quality_kept_ids": [
+    101,
+    102,
+    104,
+    105
+  ],
+  "published_ids": [
+    102,
+    104,
+    105
+  ],
+  "quality_condition": "quality_flag = 1 AND batch_no IS NOT NULL AND batch_no <> ''",
+  "deduplicate_key": "batch_no",
+  "retention_order": "revision DESC, sample_id DESC"
+}

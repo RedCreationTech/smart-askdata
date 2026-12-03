@@ -73,7 +73,11 @@ def run(conns, code: str, spec: DdlSpec, confirm: bool = False, dry_run: bool = 
     finally:
         conn.close()
 
-    readback = verify(conns, code, spec, target)
+    try:
+        readback = verify(conns, code, spec, target)
+    except Exception:
+        # The commit succeeded. Preserve the receipt even if the second connection is unavailable.
+        readback = {"ok": False, "reason": "catalog_unavailable"}
     return {**p, "dry_run": False, "executed": len(p["statements"]),
             "exec_ms": int((time.monotonic() - t0) * 1000), "readback": readback}
 
@@ -85,39 +89,62 @@ def verify(conns, code: str, spec: DdlSpec, target: str) -> dict:
     try:
         cfg = conns.resolve(code)
         introspected = connectors.get(target).introspector(tables, cfg, False)
+        matches = [t for t in introspected if t["name"] == spec.table
+                   and (not spec.schema or t["schema"] == spec.schema)]
+        if len(matches) > 1 and not spec.schema and target in ("postgresql", "kingbase"):
+            with tables.cursor() as cur:
+                cur.execute("SELECT current_schema()")
+                active_schema = cur.fetchone()[0]
+            matches = [t for t in matches if t["schema"] == active_schema]
     finally:
         tables.close()
-    found = None
-    for t in introspected:
-        if t["name"].lower() == spec.table.lower() and (not spec.schema or str(t["schema"]).lower() == spec.schema.lower()):
-            found = t
-            break
-    if found is None:
-        return {"ok": False, "reason": "table_not_found"}
+    if len(matches) != 1:
+        return {"ok": False, "reason": "ambiguous_table" if matches else "table_not_found"}
+    found = matches[0]
     expect = {k.lower(): v for k, v in dd.expected_columns(spec, target).items()}
-    actual = {c["name"].lower(): c["data_type"] for c in found["columns"]}
+    actual = {c["name"].lower(): c for c in found["columns"]}
+    logical = {c.name.lower(): c for c in spec.columns}
     cols = []
     for name, exp in expect.items():
-        act = actual.get(name)
-        cols.append({"name": name, "expected": exp, "actual": act,
-                     "ok": act is not None and norm_type(exp) == norm_type(act)})
+        actual_col = actual.get(name) or {}
+        act = actual_col.get("data_type")
+        exp_args = re.search(r"\(([^)]+)\)", exp)
+        act_args = re.search(r"\(([^)]+)\)", act or "")
+        args_ok = not exp_args or bool(act_args and re.sub(r"\s+", "", exp_args.group(1)) ==
+                                      re.sub(r"\s+", "", act_args.group(1)))
+        type_ok = act is not None and norm_type(exp) == norm_type(act) and args_ok
+        nullable_ok = actual_col.get("nullable") is not None and actual_col["nullable"] == logical[name].nullable
+        pk_ok = actual_col.get("is_pk") is not None and actual_col["is_pk"] == logical[name].pk
+        cols.append({"name": name, "expected": exp, "actual": act, "type_ok": type_ok,
+                     "expected_nullable": logical[name].nullable, "actual_nullable": actual_col.get("nullable"),
+                     "nullable_ok": nullable_ok, "expected_pk": logical[name].pk,
+                     "actual_pk": actual_col.get("is_pk"), "pk_ok": pk_ok,
+                     "ok": type_ok and nullable_ok and pk_ok})
     extra = sorted(set(actual) - set(expect))
     ok = all(c["ok"] for c in cols) and not extra
     return {"ok": ok, "table": found["name"], "schema": found["schema"], "columns": cols, "extra_columns": extra}
 
 
 def _verify_neo4j(conns, code: str, spec: DdlSpec) -> dict:
-    names = dd._neo4j_constraint_names(spec)
+    expected = dd.neo4j_schema(spec)
+    actual = set()
+    wanted = {obj[0] for obj in expected}
+    details = []
     conn = conns.connect(code, 30000)
-    existing = set()
-    with conn.cursor() as cur:
-        for sql in ("SHOW CONSTRAINTS YIELD name RETURN name", "SHOW INDEXES YIELD name RETURN name"):
-            try:
-                cur.execute(sql)
-                existing |= {r[0] for r in cur.fetchall()}
-            except Exception:  # noqa: BLE001
-                continue
-    conn.close()
-    found = [n for n in names if n in existing]
-    return {"ok": len(found) == len(names), "constraints": names, "found": found,
-            "missing": [n for n in names if n not in existing]}
+    try:
+        with conn.cursor() as cur:
+            for catalog in ("CONSTRAINTS", "INDEXES"):
+                cur.execute(f"SHOW {catalog} YIELD name, type, entityType, labelsOrTypes, properties "
+                            "RETURN name, type, entityType, labelsOrTypes, properties")
+                for name, kind, entity, labels, props in cur.fetchall():
+                    if name in wanted:
+                        actual.add((name, kind, entity, tuple(labels or ()), tuple(props or ())))
+                        details.append({"name": name, "kind": kind, "entity": entity,
+                                        "labels": labels, "properties": props})
+    finally:
+        conn.close()
+    names = [obj[0] for obj in expected]
+    found = [name for name, kind, entity, label, props in expected
+             if (name, kind, entity, (label,), tuple(props)) in actual]
+    return {"ok": len(found) == len(expected), "constraints": names, "found": found, "objects": details,
+            "missing": [n for n in names if n not in found]}

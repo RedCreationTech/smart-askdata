@@ -65,7 +65,7 @@
                  (edge (:ref e) d "映射到" {:provenance (:provenance e)}))
                (for [r (:entity_relationships snap)]
                  (edge (:from r) (:to r) (or (:label r) "业务关联")
-                       {:cardinality (:cardinality r) :via (:via r) :provenance (:provenance r)}))
+                       {:ref (:ref r) :cardinality (:cardinality r) :via (:via r) :provenance (:provenance r)}))
                (for [a (:actions snap)]
                  (edge (:ref a) (:entity a) "作用于" {:action_kind (:kind a)}))
                (for [a (:actions snap) :when (:metric a)]
@@ -104,7 +104,9 @@
   [{:keys [nodes edges]} {:keys [focus depth terms?] :or {depth 1}}]
   (let [by-id (into {} (map (juxt :id identity)) nodes)
         structural (remove :analysis edges)]
-    (if (and focus (by-id focus))
+    (cond
+      (and focus (not (by-id focus))) {:focus focus :nodes [] :edges []}
+      focus
       (let [reach (loop [frontier #{focus} seen #{focus} d 0]
                     (if (or (>= d depth) (empty? frontier))
                       seen
@@ -115,6 +117,7 @@
         {:focus focus
          :nodes (vec (keep by-id keep-ids))
          :edges (vec (concat (filter #(and (keep-ids (:source %)) (keep-ids (:target %))) structural) analysis))})
+      :else
       (let [keep? (fn [n] (or terms? (not= "term" (:kind n))))
             ids (set (map :id (filter keep? nodes)))]
         {:nodes (vec (filter keep? nodes))

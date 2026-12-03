@@ -56,6 +56,19 @@
            (fn [u] (http/ok (pipe/delete-schedule! deps u (id-param req))))))
 
 ;; ---------------------------------------------------------------- 数据 API 管理
+(defn lineage-detail [deps req]
+  (guarded deps req "ask"
+    (fn [user]
+      (let [{:keys [kind id]} (:path-params req)]
+        (http/ok (pipe/lineage-detail deps user kind (if (= kind "table") id (parse-long id))))))))
+
+(defn lineage-records [deps req]
+  (guarded deps req "ask" (fn [user] (http/ok (pipe/lineage-records deps user (get-in req [:path-params :kind])
+                                                                     (id-param req) (get-in req [:parameters :body]))))))
+
+(defn assets [deps req]
+  (guarded deps req "ask" (fn [user] (http/ok {:items (pipe/asset-catalog deps user)}))))
+
 (defn list-apis [deps req]
   (guarded deps req "ask"
            (fn [u] (http/ok {:items (pipe/list-apis deps u)}))))
@@ -95,40 +108,56 @@
     (when (str/starts-with? (str/lower-case h) "bearer ")
       (str/trim (subs h 7)))))
 
+(defn- request-body [req]
+  (let [body (or (get-in req [:parameters :body]) (:body req))]
+    (if (map? body) body {})))
+
 (defn- merged-params [req]
   (let [q (:query-params req)
-        q (into {} (remove (fn [[k _]] (#{"limit" "format"} k)) q))
-        body (:body req)
+        q (into {} (remove (fn [[k _]] (#{"limit" "format" "offset" "sort_by" "sort_order"} k)) q))
+        body (request-body req)
         b (cond
             (and (map? body) (map? (:params body))) (:params body)
-            (map? body) body
+            (map? body) (apply dissoc body [:limit :format :offset :sort_by :sort_order
+                                           "limit" "format" "offset" "sort_by" "sort_order"])
             :else {})]
     (merge q b)))
 
 (defn- call-options [req]
   {:slug (get-in req [:path-params :slug])
+   :method (some-> (:request-method req) name str/lower-case)
    :token (bearer req)
    :params (merged-params req)
    :limit (some-> (or (get-in req [:query-params "limit"])
-                      (get-in req [:body :limit]))
-                  parse-long)
+                      (get (request-body req) :limit))
+                  str parse-long)
    :format (or (get-in req [:query-params "format"])
-               (get-in req [:body :format]))})
+               (get (request-body req) :format))
+   :offset (or (get-in req [:query-params "offset"]) (get (request-body req) :offset) 0)
+   :sort_by (or (get-in req [:query-params "sort_by"]) (get (request-body req) :sort_by))
+   :sort_order (or (get-in req [:query-params "sort_order"]) (get (request-body req) :sort_order) "asc")})
+
+(defn- call-response [deps req caller]
+  (let [{:keys [slug] :as opts} (call-options req)
+        out (pipe/call-published! deps opts caller)]
+    (if-let [csv (:csv out)]
+      {:status 200
+       :headers {"Content-Type" "text/csv; charset=utf-8"
+                 "Content-Disposition" (str "attachment; filename=\"" slug ".csv\"")
+                 "Cache-Control" "no-store"}
+       :body csv}
+      {:status 200 :headers {"Cache-Control" "no-store"} :body (dissoc out :csv)})))
 
 (defn open-api [deps req]
-  (public
-   (fn []
-     (let [{:keys [slug] :as opts} (call-options req)
-           out (pipe/call-published! deps opts)]
-       (if-let [csv (:csv out)]
-         {:status 200
-          :headers {"Content-Type" "text/csv; charset=utf-8"
-                    "Content-Disposition" (str "attachment; filename=\"" slug ".csv\"")
-                    "Cache-Control" "no-store"}
-          :body csv}
-         {:status 200
-          :headers {"Cache-Control" "no-store"}
-          :body (dissoc out :csv)})))))
+  (public #(call-response deps req nil)))
+
+(defn account-api [deps req]
+  (guarded deps req "ask" #(call-response deps req %)))
+
+(defn account-docs [deps req]
+  (guarded deps req "ask"
+           (fn [u] {:status 200 :headers {"Content-Type" "text/html; charset=utf-8" "Cache-Control" "no-store"}
+                    :body (pipe/account-docs deps u (get-in req [:path-params :slug]))})))
 
 (defn open-docs [deps _req]
   (public

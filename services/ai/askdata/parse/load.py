@@ -24,11 +24,6 @@ class LoadError(Exception):
         self.code, self.message = code, message
 
 
-def _db_name(raw: str, i: int) -> str:
-    s = re.sub(r"[^A-Za-z0-9_]", "_", str(raw or "")).strip("_")
-    return s if ddl_ir.NAME_RE.match(s) else f"col_{i + 1}"
-
-
 def _coerce(v, data_type: str, target: str):
     if v is None or not isinstance(v, str):
         return v
@@ -79,12 +74,14 @@ def load(conns, code: str, table: str, columns: list[str], rows: list[list], sch
     if schema and not ddl_ir.NAME_RE.match(schema):
         raise LoadError("parse.invalid_schema", f"schema 名不合法: {schema!r}")
 
-    names = [_db_name(c, i) for i, c in enumerate(columns)]
+    names = [ddl_ir.sample_header(c, i)[0] for i, c in enumerate(columns, 1)]
+    if len({n.lower() for n in names}) != len(names):
+        raise LoadError("parse.duplicate_columns", "多个字段映射到同一目标列，请修改表头后重试")
     found = _find(conns, code, table, schema, timeout_ms)
     if found is None:
         if not create:
             raise LoadError("parse.table_missing", f"目标表 {table} 不存在; 传 create=true 可按解析结果自动建表")
-        spec = ddl_ir.from_sample(columns, rows[:200], table, schema)
+        spec = ddl_ir.from_sample(columns, rows, table, schema)
         ddl_apply.run(conns, code, spec, confirm=True, dry_run=False)
         found = _find(conns, code, table, schema, timeout_ms)
         if found is None:
@@ -108,7 +105,8 @@ def load(conns, code: str, table: str, columns: list[str], rows: list[list], sch
     ph = "?" if target == "dameng" else "%s"
     q = lambda n: dd.quote(n, target)  # noqa: E731
     tbl = f"{q(found['schema'])}.{q(found['name'])}" if found.get("schema") and target != "mysql" else q(found["name"])
-    sql = f"INSERT INTO {tbl} ({', '.join(q(c) for c in actual)}) VALUES ({', '.join([ph] * len(actual))})"
+    insert = f"INSERT INTO {tbl} ({', '.join(q(c) for c in actual)}) VALUES"
+    sql = f"{insert} ({', '.join([ph] * len(actual))})"
 
     opener = connectors.get(target).opener
     conn = opener(cfg, timeout_ms, writable=True)
@@ -118,7 +116,11 @@ def load(conns, code: str, table: str, columns: list[str], rows: list[list], sch
             for start in range(0, len(rows), CHUNK):
                 chunk = [[_coerce(v, types[i], target) for i, v in enumerate(r[:len(columns)])] for r in rows[start:start + CHUNK]]
                 try:
-                    cur.executemany(sql, chunk)
+                    if target == "postgresql":
+                        from psycopg2.extras import execute_values
+                        execute_values(cur, insert + " %s", chunk, page_size=CHUNK)
+                    else:
+                        cur.executemany(sql, chunk)
                 except Exception as e:  # noqa: BLE001
                     msg = (str(e).strip().splitlines() or [type(e).__name__])[0][:300]
                     raise LoadError("parse.insert_failed", f"第 {start + 1} 行起写入失败: {msg}") from None

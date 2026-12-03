@@ -14,10 +14,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import decimal
 import json
 import os
+from pathlib import Path
+import subprocess
 import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
@@ -105,6 +108,19 @@ def mysql_rows(sql):
             return cur.fetchall()
     finally:
         conn.close()
+
+
+def dameng_baseline_rows():
+    """只读 JDBC 直连，不经平台代理或联邦查询，失败时禁止回退到平台结果。"""
+    root = Path(__file__).resolve().parent.parent
+    jar = root / "apps/core/lib/jdbc/DmJdbcDriver17.jar"
+    source = root / "tools/DamengBaseline.java"
+    result = subprocess.run(["java", "-cp", str(jar), str(source)], capture_output=True,
+                            text=True, timeout=120, check=False)
+    if result.returncode:
+        raise RuntimeError(f"达梦独立 JDBC 基准失败 (退出码 {result.returncode})")
+    return [tuple(base64.b64decode(part, validate=True).decode("utf-8")
+                  for part in line.split("\t")) for line in result.stdout.splitlines() if line]
 
 
 def num(v):
@@ -403,8 +419,7 @@ GROUP BY 1 ORDER BY 1"""
     check(bool((lims or {}).get("tables")), "catalog.dameng_available",
           {"lims_tables": ["%s.%s" % (t["schema"], t["table"]) for t in (lims or {}).get("tables", [])]}, steps)
 
-    dm_oos = [(r[0], r[1]) for r in rows_of(preview(
-        "SELECT batch_no, oos_no FROM lims.SYSDBA.oos_record ORDER BY batch_no, oos_no", ["lims"], 1000))]
+    dm_oos = dameng_baseline_rows()
     alarm_cnt = {bn: c for bn, c in pg_rows("SELECT batch_no, count(*) FROM alarm_event GROUP BY batch_no")}
     out_cnt = {bn: c for bn, c in
                mysql_rows("SELECT batch_no, count(*) FROM outbound_line WHERE batch_no IS NOT NULL GROUP BY batch_no")}
@@ -422,8 +437,8 @@ ORDER BY o.batch_no, o.oos_no"""
           {"rows": len(got7), "sample": got7[:3],
            "modes": {s["code"]: s["mode"] for s in out7["sources"]},
            "truncated": out7.get("truncated"), "elapsed_ms": out7.get("elapsed_ms"),
-           "baseline_method": "PG/MySQL 侧用 psycopg2/pymysql 直连算分组计数; 达梦侧无 Python 驱动, "
-                              "由平台单源投影取 batch_no/oos_no 后在本地做等价 JOIN (口径如实标注)"}, steps)
+           "baseline_method": "达梦使用独立 JVM JDBC 只读直连；PG/MySQL 使用 psycopg2/pymysql 直连，"
+                              "三源结果在脚本中独立计算 JOIN"}, steps)
 
     evidence = {
         "indicator": "指标4 4-B2 Neo4j 图数据与关系表同视图联合查询",

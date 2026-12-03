@@ -70,10 +70,10 @@
     (audit! query-fn user "graph.search" datasource {:label label :keyword keyword :count (count (:items out))})
     out))
 
-(defn neighbors [{:keys [query-fn ai]} user {:keys [datasource node_id depth limit]}]
+(defn neighbors [{:keys [query-fn ai]} user {:keys [datasource node_id depth limit rel_type]}]
   (when (str/blank? (str node_id)) (fail 422 "graph.node_required" "请选择要展开的节点"))
   (check-source! query-fn user datasource)
-  (let [out (ai/graph-neighbors! ai {:datasource datasource :node_id node_id
+  (let [out (ai/graph-neighbors! ai {:datasource datasource :node_id node_id :rel_type (or rel_type "")
                                      :depth (clamp depth 1 3 1) :limit (clamp limit 1 2000 300)})]
     (audit! query-fn user "graph.neighbors" datasource
             {:node_id node_id :depth depth :nodes (count (:nodes out)) :edges (count (:edges out))})

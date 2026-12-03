@@ -19,9 +19,11 @@ import os
 from contextlib import closing
 import random
 
-PG_ADMIN = {"host": "127.0.0.1", "port": 55432, "user": "postgres",
+PG_ADMIN = {"host": os.environ.get("PERF_PG_HOST", "127.0.0.1"),
+            "port": int(os.environ.get("PERF_PG_PORT", "55432")), "user": "postgres",
             "password": os.environ.get("PG_SUPER_PASSWORD", "askdata-local")}
-MY_ADMIN = {"host": "127.0.0.1", "port": 53306, "user": "root",
+MY_ADMIN = {"host": os.environ.get("PERF_MYSQL_HOST", "127.0.0.1"),
+            "port": int(os.environ.get("PERF_MYSQL_PORT", "53306")), "user": "root",
             "password": os.environ.get("MYSQL_ROOT_PASSWORD", "askdata-local"),
             "database": "demo_mes", "charset": "utf8mb4"}
 RO_USER = "askdata_ro"

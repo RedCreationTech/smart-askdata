@@ -226,6 +226,28 @@
       (touch! handle)
       out)))
 
+(defn foreign-keys!
+  "通过当前 JDBC 会话读取表的声明外键，返回与连接器统一的七列结构。"
+  [handle {:keys [schema table]}]
+  (when-not (and (string? schema) (not (str/blank? schema)) (<= (count schema) 128)
+                 (string? table) (not (str/blank? table)) (<= (count table) 128))
+    (fail 422 "dm.invalid_metadata_target" "读取外键需要有效的 schema 和表名"))
+  (let [{:keys [conn]} (sess handle)
+        ^java.sql.DatabaseMetaData metadata (.getMetaData ^Connection conn)]
+    (with-open [^ResultSet rs (.getImportedKeys metadata nil schema table)]
+      (let [rows (loop [items []]
+                   (if (.next rs)
+                     (do
+                       (when (>= (count items) max-rows)
+                         (fail 422 "dm.metadata_too_many" "外键列数超过内部通道上限"))
+                       (recur (conj items ["f" (.getString rs "FKTABLE_SCHEM")
+                                           (.getString rs "FKTABLE_NAME") (.getString rs "FKCOLUMN_NAME")
+                                           (.getString rs "PKTABLE_SCHEM") (.getString rs "PKTABLE_NAME")
+                                           (.getString rs "PKCOLUMN_NAME")])))
+                     items))]
+        (touch! handle)
+        {:rows rows}))))
+
 (defn execute!
   "写语句 (建表 / 建索引 / 注释), 需 writable 会话; 由调用方 commit / rollback。"
   [handle {:keys [sql params]}]

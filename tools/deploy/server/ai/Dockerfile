@@ -14,6 +14,8 @@ WORKDIR /srv
 COPY src/pyproject.toml ./
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/requirements.txt \
  && pip install --prefer-binary -r /tmp/requirements.txt
+# 与镜像内 DuckDB 版本一起固化，避免首次跨源请求在线下载扩展导致超时或离线不可用。
+RUN python -c "import duckdb; c=duckdb.connect(); [c.execute('INSTALL ' + e) for e in ('postgres_scanner', 'mysql_scanner')]; [c.execute('LOAD ' + e) for e in ('postgres_scanner', 'mysql_scanner')]"
 COPY src/askdata ./askdata
 RUN pip install --no-deps .
 

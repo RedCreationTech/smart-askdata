@@ -169,7 +169,7 @@ def parse(obj: dict) -> DdlSpec:
 
 def to_dict(spec: DdlSpec) -> dict:
     return {"table": spec.table, "schema": spec.schema, "comment": spec.comment,
-            "columns": [{k: v for k, v in c.__dict__.items() if v is not None and v is not False}
+            "columns": [{k: v for k, v in c.__dict__.items() if v is not None}
                         for c in spec.columns],
             "indexes": [{"columns": i.columns, "name": i.name, "unique": i.unique} for i in spec.indexes],
             "relationships": [r.__dict__ for r in spec.relationships]}
@@ -219,7 +219,7 @@ def _header_comment(name: str) -> Optional[str]:
     return None
 
 
-def _sample_header(raw: Any, position: int) -> tuple[str, Optional[str]]:
+def sample_header(raw: Any, position: int) -> tuple[str, Optional[str]]:
     """解析样本表头，支持 ``field（注释）``、``field:注释`` 与中文表头。"""
     original = str(raw).strip()
     base, explicit_comment = original, None
@@ -244,6 +244,7 @@ def _sample_header(raw: Any, position: int) -> tuple[str, Optional[str]]:
 
 def _infer_type(values: list) -> tuple[str, Optional[int], Optional[int], Optional[int]]:
     import datetime as dt
+    from decimal import Decimal, InvalidOperation
 
     vals = [v for v in values if v is not None and v != ""]
     if not vals:
@@ -254,30 +255,50 @@ def _infer_type(values: list) -> tuple[str, Optional[int], Optional[int], Option
 
     if all(isinstance(v, bool) for v in vals):
         return "boolean", None, None, None
+    def numeric_type(numbers, *, minimum_precision=0, minimum_scale=0):
+        try:
+            decimals = [Decimal(str(n)) for n in numbers]
+            if not all(n.is_finite() for n in decimals):
+                raise InvalidOperation
+            scale = max(minimum_scale, *(max(0, -n.as_tuple().exponent) for n in decimals))
+            digits = max(max(1, len(n.as_tuple().digits) + n.as_tuple().exponent) for n in decimals)
+            precision = max(minimum_precision, digits + scale + 2)
+            if precision > 38 or scale > 30:
+                raise DdlError("ddl.sample_numeric_overflow", "样本数值的精度或小数位超出跨数据库支持范围，请调整字段类型")
+            return "decimal", None, precision, scale
+        except InvalidOperation as exc:
+            raise DdlError("ddl.invalid_sample", "样本包含非有限数值") from exc
+
     if all_of(int):
-        return ("bigint" if any(abs(v) > 2_147_483_647 for v in vals) else "integer"), None, None, None
+        if any(v < -(2**63) or v > 2**63 - 1 for v in vals):
+            return numeric_type(vals)
+        return ("bigint" if any(v < -(2**31) or v > 2**31 - 1 for v in vals) else "integer"), None, None, None
     if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
-        return "decimal", None, 18, 4
+        return numeric_type(vals, minimum_precision=18, minimum_scale=4)
     # 粘贴的 CSV 样本全是字符串, 按字面量再判一次, 否则数值列会被推成 varchar
     if all(isinstance(v, str) for v in vals):
         text = [v.strip() for v in vals]
-        if all(re.fullmatch(r"[+-]?\d+", t) for t in text):
+        # 编码如 00123 的前导零有业务意义，不能当整数转换。
+        leading_zero = any(re.match(r"^[+-]?0\d", t) for t in text)
+        if not leading_zero and all(re.fullmatch(r"[+-]?\d+", t) for t in text):
             ints = [int(t) for t in text]
-            return ("bigint" if any(abs(v) > 2_147_483_647 for v in ints) else "integer"), None, None, None
-        if all(re.fullmatch(r"[+-]?(\d+\.\d*|\.\d+)([eE][+-]?\d+)?", t) for t in text):
-            scale = max((len(t.split(".")[1]) if "." in t and "e" not in t.lower() else 0) for t in text)
-            int_digits = max((len(t.split(".")[0].lstrip("+-")) if "." in t else len(t.lstrip("+-"))
-                               for t in text), default=1)
-            scale = min(scale, 6)
-            return "decimal", None, min(38, max(int_digits, 1) + scale + 2), scale
-    date_like = [v for v in vals if isinstance(v, str) and len(v) >= 10 and v[4] == "-" and v[7] == "-"]
-    if len(date_like) == len(vals):
-        if all(len(v) <= 10 or v[10] in " T" for v in vals):
-            return ("timestamp" if any(len(v) > 10 for v in vals) else "date"), None, None, None
+            if any(v < -(2**63) or v > 2**63 - 1 for v in ints):
+                return numeric_type(text)
+            return ("bigint" if any(v < -(2**31) or v > 2**31 - 1 for v in ints) else "integer"), None, None, None
+        if not leading_zero and all(re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", t)
+                                    for t in text):
+            return numeric_type(text)
     try:
-        parsed = [dt.date.fromisoformat(v) if isinstance(v, str) else v for v in vals]
+        parsed = [dt.date.fromisoformat(v) if isinstance(v, str) and "-" in v else v for v in vals]
         if all(isinstance(v, dt.date) and not isinstance(v, dt.datetime) for v in parsed):
             return "date", None, None, None
+    except (ValueError, TypeError):
+        pass
+    try:
+        if all(isinstance(v, str) and ("T" in v or " " in v) for v in vals):
+            parsed_times = [dt.datetime.fromisoformat(v) for v in vals]
+            if all(v.tzinfo is None for v in parsed_times):
+                return "timestamp", None, None, None
     except (ValueError, TypeError):
         pass
     maxlen = max((len(str(v)) for v in vals), default=0)
@@ -299,16 +320,19 @@ def from_sample(columns: list[str], rows: list[list], table: str, schema: Option
     cols = []
     for i, name in enumerate(columns):
         t, ln, p, s = _infer_type([r[i] if i < len(r) else None for r in rows])
-        safe, comment = _sample_header(name, i + 1)
-        cols.append({"name": safe, "type": t, "nullable": any((r[i] if i < len(r) else None) is None for r in rows),
+        safe, comment = sample_header(name, i + 1)
+        cols.append({"name": safe, "type": t, "nullable": any(i >= len(r) or r[i] is None or (r[i] == "" and t not in ("text", "varchar")) for r in rows),
                      **({"length": ln} if ln else {}), **({"precision": p, "scale": s} if p else {}),
                      **({"comment": comment} if comment else {})})
     pk_name = None
     if pk and any(c["name"] == pk for c in cols):
         pk_name = pk
     else:
-        for c in cols:
-            if c["name"].lower().endswith("_id") and c["type"] in ("integer", "bigint"):
+        for i, c in enumerate(cols):
+            values = [r[i] if i < len(r) else None for r in rows]
+            if (c["name"].lower().endswith("_id") and c["type"] in ("integer", "bigint")
+                    and values and all(v is not None and v != "" for v in values)
+                    and len({int(v) for v in values}) == len(values)):
                 pk_name = c["name"]
                 break
     for c in cols:

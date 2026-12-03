@@ -117,6 +117,15 @@
               (audit! deps "dm.query.denied" handle {:sql sql :code (:code (ex-data e))}))
             (throw e)))))))
 
+(defn foreign-keys
+  "在受保护的内部通道中读取指定表的 JDBC 外键元数据。"
+  [_deps req]
+  (respond
+    (fn []
+      (guard! req)
+      (let [{:keys [handle] :as b} (body req)]
+        (http/ok (dm/foreign-keys! handle b))))))
+
 (defn execute [deps req]
   (respond
     (fn []

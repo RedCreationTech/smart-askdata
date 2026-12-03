@@ -1,6 +1,6 @@
 # 本地运行用的数据库 (tools/local/up.sh 启动, down.sh 停止):
 #   pg      PostgreSQL 16 + pgvector: 元数据库 askdata_dev 与 Demo ERP 库 demo_erp
-#   mariadb MariaDB 11.4: Demo MES 库 demo_mes
+#   mysql   MySQL 8.4: Demo MES 库 demo_mes
 #   neo4j   Neo4j 5 Community: Demo 质量追溯知识图谱 (智治引擎 M5)
 # 端口只绑定 127.0.0.1; 数据保存在 Docker 卷里, down.sh --purge 才会删除。
 name: askdata-local
@@ -20,17 +20,18 @@ services:
       timeout: 3s
       retries: 90
 
-  mariadb:
-    image: mariadb:11.4
+  mysql:
+    image: mysql:8.4
     environment:
-      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-askdata-local}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-askdata-local}
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
       - "127.0.0.1:${MYSQL_PORT:-53306}:3306"
     volumes:
-      - mysqldata:/var/lib/mysql
+      # 不复用旧 MariaDB 数据卷，两者的数据目录不能直接互换。
+      - mysql8data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 2s
       timeout: 5s
       retries: 90
@@ -40,19 +41,23 @@ services:
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-askdata-local}
       DEMO_PASSWORD: ${NEO4J_PASSWORD:-askdata-local}
+      NEO4J_server_memory_heap_initial__size: 256m
       NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+      JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2
     ports:
       - "127.0.0.1:${NEO4J_HTTP_PORT:-57474}:7474"
       - "127.0.0.1:${NEO4J_PORT:-57687}:7687"
     volumes:
       - neo4jdata:/data
     healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$$DEMO_PASSWORD\" 'RETURN 1' >/dev/null 2>&1 || exit 1"]
-      interval: 3s
-      timeout: 10s
+      # HTTP 就绪检查避免每次启动一个 JVM；实际 Bolt 鉴权由启动后的数据初始化与自检验证。
+      test: ["CMD-SHELL", "wget -q --timeout=5 --tries=1 -O /dev/null http://127.0.0.1:7474/"]
+      interval: 10s
+      timeout: 8s
       retries: 60
 
 volumes:
   pgdata:
-  mysqldata:
+  mysql8data:
   neo4jdata:

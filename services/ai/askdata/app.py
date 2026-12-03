@@ -457,16 +457,19 @@ class SampleRequest(BaseModel):
     schema_name: Optional[str] = None
     table: str
     limit: int = 20
+    offset: int = 0
+    order_by: list[str] = []
 
 
 @app.post("/internal/v1/sample", dependencies=[Depends(auth)])
 def sample(req: SampleRequest):
     try:
-        return ds_mod.sample(get_store().conns, req.code, schema=req.schema_name, table=req.table, limit=req.limit)
+        return ds_mod.sample(get_store().conns, req.code, schema=req.schema_name, table=req.table, limit=req.limit,
+                             offset=req.offset, order_by=req.order_by)
     except guard.GuardViolation as e:
         raise ApiError(422, "guard.violation", e.message, rule=e.rule)
     except ExecutionError as e:
-        raise ApiError(502, e.code, e.message)
+        raise ApiError(422 if e.code.startswith("sample.") else 502, e.code, e.message)
     except Exception as e:  # noqa: BLE001
         raise ApiError(502, "datasource.error", ds_mod._err(e))
 
@@ -595,12 +598,32 @@ def _trim_frame(out: dict, limit: int) -> dict:
     return {**out, "rows": out.get("rows", [])[:lim], "previewed": min(lim, len(out.get("rows", [])))}
 
 
+def _builtin_preview(src, confirmed_format=None):
+    meta = src["meta"]
+    if "document_table" in src:
+        fmt = "document_table"
+        det = {"format": fmt, "confidence": 1.0, "encoding": "utf-8",
+               "evidence": "按文档表格单元格提取，共 %d 张同表头的表" % meta["table_count"], "meta": {}}
+        frame = src["document_table"]
+    elif meta.get("table_warning") or meta.get("empty_pages"):
+        fmt = "text"
+        det = {"format": fmt, "confidence": 0.0, "encoding": "utf-8",
+               "evidence": meta.get("table_warning") or "部分页面没有文字层，请人工核对", "meta": {}}
+        frame = parse_builtin.parse(fmt, src["text"], {})
+    else:
+        det = parse_detect_mod.detect(src["text"], meta.get("encoding", "utf-8"), src["file_name"])
+        fmt = confirmed_format or det["format"]
+        return det, parse_builtin.parse(fmt, src["text"], det["meta"])
+    if confirmed_format and confirmed_format != fmt:
+        raise parse_builtin.ParseError("parse.format_changed", "文件与已确认的格式不一致，请重新识别")
+    return det, frame
+
+
 @app.post("/internal/v1/parse/detect", dependencies=[Depends(auth)])
 def parse_detect(req: ParseDetectRequest):
     try:
         src = _parse_input(req)
-        det = parse_detect_mod.detect(src["text"], src["meta"].get("encoding", "utf-8"))
-        out = parse_builtin.parse(det["format"], src["text"], det["meta"])
+        det, out = _builtin_preview(src)
         return {"file_name": src["file_name"], "source": src["meta"], "detect": det,
                 "parse": _trim_frame(out, req.limit), "requires_llm": out.get("requires_llm", False)}
     except parse_detect_mod.DetectError as e:
@@ -621,6 +644,9 @@ class ParseCodegenRequest(ParseInput):
 
 @app.post("/internal/v1/parse/codegen", dependencies=[Depends(auth)])
 def parse_codegen(req: ParseCodegenRequest):
+    if req.columns and (len(req.columns) > parse_builtin.MAX_COLUMNS or len(set(req.columns)) != len(req.columns)
+                        or any(not c.strip() for c in req.columns)):
+        raise ApiError(422, "parse.invalid_columns", "目标字段请使用非空且唯一的列名，最多 200 列")
     st = get_store()
     if st.llm is None:
         raise ApiError(409, "llm.unavailable", "没有配置大模型, 无法生成解析代码")
@@ -659,20 +685,27 @@ def _full_parse(req) -> tuple[dict, dict]:
     """入库/导出必须重新解析原始输入，绝不复用被裁剪的页面预览。"""
     src = parse_files.to_text(req.text, req.file_name, req.content_base64)
     if getattr(req, "code", None) and req.code.strip():
+        if len(src["text"]) > parse_sandbox.MAX_TEXT:
+            raise parse_builtin.ParseError("parse.full_input_truncated",
+                f"解析代码的完整输入超过 {parse_sandbox.MAX_TEXT} 字符，未执行入库或导出；请拆分文件后重试")
         frame = parse_sandbox.run(req.code, src["text"],
                                   timeout_ms=max(1000, min(getattr(req, "timeout_ms", 30000), 60000)))
         meta = {"mode": "sandbox", "file_name": src["file_name"]}
     else:
-        det = parse_detect_mod.detect(src["text"], src["meta"].get("encoding", "utf-8"))
+        det, frame = _builtin_preview(src, getattr(req, "detected_format", None))
         fmt = getattr(req, "detected_format", None) or det["format"]
-        frame = parse_builtin.parse(fmt, src["text"], det["meta"])
         if frame.get("requires_llm"):
             raise parse_builtin.ParseError(
                 "parse.code_required", "该格式需要使用已确认的解析代码才能全量处理")
         meta = {"mode": "builtin", "format": fmt, "file_name": src["file_name"]}
+    if frame.get("width_error_count"):
+        first = frame["width_errors"][0]
+        raise parse_builtin.ParseError("parse.csv_width",
+            f"CSV 有 {frame['width_error_count']} 条记录列数异常。第 {first['line']} 行起的记录有 "
+            f"{first['actual']} 列，表头有 {first['expected']} 列，请修正后重试")
     if frame.get("truncated"):
         raise parse_builtin.ParseError(
-            "parse.full_result_truncated", "解析结果超过 50000 行，未执行入库或导出；请拆分文件后重试")
+            "parse.full_result_truncated", "解析结果已截断（行数上限 50000），未执行入库或导出；请拆分文件或检查解析代码")
     meta.update({"parsed_rows": len(frame.get("rows") or []), "full_parse": True})
     return frame, meta
 
@@ -761,6 +794,9 @@ class FederationRequest(BaseModel):
     timeout_ms: int = 30000
     mode: Optional[str] = None              # auto | attach | materialize (测试用)
     policies: list[dict[str, Any]] = []     # Core 已解析到物理表/字段的行列策略
+    offset: int = 0
+    sort_by: Optional[str] = None
+    sort_order: str = "asc"
 
 
 def _federation_status(code: str) -> int:
@@ -784,7 +820,8 @@ def federation_query(req: FederationRequest):
     try:
         return fed.query(get_store().conns, req.sql, req.sources, req.params,
                          limit=req.limit, timeout_ms=req.timeout_ms, mode=req.mode,
-                         policies=req.policies)
+                         policies=req.policies, offset=req.offset,
+                         sort_by=req.sort_by, sort_order=req.sort_order)
     except fed.FederationError as e:
         raise ApiError(_federation_status(e.code), e.code, e.message)
 
@@ -802,6 +839,7 @@ class GraphSearch(BaseModel):
 
 
 class GraphNeighbors(BaseModel):
+    rel_type: str = ""
     datasource: str
     node_id: str
     depth: int = 1
@@ -871,7 +909,7 @@ def graph_search(req: GraphSearch):
 
 @app.post("/internal/v1/graph/neighbors", dependencies=[Depends(auth)])
 def graph_neighbors(req: GraphNeighbors):
-    return _graph_call(gm.neighbors, req.datasource, req.node_id, depth=req.depth, limit=req.limit)
+    return _graph_call(gm.neighbors, req.datasource, req.node_id, depth=req.depth, limit=req.limit, rel_type=req.rel_type)
 
 
 @app.post("/internal/v1/graph/shortest-path", dependencies=[Depends(auth)])

@@ -25,7 +25,10 @@ ORDER BY 1, 2"""
 DM_COLUMNS = """
 SELECT c.OWNER, c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_ID,
        c.DATA_TYPE || CASE WHEN c.DATA_TYPE IN ('VARCHAR','VARCHAR2','CHAR','NVARCHAR2') AND c.DATA_LENGTH > 0
-                           THEN '(' || c.DATA_LENGTH || ')' ELSE '' END,
+                           THEN '(' || c.DATA_LENGTH || ')'
+                           WHEN c.DATA_TYPE IN ('DECIMAL','NUMERIC','NUMBER') AND c.DATA_PRECISION IS NOT NULL
+                           THEN '(' || c.DATA_PRECISION || ',' || COALESCE(c.DATA_SCALE, 0) || ')'
+                           ELSE '' END,
        CASE WHEN c.NULLABLE = 'Y' THEN 1 ELSE 0 END, m.COMMENTS
 FROM ALL_TAB_COLUMNS c
 LEFT JOIN ALL_COL_COMMENTS m ON m.OWNER = c.OWNER AND m.TABLE_NAME = c.TABLE_NAME AND m.COLUMN_NAME = c.COLUMN_NAME
@@ -47,6 +50,11 @@ FROM ALL_CONSTRAINTS k
 JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = k.OWNER AND cc.CONSTRAINT_NAME = k.CONSTRAINT_NAME
 JOIN ALL_CONSTRAINTS rk ON rk.OWNER = k.R_OWNER AND rk.CONSTRAINT_NAME = k.R_CONSTRAINT_NAME
 JOIN ALL_CONS_COLUMNS rcc ON rcc.OWNER = rk.OWNER AND rcc.CONSTRAINT_NAME = rk.CONSTRAINT_NAME AND rcc.POSITION = cc.POSITION
+WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'R'
+"""
+
+DM_FK_TABLES = """
+SELECT DISTINCT k.OWNER, k.TABLE_NAME FROM ALL_CONSTRAINTS k
 WHERE k.OWNER = :owner AND k.CONSTRAINT_TYPE = 'R'
 """
 
@@ -121,6 +129,14 @@ def introspect(conn, cfg: dict, profile: bool = True) -> list[dict]:
                                                   "is_pk": False, "fk_ref": None})
         cur.execute(DM_KEYS, {"owner": owner})
         apply_fk_keys(tables, [(str(k), s, t, c, fs, ft, fc) for k, s, t, c, fs, ft, fc in cur.fetchall()])
+        cur.execute(DM_FK_TABLES, {"owner": owner})
+        fk_tables = [(s, t) for s, t in cur.fetchall() if (s, t) in tables]
+    for schema, table in fk_tables:
+        keys = conn.foreign_keys(schema, table)
+        if not keys:
+            from askdata.compiler.execute import ExecutionError
+            raise ExecutionError("dm.foreign_keys_incomplete", f"表 {schema}.{table} 存在外键但 JDBC 元数据不可见")
+        apply_fk_keys(tables, keys)
     infer_fks(tables)
     if profile:
         _profile_all(conn, tables)

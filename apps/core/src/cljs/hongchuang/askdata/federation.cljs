@@ -161,25 +161,34 @@
 (rf/reg-event-db
   ::query-param
  (fn [db [_ name value]]
-   (assoc-in db [:federation :query :params name] value)))
+   (-> db (assoc-in [:federation :query :params name] value)
+       (update-in [:federation :query] dissoc :result :previous :error))))
 
 (rf/reg-event-fx
  ::run-query
  (fn [{:keys [db]} _]
-   (let [{:keys [view params]} (get-in db [:federation :query])]
-     {:db (assoc-in db [:federation :query :running?] true)
+   (let [{:keys [view params]} (get-in db [:federation :query])
+         token (random-uuid)]
+     {:db (update-in db [:federation :query] assoc :running? true :pending token :error nil)
       :http {:method "POST" :url (str "/federation/views/" (:id view) "/query")
-             :body {:params params} :on-ok [::query-done] :on-err [::query-failed]}})))
+             :body {:params params} :on-ok [::query-done token params] :on-err [::query-failed token]}})))
 
 (rf/reg-event-db
  ::query-done
- (fn [db [_ r]]
-   (update-in db [:federation :query] assoc :result r :running? false :error nil)))
+ (fn [db [_ token params r]]
+   (let [{:keys [pending result last-params]} (get-in db [:federation :query])]
+     (if (= pending token)
+       (update-in db [:federation :query] assoc :result r :running? false :error nil :pending nil
+                  :last-params params :previous (when (and (= last-params params)
+                                                          (= (:columns result) (:columns r))) result))
+       db))))
 
 (rf/reg-event-db
  ::query-failed
- (fn [db [_ e]]
-   (update-in db [:federation :query] assoc :running? false :error (err-msg e))))
+ (fn [db [_ token e]]
+   (if (= token (get-in db [:federation :query :pending]))
+     (update-in db [:federation :query] assoc :running? false :error (err-msg e) :pending nil)
+     db)))
 
 ;; ---------------------------------------------------------------- 订阅
 (rf/reg-sub ::state (fn [db _] (:federation db)))

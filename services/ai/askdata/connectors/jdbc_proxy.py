@@ -206,6 +206,13 @@ class ProxyConnection:
             raise ProxyError("dm.session_closed", "达梦会话已关闭")
         return ProxyCursor(self)
 
+    def foreign_keys(self, schema: str, table: str) -> list[tuple]:
+        """通过同一只读 JDBC 会话读取声明外键。"""
+        if self.closed:
+            raise ProxyError("dm.session_closed", "达梦会话已关闭")
+        out = self._post("/foreign-keys", {"handle": self.handle, "schema": schema, "table": table})
+        return [tuple(row) for row in out.get("rows", [])]
+
     def commit(self):
         if not self.closed and self.writable:
             self._post("/commit", {"handle": self.handle})

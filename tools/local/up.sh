@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 一键在本机运行红创智能问数 (macOS / Linux):
-#   数据库 (Docker: PostgreSQL + pgvector, MariaDB) + 数据源靶实例 (Docker: PG/MySQL/金仓/达梦/Neo4j) → Demo 数据 → AI Plane (Python) → 前端编译 → Core (Clojure) → 打开浏览器
+#   数据库 (Docker: PostgreSQL + pgvector, MySQL) + 数据源靶实例 (Docker: PG/MySQL/金仓/达梦/Neo4j) → Demo 数据 → AI Plane (Python) → 前端编译 → Core (Clojure) → 打开浏览器
 #
 #   tools/local/up.sh                 # 首次运行会下载依赖 (Maven / npm / pip / Docker 镜像 / 向量模型), 约 10–20 分钟
 #   DEEPSEEK_API_KEY=sk-... tools/local/up.sh    # 可选: 启用大模型 (key 只放在进程环境变量里, 不写入任何文件)
@@ -101,14 +101,14 @@ if [ ! -s demo/out/erp_data.sql ] || [ ! -s demo/out/mes_data.sql ] || [ ! -s de
 fi
 
 if [ "$USE_DOCKER" = 1 ]; then
-  say "启动数据库 (Docker: PostgreSQL 127.0.0.1:$PG_PORT, MariaDB 127.0.0.1:$MYSQL_PORT)"
+  say "启动数据库 (Docker: PostgreSQL 127.0.0.1:$PG_PORT, MySQL 127.0.0.1:$MYSQL_PORT)"
   if ! compose ps --status running --services 2>/dev/null | grep -q '^pg$'; then
     port_busy "$PG_PORT" && die "端口 $PG_PORT 已被占用 (可以换一个: PG_PORT=其他端口 tools/local/up.sh)"
   fi
-  if ! compose ps --status running --services 2>/dev/null | grep -q '^mariadb$'; then
+  if ! compose ps --status running --services 2>/dev/null | grep -q '^mysql$'; then
     port_busy "$MYSQL_PORT" && die "端口 $MYSQL_PORT 已被占用 (可以换一个: MYSQL_PORT=其他端口 tools/local/up.sh)"
   fi
-  compose up -d --wait >/dev/null || die "数据库容器没有启动。若是拉取镜像失败 (pgvector/pgvector:pg16、mariadb:11.4), 可以在 OrbStack / Docker Desktop 设置里配置镜像加速后重试, 或设置 USE_DOCKER=0 使用本机已有的 PostgreSQL / MySQL"
+  compose up -d --wait >/dev/null || die "数据库容器没有启动。若是拉取镜像失败 (pgvector/pgvector:pg16、mysql:8.4), 可以在 OrbStack / Docker Desktop 设置里配置镜像加速后重试, 或设置 USE_DOCKER=0 使用本机已有的 PostgreSQL / MySQL"
 
   # 待对接数据源靶实例 (五种方言): 指标1 接入/采集/预览、指标3 方言建表、指标4 跨源整合都要用到
   if [ "${SKIP_ZZ:-0}" = 1 ]; then
@@ -265,6 +265,7 @@ if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then
   npm install --no-audit --no-fund --loglevel=error
   touch node_modules
 fi
+# :dev 加载 resources/public；构建 app 与实际提供的静态资源使用同一目录。
 if ! npx shadow-cljs compile app > "$RUN/cljs.log" 2>&1; then
   tail -n 30 "$RUN/cljs.log" >&2
   die "前端编译失败, 完整日志: $RUN/cljs.log"

@@ -51,7 +51,7 @@
   (let [deg (degree edges)
         show-labels? (<= (count nodes) 180)]
     {:nodes (for [n nodes
-                  :let [color (if assignment (comm-color (get assignment (:id n))) (label-color (:label n)))
+                  :let [color (if assignment (if-some [idx (get assignment (:id n))] (comm-color idx) "#ADB5BD") (label-color (:label n)))
                         d (get deg (:id n) 0)]]
               {:id (:id n)
                :data {:label (:name n) :kind (:label n)}
@@ -65,7 +65,7 @@
                :data {:type (:type e)}
                :style {:stroke (if edge-labels? "#1F4FD8" "#C9CDD4")
                        :lineWidth (if edge-labels? 2 1)
-                       :endArrow (not edge-labels?) :endArrowSize 5
+                       :endArrow true :endArrowSize 5
                        :labelText (when edge-labels? (:type e)) :labelFontSize 9 :labelFill "#646A73"
                        :labelBackground true :labelBackgroundFill "#FFFFFF" :labelBackgroundOpacity 0.85}})}))
 
@@ -84,7 +84,7 @@
     (-> (.fitView gr)
         (.then (fn [_]
                  (let [z (.getZoom gr)]
-                   (when (or (<= n 80) (> z cap)) (.zoomTo gr cap false)))))
+                   (when (> z cap) (.zoomTo gr cap false)))))
         (.catch (fn [_] nil)))))
 
 (defn- refit! [graph ^js gr data]
@@ -119,8 +119,8 @@
           (reset! graph gr)
           (reset! data* data)
           (.on gr "afterlayout" (fn [_] (when (identical? gr @graph) (when-let [d @data*] (fit! gr d)))))
-          (.on gr "node:click" #(when-let [n (find-node data (.. % -target -id))] (on-select n)))
-          (.on gr "node:dblclick" #(when-let [n (find-node data (.. % -target -id))] (on-expand n)))
+          (.on gr "node:click" #(when-let [n (find-node @data* (.. % -target -id))] (on-select n)))
+          (.on gr "node:dblclick" #(when-let [n (find-node @data* (.. % -target -id))] (on-expand n)))
           (-> (.render gr) (.then #(do (fit! gr data) (refit! graph gr data))))))
       :component-did-update
       (fn [this [_ old-data old-assignment old-edge-labels]]
@@ -172,6 +172,7 @@
           [:> ui/Space {:size 2}
            [:> ui/Button {:size "small" :type "primary" :ghost true
                           :onClick #(rf/dispatch [::gm/expand n 1])} "展开"]
+           [:> ui/Button {:size "small" :onClick #(rf/dispatch [::gm/expand n 2])} "展开两跳"]
            [:> ui/Button {:size "small" :onClick #(rf/dispatch [::gm/set-endpoint :from n])} "起点"]
            [:> ui/Button {:size "small" :onClick #(rf/dispatch [::gm/set-endpoint :to n])} "终点"]]])])))
 
@@ -181,13 +182,18 @@
                   :style {:width 170} :aria-label "节点类型"
                   :onChange #(sync! [::gm/set :label %])}]
    [:> ui/Input.Search {:value (:keyword s) :style {:flex 1} :allowClear true
-                        :placeholder "按名称或属性搜索, 如 雷达 / 虚焊"
+                        :placeholder "按名称或属性搜索，例如质检批次"
                         :onChange #(sync! [::gm/set :keyword (value %)])
                         :onSearch #(rf/dispatch [::gm/search]) :enterButton "检索"}]])
 
 (defn- search-panel [s]
   [:> ui/Space {:orientation "vertical" :size 12 :style {:width "100%"}}
    [search-box s]
+   [:> ui/Select {:aria-label "展开关系类型" :value (or (:rel-type s) "") :style {:minWidth 220}
+                  :options (clj->js (into [{:value "" :label "展开全部关系类型"}]
+                                      (for [r (get-in s [:overview :relationship_types])]
+                                        {:value (:type r) :label (:type r)})))
+                  :onChange #(sync! [::gm/set :rel-type %])}]
    [:div.gm-results-head
     [:> ui/Text {:type "secondary"}
      (if (:results s)
@@ -197,11 +203,13 @@
 
 (defn- scope-note
   "如实披露本次计算的口径: 全图规模 vs 实际参与计算的节点/边数。"
-  [{:keys [graph_nodes graph_relationships scanned_nodes scanned_edges sampled truncated]}]
+  [{:keys [graph_nodes graph_relationships scanned_nodes scanned_edges sampled truncated eligible_nodes label_filter]}]
   (when graph_nodes
     [:> ui/Space {:wrap true :size 6 :class "gm-result-meta"}
      [:> ui/Tag {:color "gray"} (str "全图 " graph_nodes " 节点"
                                      (when graph_relationships (str " / " graph_relationships " 关系")))]
+     (when (and (seq label_filter) eligible_nodes)
+       [:> ui/Tag {} (str "标签 " label_filter " 命中 " eligible_nodes " 节点")])
      (when scanned_nodes
        [:> ui/Tag {:color (if sampled "orange" "green")}
         (if sampled
@@ -356,7 +364,10 @@
            [:span.gm-path-node
             [:span.gm-node-dot {:style {:background (label-color (:label n))}}]
             (:name n)
-            (when (< i (dec (count (:nodes p)))) [:span.gm-path-arrow "→"])])]]
+            (when-let [edge (nth (:edges p) i nil)]
+              [:span.gm-path-arrow (if (= (:id n) (:source edge))
+                                     (str " ─" (:type edge) "→ ")
+                                     (str " ←" (:type edge) "─ "))])])]]
        [:> ui/Alert {:type "warning" :showIcon true
                      :title (or (:message p) "在最大深度内没有找到连通路径")
                      :description (str "按无向边搜索, 深度上限 " (:max-depth s) " 跳; 全图 "
@@ -384,7 +395,9 @@
          (str "分析范围限定节点标签 " (:label_filter c) ", 提高「上限」可扩大参与计算的规模")])
       [:> ui/Space {:wrap true :size 6 :class "gm-result-meta"}
        [:> ui/Tag {:color "blue"} (str (count (:communities c)) " 个社区")]
-       [:> ui/Tag {} (str "模块度 " (:modularity c))]
+       [:> ui/Tag {} (str "Louvain · 随机种子 " (:seed c))]
+       [:> ui/Tag {} (str "参与计算子图的模块度 " (:modularity c))]
+       (when (pos? (or (:excluded_nodes c) 0)) [:> ui/Tag {} (str (:excluded_nodes c) " 个节点低于最小社区规模")])
        [:> ui/Tag {} (str "耗时 " (:elapsed_ms c) " ms")]]
       [:div.gm-community-list
        (for [cm (:communities c)]
@@ -486,6 +499,7 @@
        [:div.gm-canvas-head
         (scope-note sc)
         (when-let [d (:depth sc)] [:> ui/Tag {:color "blue"} (str "展开深度 " d " 跳")])
+        (when-let [rt (not-empty (:rel_type sc))] [:> ui/Tag {} rt])
         (when-let [lf (not-empty (:label_filter sc))] [:> ui/Tag {:color "blue"} (str "限定标签 " lf)])
         (when (:sampled sc)
           [:> ui/Text {:type "secondary"} "画布只呈现本次查询命中的子图, 不是全图快照"])])
