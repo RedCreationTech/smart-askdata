@@ -43,7 +43,7 @@ ul.plain { margin: 4px 0 0; padding-left: 18px; }
 .avatar { background: var(--accent) !important; }
 .content { padding: 20px 24px 32px; min-width: 0; }
 .content-ask { padding: 0; height: calc(100vh - 56px); overflow: hidden; }
-.page { display: flex; flex-direction: column; gap: 16px; max-width: 1600px; }
+.page { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
 .changes-banner { border-radius: 6px; }
 .toolbar { margin-bottom: 16px; }
 .switch-label { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -427,7 +427,6 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 @media (max-width: 1200px) { .gm-canvas-wrap { height: 480px; } }
 
 /* ---------------------------------------------------------------- 拖拽编排与数据 API (智治引擎 M6, 指标 6) */
-.pl-page { max-width: 1680px; }
 .pl-tabs { align-self: flex-start; }
 .pl-studio { display: grid; grid-template-columns: 232px minmax(0, 1fr) 318px; gap: 12px; align-items: start; }
 .pl-side { background: #fff; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; max-height: 810px; }
@@ -535,7 +534,7 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .screen-timing button { position: absolute; right: 8px; top: 9px; border: 0; background: transparent; color: #395982; cursor: pointer; }
 .import-timing { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-.lt-page { max-width: 1220px; margin: 0 auto; color: #192b46; }
+.lt-page { width: 100%; min-width: 0; color: #192b46; }
 .lt-page h2 { margin: 8px 0 16px; }
 .lt-heading, .lt-links, .lt-rules { background: white; border: 1px solid #d9e2ed; border-radius: 8px; padding: 18px 22px; }
 .lt-heading { border-left: 4px solid #315ecb; }
