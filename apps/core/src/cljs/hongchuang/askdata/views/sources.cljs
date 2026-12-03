@@ -30,8 +30,10 @@
                          [:> ui/Tag {:color "orange"} "非只读账号"]]
     :else nil))
 
-(defn- address [{:keys [conn]}]
-  (str (:host conn) ":" (:port conn) " / " (:database conn)))
+(defn- address [{:keys [conn type]}]
+  (if (= "sqlite" type)
+    (:database conn)
+    (str (:host conn) ":" (:port conn) (when-let [db (:database conn)] (str " / " db)))))
 
 (defn- kind-tag [t] [:> ui/Tag {} (s/type-label t t)])
 
@@ -41,6 +43,8 @@
 
 (defn- conn-form [{:keys [form touched? edit-id]}]
   (let [errs (when touched? (s/form-errors form (some? edit-id)))
+        t (:type form)
+        sqlite? (= "sqlite" t)
         on #(fn [e] (sync! [::s/wizard-edit % (.. e -target -value)]))]
     [:> ui/Form {:layout "vertical" :requiredMark false :class "ds-form"}
      [field {:label "类型" :id "ds-type"}
@@ -56,26 +60,32 @@
                :extra (when-not (:code errs) "语义模型用编码引用数据源, 保存后不可修改")}
         [:> ui/Input {:id "ds-code" :class "mono" :placeholder "erp" :value (:code form) :disabled (some? edit-id)
                       :onChange (on :code)}]]]]
+     (when (s/needs? t :host)
+       [:> ui/Row {:gutter 16}
+        [:> ui/Col {:span 16}
+         [field {:label "主机" :id "ds-host" :err (:host errs)}
+          [:> ui/Input {:id "ds-host" :placeholder "10.0.0.12 或 db.example.com" :value (:host form) :onChange (on :host)}]]]
+        [:> ui/Col {:span 8}
+         [field {:label "端口" :id "ds-port" :err (:port errs)}
+          [:> ui/InputNumber {:id "ds-port" :min 1 :max 65535 :style {:width "100%"} :value (:port form)
+                             :onChange #(sync! [::s/wizard-edit :port %])}]]]])
      [:> ui/Row {:gutter 16}
-      [:> ui/Col {:span 16}
-       [field {:label "主机" :id "ds-host" :err (:host errs)}
-        [:> ui/Input {:id "ds-host" :placeholder "10.0.0.12 或 db.example.com" :value (:host form) :onChange (on :host)}]]]
-      [:> ui/Col {:span 8}
-       [field {:label "端口" :id "ds-port" :err (:port errs)}
-        [:> ui/InputNumber {:id "ds-port" :min 1 :max 65535 :style {:width "100%"} :value (:port form)
-                            :onChange #(sync! [::s/wizard-edit :port %])}]]]]
-     [:> ui/Row {:gutter 16}
-      [:> ui/Col {:span 8}
-       [field {:label "数据库" :id "ds-database" :err (:database errs)}
-        [:> ui/Input {:id "ds-database" :value (:database form) :onChange (on :database)}]]]
-      [:> ui/Col {:span 8}
-       [field {:label "用户名" :id "ds-user" :err (:user errs) :extra (when-not (:user errs) "建议使用只读账号")}
-        [:> ui/Input {:id "ds-user" :autoComplete "off" :value (:user form) :onChange (on :user)}]]]
-      [:> ui/Col {:span 8}
-       [field {:label "密码" :id "ds-password" :err (:password errs)
-               :extra (when edit-id "留空表示不修改")}
-        [:> ui/Password {:id "ds-password" :autoComplete "new-password" :value (:password form) :onChange (on :password)
-                         :placeholder (when edit-id "已设置")}]]]]]))
+      [:> ui/Col {:span (if (s/needs? t :user) 8 24)}
+       [field {:label (if sqlite? "数据库文件" "数据库") :id "ds-database" :err (:database errs)
+               :extra (when sqlite? "AI Plane 以只读方式打开这个文件, 服务账号必须对它可读; 运行中的实例不建议接入")}
+        [:> ui/Input {:id "ds-database" :class (when sqlite? "mono")
+                      :placeholder (when sqlite? "/absolute/path/to/zz-sqlite.db")
+                      :value (:database form) :onChange (on :database)}]]]
+      (when (s/needs? t :user)
+        [:> ui/Col {:span 8}
+         [field {:label "用户名" :id "ds-user" :err (:user errs) :extra (when-not (:user errs) "建议使用只读账号")}
+          [:> ui/Input {:id "ds-user" :autoComplete "off" :value (:user form) :onChange (on :user)}]]])
+      (when (s/needs? t :password)
+        [:> ui/Col {:span 8}
+         [field {:label "密码" :id "ds-password" :err (:password errs)
+                 :extra (when edit-id "留空表示不修改")}
+          [:> ui/Password {:id "ds-password" :autoComplete "new-password" :value (:password form) :onChange (on :password)
+                           :placeholder (when edit-id "已设置")}]]])]]))
 
 (defn- test-result [{:keys [loading? result]}]
   (cond
@@ -92,11 +102,12 @@
 
 (defn- summary [{:keys [form]}]
   [:> ui/Descriptions {:size "small" :column 1 :bordered true
-                       :items (clj->js [{:key "n" :label "名称" :children (:name form)}
-                                        {:key "c" :label "编码" :children (:code form)}
-                                        {:key "t" :label "类型" :children (s/type-label (:type form))}
-                                        {:key "a" :label "地址" :children (str (:host form) ":" (:port form) " / " (:database form))}
-                                        {:key "u" :label "用户名" :children (:user form)}])}])
+                       :items (clj->js (cond-> [{:key "n" :label "名称" :children (:name form)}
+                                                {:key "c" :label "编码" :children (:code form)}
+                                                {:key "t" :label "类型" :children (s/type-label (:type form))}
+                                                {:key "a" :label "地址" :children (address {:conn form})}]
+                                          (s/needs? (:type form) :user)
+                                          (concat [{:key "u" :label "用户名" :children (:user form)}])))}])
 
 (defn- scan-result [{:keys [created scan]}]
   (cond
@@ -126,7 +137,7 @@
                       :confirmLoading (boolean saving?)
                       :onOk #(rf/dispatch [::s/save-edit]) :onCancel #(rf/dispatch [::s/close-wizard])}
          [conn-form w]
-         (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]
+         (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]
         [:> ui/Modal {:open true :title "新建数据源" :width 680 :destroyOnHidden true :mask {:closable false}
                       :onCancel #(rf/dispatch [::s/close-wizard])
                       :footer (ui/el
@@ -147,15 +158,14 @@
               [:> ui/Paragraph {:type "secondary"}
                "用填写的信息连接一次数据库, 检查账号是否只读。连接信息只用于本次测试, 保存前不会落库。"]
               [:> ui/Button {:icon (ui/i :play) :loading (boolean (:loading? test)) :onClick #(rf/dispatch [::s/test-config])}
-               (if (:result test) "重新测试" "测试连接")]
-              [test-result test]]
+               (if (:result test) "重新测试" "测试连接")]]
            2 (if created
                [scan-result w]
                [:div.ds-step
                 [summary w]
                 [:> ui/Paragraph {:type "secondary"}
                  "保存后密码以 AES-256-GCM 加密存储, 并立即扫描表结构。管理员与数据建模师默认可访问新数据源, 业务角色需在权限管理中授权。"]
-                (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]))]))))
+                (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]))]))))
 
 ;; ---------------------------------------------------------------- 列表
 (defn sources-page []
@@ -169,7 +179,6 @@
                   :extra (when manage?
                            (ui/el [:> ui/Button {:type "primary" :icon (ui/i :plus) :onClick #(rf/dispatch [::s/open-wizard nil])}
                                    "新建数据源"]))}
-      (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "toolbar"}])
       [:> ui/Table
        {:rowKey "id" :size "middle" :loading (boolean loading?) :pagination false
         :onRow (fn [r] #js {:onClick #(go! (gobj/get r "id")) :style #js {:cursor "pointer"}})
@@ -290,7 +299,7 @@
   [{:keys [loading? data error table-id]}]
   (cond
     loading? [:div.ds-test [:> ui/Spin {}]]
-    error [:> ui/Alert {:type "error" :showIcon true :title "读取样例失败" :description error}]
+    error [:> ui/TransientAlert {:type "error" :showIcon true :title "读取样例失败" :description error}]
     data
     (let [cols (:columns data) offset (or (:offset data) 0) limit (or (:limit data) 20)]
       [:div
@@ -321,7 +330,7 @@
 (defn- full-profile [{:keys [loading? data error]}]
   (cond
     loading? [:div.ds-test [:> ui/Spin {}] [:> ui/Text {:type "secondary"} "正在对全表做聚合统计…"]]
-    error [:> ui/Alert {:type "error" :showIcon true :title "全量统计失败" :description error}]
+    error [:> ui/TransientAlert {:type "error" :showIcon true :title "全量统计失败" :description error}]
     data
     [:div
      [:> ui/Alert {:type "success" :showIcon true :style {:marginBottom 12}
@@ -353,7 +362,7 @@
 (defn- table-card [{:keys [table table-loading? sample profile tab]}]
   (cond
     (nil? table) [:> ui/Card {:loading (boolean table-loading?)} [:> ui/Blank {:description "选择左侧的表查看字段"}]]
-    (:error table) [:> ui/Card {} [:> ui/Alert {:type "error" :showIcon true :title (:error table)}]]
+    (:error table) [:> ui/Card {} [:> ui/TransientAlert {:type "error" :showIcon true :title (:error table)}]]
     :else
     [:> ui/Card {:loading (boolean (and table-loading? (nil? (:columns table))))
                  :title (ui/el [:span [:code (str (:schema_name table) "." (:table_name table))]
@@ -393,7 +402,7 @@
                       :action (when (seq english)
                                 (ui/el [:> ui/Button {:size "small" :icon (ui/i :edit) :onClick #(rf/dispatch [::l/open english])}
                                         (str "补全中文名称 (" (count english) ")")]))}]
-        [:> ui/Alert {:type "info" :showIcon true :title "没有新建对象" :description "所选的表都已建模。"}])
+        [:> ui/TransientAlert {:type "info" :showIcon true :title "没有新建对象" :description "所选的表都已建模。"}])
       (for [k ["dataset" "dimension" "relationship"] :when (groups k)]
         ^{:key k}
         [:div.result-group

@@ -273,9 +273,7 @@
      [:div.page-head
       [:h2.page-title "多模态解析"]
       [:> ui/Text {:type "secondary"} "文本与文档 → 结构化表, 代码可核对、可修改"]]
-     (when error
-       [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title error
-                     :closable true :onClose #(rf/dispatch [::p/set-error nil])}])
+     (when error [:> ui/TransientAlert {:type "error" :title error}])
      [source-card p]
      (when (:detect p) [detect-card (:detect p)])
      [code-card p]

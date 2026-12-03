@@ -60,7 +60,7 @@
         [:> ui/FormItem {:label "状态"}
          [:> ui/Switch {:checked (not= "disabled" (:status form)) :checkedChildren "启用" :unCheckedChildren "停用"
                         :onChange #(sync! [::a/edit-modal :users [:status] (if % "active" "disabled")])}]]
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]])))
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]])))
 
 (defn- role-modal [{:keys [modal permissions saving?]}]
   (let [{:keys [form error kind]} modal]
@@ -81,7 +81,7 @@
          [:> ui/CheckboxGroup {:value (clj->js (or (:permissions form) [])) :onChange #(sync! [::a/edit-modal :users [:permissions] (js->clj %)])
                                 :options (clj->js (for [p permissions] {:value p :label (a/permission-names p p)}))}]]
         [:> ui/Alert {:type "info" :showIcon true :title "数据范围不在这里配置: 能看哪些数据源、指标与行由 “数据权限” 决定。"}]
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]])))
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]])))
 
 (defn users-page []
   (let [{:keys [items roles loading?] :as st} @(rf/subscribe [::a/state :users])
@@ -171,7 +171,7 @@
           [:> ui/FormItem {:label "豁免角色" :htmlFor "p-exempt"}
            [:> ui/Select {:id "p-exempt" :mode "multiple" :value (clj->js (or (:exempt_role_ids form) [])) :onChange (edit :exempt_role_ids)
                           :options (clj->js (for [rl roles] {:value (:id rl) :label (:name rl)}))}]]]]
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]])))
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]])))
 
 (defn- simulate-card [{:keys [sim]}]
   (let [users (:items @(rf/subscribe [::a/state :users]))
@@ -446,7 +446,7 @@
            [:> ui/Select {:id "c-metrics" :mode "multiple" :optionFilterProp "label" :value (clj->js (or (:expect_metrics form) []))
                           :options (clj->js (for [m (:metrics meta)] {:value (:ref m) :label (str (:label m) " · " (:ref m))}))
                           :onChange #(sync! [::a/edit-modal :runs [:expect_metrics] (js->clj %)])}]])
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]])))
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]])))
 
 (defn group-runs
   "相同的问题 (同一结论) 合并成一行, 显示次数与提问人; 差评各自保留 (每条有自己的原因与处理状态)。"

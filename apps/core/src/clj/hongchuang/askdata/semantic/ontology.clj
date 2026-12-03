@@ -116,6 +116,103 @@
                     [{:action "review_type_change" :count (count (:columns_changed changes))
                       :message "复核字段类型变化对身份键和动作的影响"}])))}))
 
+(defn- slug
+  "Neo4j 标签/关系类型 → 本体 ref 后缀：PascalCase 拆词转 snake_case，只保留 ASCII。
+  中文标签或以数字开头都无法成为合规 ref，返回 nil 由调用方跳过（不静默改名）。"
+  [s]
+  (when-let [raw (some-> s str not-empty)]
+    (let [cleaned (-> (str/join "_" (str/split raw #"(?<=[a-z0-9])(?=[A-Z])"))
+                      str/lower-case
+                      (str/replace #"[^a-z0-9_]+" "_")
+                      (str/replace #"_+" "_")
+                      (str/replace #"^_+|_+$" ""))]
+      (when (re-matches #"[a-z][a-z0-9_]{0,40}" cleaned) cleaned))))
+
+(defn- truncate [s n]
+  (let [s (str s)]
+    (if (> (count s) n) (subs s 0 n) s)))
+
+(defn graph-candidates
+  "图关系挖掘结果 → 本体候选（指标5 加分项 5-C1）。
+  节点标签成为实体，关系类型成为实体关系；物理来源记在 :graph（数据源编码 + 标签），
+  provenance 记录发现方式、样本与置信度。基数一律登记为 many_to_many：
+  一次邻接展开不足以证明唯一性，宁可低报也不伪装成已验证的约束。"
+  [datasource discovery nodes edges]
+  (let [nodes (filterv (comp some? :id) (or nodes []))
+        label-of (into {} (map (juxt :id :label)) nodes)
+        base-prov {:mode "graph_mining" :datasource (str datasource) :discovery discovery}
+        entities (for [[label members] (group-by :label nodes)
+                       :let [suffix (slug label)]
+                       :when suffix]
+                   {:ref (str "entity." suffix)
+                    :label (truncate label 60)
+                    :datasets []
+                    :graph {:datasource (str datasource) :node_label (truncate label 120)}
+                    :description (truncate (str "图挖掘发现的实体：Neo4j 标签 " label
+                                                "（本次结果 " (count members) " 个节点）") 300)
+                    :provenance (assoc base-prov
+                                       :rule "node_label"
+                                       :node_count (count members)
+                                       :samples (vec (take 3 (distinct (map :name members))))
+                                       :confidence 0.80)})
+        entity-refs (set (map :ref entities))
+        triples (group-by (fn [e] [(label-of (:source e)) (:type e) (label-of (:target e))])
+                          (filterv (comp some? :type) (or edges [])))
+        pair-counts (->> (keys triples)
+                         (map (fn [[from-label _ to-label]] [from-label to-label]))
+                         frequencies)
+        relationships (for [[[from-label rel-type to-label] es] triples
+                           :let [fs (slug from-label)
+                                 ts (slug to-label)
+                                 rs (slug rel-type)
+                                 multi? (> (pair-counts [from-label to-label] 0) 1)
+                                 ref (when (and fs ts rs)
+                                       (str "ontrel." fs "__" (when multi? (str rs "__")) ts))]
+                           :when (and ref (entity-refs (str "entity." fs)) (entity-refs (str "entity." ts)))]
+                       {:ref ref
+                        :label (truncate (str from-label " " rel-type " " to-label) 60)
+                        :from (str "entity." fs)
+                        :to (str "entity." ts)
+                        :cardinality "many_to_many"
+                        :via nil
+                        :provenance (assoc base-prov
+                                           :rule "relationship_type"
+                                           :rel_type (truncate rel-type 120)
+                                           :edge_count (count es)
+                                           :samples (vec (take 3 (distinct (map :id es))))
+                                           :confidence 0.72)})]
+    {:entities (vec entities)
+     :entity_relationships (vec relationships)
+     :count (+ (count entities) (count relationships))}))
+
+(defn writeback-from-graph!
+  "把一次图挖掘的结果登记为本体草稿：已存在的对象跳过（重复点击幂等），
+  不覆盖人工编辑过的定义；仍要走校验、发布、回滚才影响问数与图谱。"
+  [{:keys [query-fn]} user datasource nodes edges discovery]
+  (let [snap (ws/snapshot query-fn)
+        existing (into (set (map :ref (:entities snap))) (map :ref (:entity_relationships snap)))
+        cands (graph-candidates datasource discovery nodes edges)
+        all (concat (map #(assoc % :kind "entity") (:entities cands))
+                    (map #(assoc % :kind "entity_relationship") (:entity_relationships cands)))
+        grouped (group-by #(if (existing (:ref %)) :existing :fresh) all)
+        created (keep (fn [c]
+                        (try
+                          (-> (ws/create-object! query-fn (:id user) (:kind c) (dissoc c :kind))
+                              (assoc :kind (:kind c) :ref (:ref c) :label (:label c)))
+                          (catch Exception e
+                            (when-not (= "object.conflict" (:code (ex-data e))) (throw e))
+                            {:kind (:kind c) :ref (:ref c) :label (:label c) :conflict true})))
+                      (:fresh grouped))
+        skipped (mapv :ref (:existing grouped))
+        conflicts (mapv :ref (filter :conflict created))
+        written (remove :conflict created)]
+    {:created (vec (map #(dissoc % :conflict) written))
+     :skipped (vec (concat skipped conflicts))
+     :count (count written)
+     :entities (count (filter #(= "entity" (:kind %)) written))
+     :relationships (count (filter #(= "entity_relationship" (:kind %)) written))
+     :candidates (count all)}))
+
 (defn bootstrap!
   "生成缺失本体对象并写入工作区草稿，仍需走校验、发布、回滚流程。"
   [{:keys [query-fn]} user]

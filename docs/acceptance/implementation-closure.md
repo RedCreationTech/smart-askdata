@@ -47,6 +47,8 @@
   - [拖拽节点](evidence/closure/screenshots/03-graphmine-node-dragged.png)
   - [滚轮缩放](evidence/closure/screenshots/04-graphmine-zoomed.png)
 - [跨源向导图×表走查](evidence/closure/federation-graph.json) 内的 `browser_walkthrough`：三源（Neo4j+PostgreSQL+MySQL）逐步点击并读回 DOM 与 app-db。
+- [图挖掘 → 本体回写浏览器验收](evidence/indicator5/graph_ontology_writeback.json)：10/10，
+  记录见 [指标5 加分项 5-C1 验收记录](indicator5-graph-ontology.md)。
 
 ### 接口与数据证据
 
@@ -76,6 +78,8 @@ node tools/e2e_ddl_browser.cjs --base http://127.0.0.1:3110
 node tools/e2e_guide_browser.cjs --base http://127.0.0.1:3110
 PLAYWRIGHT_DIR=/Users/mahaiqiang/git/mine/chuangke_admin/node_modules \
   node tools/e2e_graphmine_browser.cjs --base http://localhost:3110
+# 5-C1 图挖掘 → 本体回写在主工作区环境复跑（tools/local/up.sh 起的 Core :3000）
+services/ai/.venv/bin/python tools/e2e_graph_ontology_writeback.py --reset --base http://localhost:3000
 ```
 
 ## 回归结果
@@ -97,13 +101,14 @@ PLAYWRIGHT_DIR=/Users/mahaiqiang/git/mine/chuangke_admin/node_modules \
 | YAML/XML 解析加分项 | 12/12 |
 | 本机全量实库自检 | 9 passed，0 failed，0 skipped |
 | 4-C1 万行级三源关联（5 用例 × 20 次） | P95 413.9 ms，≤ 5 s；基线逐项一致 |
+| 图挖掘 → 本体回写真浏览器（5-C1） | 10/10 |
 
 前端编译仍有 4 条来自既有管理页 Day.js 动态调用的类型推断警告，不影响编译、运行和本轮功能；本轮新增页面与代码无编译错误。
 
 ## “出彩”点
 
 1. **权限不只停在问数层。** 任意联邦 SQL、已保存逻辑视图和已发布数据 API 都在真实执行前下推物理策略；不能证明安全时直接拒绝，而不是静默放行。
-2. **本体不是静态大屏。** 实体、关系、动作均是有来源、有置信度、有覆盖率、可草稿/发布/回滚的治理对象，可由数据源变化生成演进计划。
+2. **本体不是静态大屏。** 实体、关系、动作均是有来源、有置信度、有覆盖率、可草稿/发布/回滚的治理对象，可由数据源变化生成演进计划，也可由一次真实的图挖掘发现回写草稿。
 3. **画像不是样例统计。** 页面同时保留快速样例与全表画像，明确统计口径，避免用 200 行样本冒充全量质量结论。
 4. **编排不是画图。** 质量校验、转换、去重、多表关联、聚合一直执行到开放 API，令牌轮换、权限重算和在线契约也完整可验。
 5. **国产数据库不是纸面兼容。** 金仓、达梦与 PostgreSQL/MySQL/Neo4j 一起跑真实建表；达梦凭据封装在 Core JDBC 代理中，AI Plane 不接触数据库密码。

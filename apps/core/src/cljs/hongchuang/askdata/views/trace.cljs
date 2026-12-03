@@ -106,7 +106,7 @@
                    :title "问答追溯" :extra (ui/el [:code id])}
      (cond
        loading? [:div.diff-loading [:> ui/Spin]]
-       error [:> ui/Alert {:type "error" :showIcon true :title error}]
+       error [:> ui/TransientAlert {:type "error" :showIcon true :title error}]
        data
        [:div.trace
         [:div.trace-head

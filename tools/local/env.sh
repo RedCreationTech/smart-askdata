@@ -8,6 +8,9 @@ COMPOSE_FILE="$LOCAL/compose.yml"
 ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方言)
 
 # ---- 端口 (数据库只绑定 127.0.0.1; 用不常见的端口, 避免和本机已有的 PostgreSQL / MySQL 冲突)
+: "${PG_HOST:=127.0.0.1}"
+: "${MYSQL_HOST:=127.0.0.1}"
+: "${NEO4J_HOST:=127.0.0.1}"
 : "${PG_PORT:=55432}"
 : "${MYSQL_PORT:=53306}"
 : "${NEO4J_PORT:=57687}"
@@ -18,6 +21,7 @@ ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方
 : "${APP_NREPL_PORT:=7001}"             # Core 进程内的 nREPL, 编辑器可以连接
 
 # ---- 待对接数据源靶实例 (zz-test.yml): 模拟客户现场的异构库, 供 指标1 (接入/采集/预览)、指标3 (方言建表)、指标4 (跨源整合) 验收
+: "${ZZ_HOST:=127.0.0.1}"               # 靶实例都由 Docker 映射到本机
 : "${ZZ_PG_PORT:=15432}"
 : "${ZZ_MYSQL_PORT:=13306}"
 : "${ZZ_NEO4J_PORT:=17687}"
@@ -29,13 +33,12 @@ ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方
 : "${ZZ_DB:=zz}"                        # 五个 SQL 库共用的库名/用户名 (达梦为 SYSDBA 模式, 金仓为 SYSTEM)
 
 # ---- 数据库
-: "${USE_DOCKER:=1}"                    # 0 = 使用已有的 PostgreSQL / MySQL (见下面的 PG_* / MYSQL_*)
-: "${PG_HOST:=127.0.0.1}"
+: "${USE_DOCKER:=1}"                    # 0 = 使用已有的 PostgreSQL / MySQL (见上面的 PG_* / MYSQL_* 与下面的账号)
 : "${PG_SUPER:=postgres}"
 : "${PG_SUPER_PASSWORD:=askdata-local}"
-: "${MYSQL_HOST:=127.0.0.1}"
 : "${MYSQL_ROOT:=root}"
 : "${MYSQL_ROOT_PASSWORD:=askdata-local}"
+: "${RO_PASSWORD:=askdata_ro}"          # Demo 业务库的只读账号 (数据源 erp/mes/qms 用它连接)
 : "${ASKDATA_DB:=askdata_dev}"
 : "${ERP_DB:=demo_erp}"
 : "${MES_DB:=demo_mes}"
@@ -46,9 +49,10 @@ ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方
 : "${PYTHON:=python3}"
 VENV="$ROOT/services/ai/.venv"
 
-export PG_PORT MYSQL_PORT PG_SUPER_PASSWORD MYSQL_ROOT_PASSWORD
-export NEO4J_PORT NEO4J_HTTP_PORT NEO4J_PASSWORD
-export ZZ_PG_PORT ZZ_MYSQL_PORT ZZ_NEO4J_PORT ZZ_NEO4J_HTTP_PORT ZZ_KES_PORT ZZ_DM_PORT
+# 这些值同时给 Docker、demo/render_model.py (数据源连接) 和 demo/generate_sources.py (模拟数据) 用, 必须导出
+export PG_HOST MYSQL_HOST NEO4J_HOST PG_PORT MYSQL_PORT NEO4J_PORT NEO4J_HTTP_PORT NEO4J_PASSWORD
+export PG_SUPER_PASSWORD MYSQL_ROOT_PASSWORD RO_PASSWORD ERP_DB MES_DB QMS_DB
+export ZZ_HOST ZZ_PG_PORT ZZ_MYSQL_PORT ZZ_NEO4J_PORT ZZ_NEO4J_HTTP_PORT ZZ_KES_PORT ZZ_DM_PORT
 export ZZ_PASSWORD ZZ_KES_PASSWORD ZZ_DB
 
 # SQLite 靶实例 (1-D2 新增数据源验证): 只是一个文件, 不需要容器

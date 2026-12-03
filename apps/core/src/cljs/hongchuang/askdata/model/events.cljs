@@ -101,7 +101,8 @@
          metric-refs (map :ref (get-in db [:model :meta :metrics]))
          errs (form/local-errors form metric-refs)]
      (if (seq errs)
-       {:db (assoc-in db [:model :editor :error] {:message "请先修正表单中的问题" :fields errs})}
+       {:db (assoc-in db [:model :editor :error] {:message "请先修正表单中的问题" :fields errs})
+        :toast [:error "请先修正表单中的问题"]}
        {:db (update-in db [:model :editor] assoc :saving? true :error nil)
         :http (if new?
                 {:method "POST" :url "/semantic/objects" :body {:kind "metric" :definition definition}
@@ -124,11 +125,12 @@
            [:navigate [:metric {:ref ref}]]
            [:http {:url (str "/semantic/objects/" (js/encodeURIComponent ref)) :on-ok [::opened ref]}])]}))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::save-failed
- (fn [db [_ e]]
-   (update-in db [:model :editor] assoc :saving? false
-              :error {:message (err-msg e) :code (get-in e [:error :code]) :status (:status e)})))
+ (fn [{:keys [db]} [_ e]]
+   {:db (update-in db [:model :editor] assoc :saving? false
+                  :error {:message (err-msg e) :code (get-in e [:error :code]) :status (:status e)})
+    :toast [:error (err-msg e)]}))
 
 (rf/reg-event-fx
  ::reload-latest

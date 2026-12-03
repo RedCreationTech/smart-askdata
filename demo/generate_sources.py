@@ -238,8 +238,10 @@ EAM = [  # 设备与能源管理 → PostgreSQL
         col("alarm_level", "smallint", gen=lambda i, t: [1, 2, 3][i % 3]),
         col("alarm_text", "varchar", length=200, gen=lambda i, t: odd(i) or "温度超上限"),
         col("occurred_at", "timestamp", gen=lambda i, t: rand_ts()),
+        # 报警时正在生产的批号 (停机时为空): 与 lims/wms/trace 的 batch_no 同源, 跨源关联用 (指标4)
+        col("batch_no", "varchar", length=20, gen=lambda i, t: None if i % 5 == 0 else BATCHES[i % len(BATCHES)][0]),
         col("ack_by", "varchar", length=20, gen=lambda i, t: None if i % 8 == 0 else f"操作{i % 20 + 1:02d}")],
-        indexes=[{"columns": ["equip_code", "occurred_at"]}], rows=500),
+        indexes=[{"columns": ["equip_code", "occurred_at"]}, {"columns": ["batch_no"]}], rows=500),
 ]
 
 WMS = [  # 仓储物流 → MySQL
@@ -281,8 +283,10 @@ WMS = [  # 仓储物流 → MySQL
         col("outbound_no", "varchar", length=24, nullable=False, gen=lambda i, t: f"OUT{i % 500 + 1:09d}"),
         col("material_code", "varchar", length=12, nullable=False, gen=lambda i, t: MATERIALS[i % len(MATERIALS)][1]),
         col("material_batch", "varchar", length=20, gen=lambda i, t: f"MB{i % 900 + 1:06d}"),
+        # 成品出库行走生产批号, 原料出库行只有物料批号 —— 一半记录 batch_no 为空, 同时演示空值与跨源关联
+        col("batch_no", "varchar", length=20, gen=lambda i, t: None if i % 2 else BATCHES[i % len(BATCHES)][0]),
         col("qty", "decimal", precision=14, scale=3, gen=lambda i, t: decimal.Decimal(R.randint(1, 20000)) / 10)],
-        rows=1200),
+        indexes=[{"columns": ["batch_no"]}], rows=1200),
     table("stock_snapshot", "库存快照", [
         col("snap_id", "bigint", pk=True, autoincrement=True),
         col("snap_date", "date", nullable=False, gen=lambda i, t: rand_date(dt.date(2026, 1, 1), END)),
@@ -608,7 +612,8 @@ def seed_dameng(tables, force):
         out = dm_script("\n".join(stmts))             # 一表一趟: 最大一表 600 行, stdin 装得下, 也不用担心分批切断
         rows_done += sum(int(n) for n in re.findall(r"affect rows (\d+)", out))
         made += 1
-    return made, rows_done
+    # force 时已存在的表是删了重建的, 都算在 made 里; 否则跳过的那些算 existed
+    return made, rows_done, 0 if force else len(existing)
 
 
 # ---------------------------------------------------------------- 通用 SQL 写入
@@ -767,11 +772,12 @@ def seed_sql_source(code, cfg, tables, force):
     if cfg["type"] == "kingbase":
         ensure_kingbase_db(cfg)
     w = Writer(cfg)
-    made = rows_done = 0
+    made = rows_done = existed = 0
     try:
         for t in tables:
             spec = ir_of(t)
             if not force and w.table_exists(t["table"]):
+                existed += 1
                 continue
             if force and w.table_exists(t["table"]):
                 w.execute(f"DROP TABLE IF EXISTS {dd.quote(t['table'], w.target)}")
@@ -784,7 +790,7 @@ def seed_sql_source(code, cfg, tables, force):
         total = w.count_tables()
     finally:
         w.close()
-    return made, rows_done, total
+    return made, rows_done, total, existed
 
 
 # ---------------------------------------------------------------- 图谱 (Neo4j)
@@ -859,15 +865,21 @@ def main():
             continue
         expect = sum(t["rows"] for t in tables)
         if code == "lims":
-            made, rows_done = seed_dameng(tables, args.force)
-            total = len(dm_existing_tables([t["table"] for t in tables]))
+            made, rows_done, existed = seed_dameng(tables, args.force)
+            total = existed + made
             db = "达梦"
         else:
             cfg = dict(SOURCES[code]) if code in SOURCES else {"type": "sqlite", "database": SQLITE_FILE,
                                                                "label": "人员培训"}
-            made, rows_done, total = seed_sql_source(code, cfg, tables, args.force)
+            made, rows_done, total, existed = seed_sql_source(code, cfg, tables, args.force)
             db = cfg["type"]
-        flag = "" if (rows_done == expect or (made == 0 and not args.force)) else f"  ! 与预期 {expect} 行不符"
+        flag = ""
+        if made + existed != len(tables):
+            flag = f"  ! 库里只有 {made + existed}/{len(tables)} 张表 (--force 重建)"
+        elif made and rows_done != expect:
+            flag = f"  ! 本次写入 {rows_done} 行, 预期 {expect} 行"
+        elif made == 0:
+            flag = "  (已灌过, 跳过)"
         print(f"  {code:<5} {SOURCES.get(code, {'label': '人员培训'})['label']:<8} {db:<11} "
               f"建表 {made} 张 / 写入 {rows_done} 行 / 库内 {total} 张表{flag}")
     if not only or "lims" in only:

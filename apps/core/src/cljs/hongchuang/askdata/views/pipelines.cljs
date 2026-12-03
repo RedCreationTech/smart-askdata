@@ -570,7 +570,7 @@
             (when (and (:default prm) (not= "" (v (:default prm))))
               [:span.pl-hint (str "默认 " (:default prm))])])])
       (if (:error preview)
-        [:> ui/Alert {:type "error" :showIcon true :title "试算失败" :description (:error preview)}]
+        [:> ui/TransientAlert {:type "error" :showIcon true :title "试算失败" :description (:error preview)}]
         (when preview
           [:div.pl-preview-body
            [:> ui/Space {:wrap true :size 8}
@@ -581,7 +581,7 @@
             (when (:truncated preview) [:> ui/Tag {:color "orange"} "已截断"])
             (source-tags (:sources preview))]
            (for [w (:warnings preview)]
-             ^{:key w} [:> ui/Alert {:type "warning" :showIcon true :title w :class "page-alert"}])
+             ^{:key w} [:> ui/TransientAlert {:type "warning" :showIcon true :title w :class "page-alert"}])
            [:div.pl-preview-sql [:div.pl-section-label "编译后的 SQL"]
             [:pre.sql (v (:sql preview))]]
            (when (seq (:sql_params preview))
@@ -608,7 +608,7 @@
      (cond
        (:error published)
        [:div.pl-fields
-        [:> ui/Alert {:type "error" :showIcon true :title "发布失败" :description (:error published)}
+        [:> ui/TransientAlert {:type "error" :showIcon true :title "发布失败" :description (:error published)}
          ]
         [:> ui/Button {:type "primary" :onClick #(rf/dispatch [::p/publish])} "重试"]]
 
@@ -860,7 +860,7 @@
       [:> ui/Text {:type "secondary"}
        "把数据源、筛选、关联、聚合节点连成 DAG, 一键编译成跨源 SQL; 发布为带令牌的只读 REST API 与在线文档"]]
      (when-let [e (:error s)]
-       [:> ui/Alert {:type "error" :showIcon true :closable true :class "page-alert" :title e
+       [:> ui/TransientAlert {:type "error" :showIcon true :closable true :class "page-alert" :title e
                      :onClose #(rf/dispatch [::p/dismiss-error])}])
      [:> ui/Segmented
       {:value tab :class "pl-tabs"

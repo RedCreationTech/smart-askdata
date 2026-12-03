@@ -5,6 +5,7 @@
    ["@ant-design/icons" :as icons]
    ["antd" :as antd]
    ["antd/locale/zh_CN" :default zhCN]
+   ["react" :as react]
    [reagent.core :as r]))
 
 (def locale zhCN)
@@ -153,16 +154,32 @@
   [k & [props]]
   (r/create-element (icon k) (clj->js (merge {:aria-hidden true} props))))
 
-(defonce ^:private app-message (atom nil))
+(defonce ^:private app-notification (atom nil))
 
 (defn capture-app
-  "放在 <App> 里面的函数组件: 取 App.useApp() 的 message 实例, 让提示消息继承主题与语言。"
+  "获取 App 的通知实例, 让提示继承主题与语言。"
   []
-  (reset! app-message (.-message (.useApp antd/App)))
+  (let [app (.useApp antd/App)]
+    (reset! app-notification (.-notification app)))
   nil)
+
+(defn notify! [kind options]
+  (let [n (or @app-notification antd/notification)
+        options (merge {:duration 3 :placement "topRight"
+                        :key (str (name kind) ":" (:message options))} options)]
+    (.call (aget n (name kind)) n (clj->js options))))
 
 (defn toast!
   ([text] (toast! :success text))
-  ([kind text]
-   (let [m (or @app-message message)]
-     (.call (aget m (name kind)) m text))))
+  ([kind text] (notify! kind {:message text})))
+
+(defn TransientAlert [props]
+  (let [kind (or (.-type props) "info")
+        title (.-title props)
+        description (.-description props)]
+    (react/useEffect
+     (fn []
+       (notify! (keyword kind) {:message title :description description})
+       js/undefined)
+     #js [kind title description])
+    nil))

@@ -38,8 +38,7 @@
 (defn login-page []
   (let [form (r/atom {:username "" :password ""})]
     (fn []
-      (let [err @(rf/subscribe [::subs/login-error])
-            submit #(rf/dispatch [::ev/login (:username @form) (:password @form)])]
+      (let [submit #(rf/dispatch [::ev/login (:username @form) (:password @form)])]
         [:div.login
          [:div.login-side
           [brand false]
@@ -56,7 +55,6 @@
             [:> ui/FormItem {:label "密码" :htmlFor "login-password"}
              [:> ui/Password {:id "login-password" :size "large" :prefix (ui/i :lock) :autoComplete "current-password"
                               :value (:password @form) :onChange #(do (swap! form assoc :password (.. % -target -value)) (r/flush))}]]
-            (when err [:> ui/Alert {:type "error" :showIcon true :title err :class "login-error"}])
             [:> ui/Button {:type "primary" :htmlType "submit" :size "large" :block true} "登录"]]
            [:> ui/Divider {:plain true} "Demo 账号"]
            [:> ui/Text {:type "secondary" :class "login-hint"}

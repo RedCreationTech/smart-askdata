@@ -1,0 +1,183 @@
+{
+  "base": "http://localhost:3000",
+  "datasource": "kg",
+  "checks": [
+    {
+      "check": "图数据源与检索",
+      "passed": true,
+      "detail": "建模师可见 kg 数据源; 标签 Batch 命中 5 个节点, 取 4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37 做邻居展开"
+    },
+    {
+      "check": "界面首次回写",
+      "passed": true,
+      "detail": "「已登记 7 个本体草稿 · 实体 4 / 关系 3 · 本次候选 7 项, 已存在跳过 0 项」; 本体里新增的草稿 ['entity.batch', 'entity.component', 'entity.equipment', 'entity.process', 'ontrel.batch__component', 'ontrel.batch__equipment', 'ontrel.batch__process']"
+    },
+    {
+      "check": "界面重复点击幂等",
+      "passed": true,
+      "detail": "「已登记 0 个本体草稿 · 实体 0 / 关系 0 · 本次候选 7 项, 已存在跳过 7 项」"
+    },
+    {
+      "check": "来源列可见",
+      "passed": true,
+      "detail": "本体列表「来源」列标注「图挖掘发现」, 悬浮内容: 规则 node_label · 数据源 kg · Neo4j 标签 Batch · 样本 1 个节点 · 挖掘参数: neighbors, node=4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37, 本次 11 节点/10 边 · 置信度 0.8"
+    },
+    {
+      "check": "落库为草稿",
+      "passed": true,
+      "detail": "本体中 7 个图挖掘对象, 状态全部是 draft (未发布: 校验/发布/回滚仍走统一语义治理, 不影响问数)"
+    },
+    {
+      "check": "接口层幂等",
+      "passed": true,
+      "detail": "同一发现再回写: 候选 7 项全部跳过, 新增 0, 无覆盖"
+    },
+    {
+      "check": "来源可追溯",
+      "passed": true,
+      "detail": "entity.batch ← 数据源 kg · 规则 node_label · Neo4j 标签 Batch · 置信度 0.8 · 挖掘参数 {\"mode\": \"neighbors\", \"depth\": 1, \"edges\": 10, \"nodes\": 11, \"node_id\": \"4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37\"}"
+    },
+    {
+      "check": "关系基数保守登记",
+      "passed": true,
+      "detail": "ontrel.batch__component 关系类型 MAKES · 基数 many_to_many (无向邻接证明不了唯一性, 宁可低报)"
+    },
+    {
+      "check": "权限下推",
+      "passed": true,
+      "detail": "只有 ask 权限的销售账号回写被拒 HTTP 403 (None)"
+    },
+    {
+      "check": "只读边界",
+      "passed": true,
+      "detail": "写图语句 CREATE 被拒 HTTP 422 (None) · 回写接口本身只按 mode 在服务端重跑只读挖掘"
+    }
+  ],
+  "writeback_request": {
+    "datasource": "kg",
+    "mode": "neighbors",
+    "node_id": "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37",
+    "depth": 1,
+    "limit": 600
+  },
+  "browser_writeback_first": {
+    "text": "已登记 7 个本体草稿 · 实体 4 / 关系 3 · 本次候选 7 项, 已存在跳过 0 项\n重复点击幂等: 本体中已存在的对象只跳过, 不覆盖人工编辑过的定义。",
+    "created_new": [
+      "entity.batch",
+      "entity.component",
+      "entity.equipment",
+      "entity.process",
+      "ontrel.batch__component",
+      "ontrel.batch__equipment",
+      "ontrel.batch__process"
+    ]
+  },
+  "browser_writeback_second": {
+    "text": "已登记 0 个本体草稿 · 实体 0 / 关系 0 · 本次候选 7 项, 已存在跳过 7 项\n重复点击幂等: 本体中已存在的对象只跳过, 不覆盖人工编辑过的定义。"
+  },
+  "ontology_column_tip": "规则 node_label · 数据源 kg · Neo4j 标签 Batch · 样本 1 个节点 · 挖掘参数: neighbors, node=4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37, 本次 11 节点/10 边 · 置信度 0.8",
+  "writeback_repeat": {
+    "created": [],
+    "skipped": [
+      "entity.batch",
+      "entity.component",
+      "entity.equipment",
+      "entity.process",
+      "ontrel.batch__component",
+      "ontrel.batch__equipment",
+      "ontrel.batch__process"
+    ],
+    "count": 0,
+    "entities": 0,
+    "relationships": 0,
+    "candidates": 7,
+    "datasource": "kg",
+    "mode": "neighbors"
+  },
+  "sample_entity": {
+    "kind": "entity",
+    "ref": "entity.batch",
+    "label": "Batch",
+    "status": "draft",
+    "revision": 1,
+    "definition": {
+      "ref": "entity.batch",
+      "graph": {
+        "datasource": "kg",
+        "node_label": "Batch"
+      },
+      "label": "Batch",
+      "datasets": [],
+      "provenance": {
+        "mode": "graph_mining",
+        "rule": "node_label",
+        "samples": [
+          "B001"
+        ],
+        "discovery": {
+          "mode": "neighbors",
+          "depth": 1,
+          "edges": 10,
+          "nodes": 11,
+          "node_id": "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37"
+        },
+        "confidence": 0.8,
+        "datasource": "kg",
+        "node_count": 1
+      },
+      "description": "图挖掘发现的实体：Neo4j 标签 Batch（本次结果 1 个节点）"
+    }
+  },
+  "sample_relationship": {
+    "kind": "entity_relationship",
+    "ref": "ontrel.batch__component",
+    "label": "Batch MAKES Component",
+    "status": "draft",
+    "revision": 1,
+    "definition": {
+      "to": "entity.component",
+      "ref": "ontrel.batch__component",
+      "via": null,
+      "from": "entity.batch",
+      "label": "Batch MAKES Component",
+      "provenance": {
+        "mode": "graph_mining",
+        "rule": "relationship_type",
+        "samples": [
+          "5:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:1083"
+        ],
+        "rel_type": "MAKES",
+        "discovery": {
+          "mode": "neighbors",
+          "depth": 1,
+          "edges": 10,
+          "nodes": 11,
+          "node_id": "4:4e5d835c-ba9c-4af0-bffb-47f4e1414d9f:37"
+        },
+        "confidence": 0.72,
+        "datasource": "kg",
+        "edge_count": 1
+      },
+      "cardinality": "many_to_many"
+    }
+  },
+  "hand_edited_preserved": [],
+  "ask_user_writeback": {
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "auth.forbidden",
+        "message": "没有该操作的权限"
+      }
+    }
+  },
+  "write_cypher": {
+    "status": 422,
+    "body": {
+      "error": {
+        "code": "graph.cypher_readonly",
+        "message": "只允许只读 Cypher (MATCH/WITH/RETURN), 不允许写入或调用非 db/gds 过程"
+      }
+    }
+  }
+}

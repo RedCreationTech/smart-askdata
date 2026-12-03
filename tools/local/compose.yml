@@ -38,6 +38,7 @@ services:
 
   neo4j:
     image: neo4j:5-community
+    mem_limit: 1536m
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-askdata-local}
       DEMO_PASSWORD: ${NEO4J_PASSWORD:-askdata-local}
@@ -56,6 +57,7 @@ services:
       interval: 10s
       timeout: 8s
       retries: 60
+      start_period: 40s
 
 volumes:
   pgdata:

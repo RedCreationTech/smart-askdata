@@ -41,3 +41,7 @@
 (defn run-cypher [deps req]
   (guarded deps req "model.edit"
            (fn [u] (http/ok (gm/run-cypher deps u (get-in req [:parameters :body]))))))
+
+(defn ontology-writeback [deps req]
+  (guarded deps req "model.edit"
+           (fn [u] (http/ok (gm/writeback-ontology! deps u (get-in req [:parameters :body]))))))

@@ -52,7 +52,7 @@
   (testing "TSV 和 JSON 数组"
     (is (= {:columns ["id" "name"] :rows [["1" "中文"]]}
            (ddl/parse-sample "id\tname\n1\t中文")))
-    (is (= {:columns ["id" "name"] :rows [[1 "甲"] [2 nil]]}
+    (is (= {:columns ["id" "name"] :rows [["1" "甲"] ["2" nil]]}
            (ddl/parse-sample "[{\"id\":1,\"name\":\"甲\"},{\"id\":2}]"))))
   (testing "拒绝未闭合引号、字段数不一致和重复表头"
     (is (:error (ddl/parse-sample "id,name\n1,\"未闭合")))

@@ -13,7 +13,15 @@
 
 (def tenant-id 1)
 (def Code-re #"^[a-z][a-z0-9_]{1,30}$")
-(def types {"postgresql" 5432 "mysql" 3306 "dameng" 5236 "kingbase" 54321 "neo4j" 7687})
+(def types {"postgresql" 5432 "mysql" 3306 "dameng" 5236 "kingbase" 54321 "neo4j" 7687 "sqlite" nil})
+
+(defn- required-fields
+  "各类型必填的连接字段: Neo4j 没有数据库名, SQLite 只有一个文件路径 (存在 database 字段里)。"
+  [type]
+  (case type
+    "neo4j" [:host :port :user]
+    "sqlite" [:database]
+    [:host :port :database :user]))
 
 (defn- fail [status code message & {:as extra}]
   (throw (ex-info message (merge {:status status :code code} extra))))
@@ -34,11 +42,11 @@
                      :object_id (str id) :detail (->json detail) :trace_id nil}))
 
 (defn- clean-conn
-  "只保留连接必需字段; 密码单独加密存储, 不进 conn。Neo4j 无数据库名概念, database 可空。"
+  "只保留连接必需字段; 密码单独加密存储, 不进 conn。必填项按类型取 required-fields。"
   [type {:keys [host port database user]}]
   (let [c {:host (some-> host str/trim) :port (or (some-> port str parse-long) (types type))
            :database (some-> database str/trim) :user (some-> user str/trim)}
-        required (if (= "neo4j" type) [:host :port :user] [:host :port :database :user])]
+        required (required-fields type)]
     (when-let [missing (seq (for [k required :when (or (nil? (get c k)) (= "" (get c k)))] (name k)))]
       (fail 422 "datasource.invalid" (str "连接信息缺少: " (str/join ", " missing))))
     c))

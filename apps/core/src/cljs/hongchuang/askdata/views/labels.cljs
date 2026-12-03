@@ -19,7 +19,7 @@
                     :confirmLoading (boolean saving?) :onOk #(rf/dispatch [::l/apply])}
        (cond
          loading? [:div.labels-loading [:> ui/Spin {:description "大模型正在看表名、字段名和样本值…"} [:div {:style {:height 80}}]]]
-         error [:> ui/Alert {:type "warning" :showIcon true :title error}]
+         error [:> ui/TransientAlert {:type "warning" :showIcon true :title error}]
          (empty? items) [:> ui/Alert {:type "success" :showIcon true :title "所有数据集和维度都已经有中文名称"}]
          :else
          [:<>

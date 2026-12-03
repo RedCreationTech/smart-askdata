@@ -135,7 +135,7 @@
                     :onChange #(sync! [::k/search-input (.. % -target -value)])
                     :onSearch #(rf/dispatch [::k/search %])}]
      (when (zero? ready) [:> ui/Text {:type "secondary" :class "small"} "上传并解析完成后可以检索"])
-     (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "kb-gap"}])
+     (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error :class "kb-gap"}])
      (when result
        (let [[kt txt] (kind-text (:kind result))
              hits (:hits result)]
@@ -172,7 +172,7 @@
                                              {:label "可见范围" :children (role-names (:roles d) roles)}
                                              {:label "上传" :children (str (:uploaded_by_name d) " · " (fmt/datetime (:created_at d)))}])}]
        (when (:error d) [:> ui/Alert {:type "error" :showIcon true :title "处理失败" :description (:error d) :class "kb-gap"}])
-       (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "kb-gap"}])
+       (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error :class "kb-gap"}])
        [:> ui/Search {:placeholder "在片段中查找" :allowClear true :aria-label "在片段中查找" :class "kb-gap"
                       :value (or q "") :onChange #(sync! [::k/preview-filter (.. % -target -value)])}]
        (if loading?
@@ -278,9 +278,9 @@
        (cond
          loading? [:div.kb-loading [:> ui/Spin {:description "大模型正在阅读资料, 对照语义层找可以补充的说法与口径…" :size "large"}
                                     [:div {:style {:height 80}}]]]
-         (= "llm.unavailable" code) [:> ui/Alert {:type "warning" :showIcon true :title "没有配置大模型"
+         (= "llm.unavailable" code) [:> ui/TransientAlert {:type "warning" :showIcon true :title "没有配置大模型"
                                                    :description "提取口径建议需要大模型; 资料仍可用于问数时的检索与摘录回答。"}]
-         error [:> ui/Alert {:type "error" :showIcon true :title error}]
+         error [:> ui/TransientAlert {:type "error" :showIcon true :title error}]
          (empty? items) [:> ui/Result {:status "success" :title "没有发现需要补充的内容"
                                        :subTitle (str "读取了 " (:chunks result) " 个片段, 资料里的说法与口径在语义层里都已经有了")}]
          :else
@@ -312,7 +312,6 @@
         ready (count (filter #(= "indexed" (:status %)) items))]
     [:div.page
      [model/changes-banner]
-     (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "page-alert"}])
      [:> ui/Row {:gutter 16 :align "top"}
       [:> ui/Col {:xs 24 :xl 16}
        [:> ui/Card {:title (ui/el [:span "知识库 " [:> ui/Text {:type "secondary"} (str (count items) " 份资料, " ready " 份可用")]])

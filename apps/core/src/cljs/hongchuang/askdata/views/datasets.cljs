@@ -66,7 +66,7 @@
        [:label.switch-label
         [:> ui/Switch {:size "small" :checked (boolean show-deprecated?) :onChange #(rf/dispatch [::d/show-deprecated %])}]
         (str " 显示已废弃 (" deprecated ")")]]
-      (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "toolbar"}])
+      (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error :class "toolbar"}])
       (if graph?
        [graph-view]
        [:> ui/Table
@@ -481,8 +481,8 @@
        [:div.issue-sum (str (count (remove #(= "deprecated" (:status %)) nodes)) " 个数据集 · "
                             (count (remove #(= "deprecated" (:status %)) edges)) " 条关系")]
        (cond
-         (:error validation) [:> ui/Alert {:type "error" :showIcon true :title (:error validation)}]
-         (get-in validation [:result :ok]) [:> ui/Alert {:type "success" :showIcon true :title "发布校验通过 (含编译与 EXPLAIN)"}])
+         (:error validation) [:> ui/TransientAlert {:type "error" :showIcon true :title (:error validation)}]
+         (get-in validation [:result :ok]) [:> ui/TransientAlert {:type "success" :showIcon true :title "发布校验通过 (含编译与 EXPLAIN)"}])
        (if (empty? issues)
          [:> ui/Text {:type "secondary"} "没有发现结构问题。"]
          [:<>

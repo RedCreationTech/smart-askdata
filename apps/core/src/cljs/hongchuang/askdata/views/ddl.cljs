@@ -235,7 +235,7 @@
                 ^{:key k} [:> ui/Tag (str k " × " v)]))
         [:pre.ddl-sql (str/join ";\n\n" stmts)]])
      (when error
-       [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title error :closable false}])
+       [:> ui/TransientAlert {:type "error" :showIcon true :class "page-alert" :title error :closable false}])
      (when result
        [:> ui/Alert {:type (if rb-ok "success" "warning") :showIcon true :class "page-alert"
                      :title (str "已执行 " (:executed result) " 条语句 · "
@@ -267,7 +267,7 @@
       [:h2.page-title "智能建表"]
       [:> ui/Text {:type "secondary"} "自然语言或数据样本 → 目标库 DDL, 预检通过后一键建表并回读校验"]]
      (when error
-       [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title error
+       [:> ui/TransientAlert {:type "error" :showIcon true :class "page-alert" :title error
                      :closable true :onClose #(sync! [::d/set-input :error nil])}])
      (if (empty? datasources)
        [:> ui/Card

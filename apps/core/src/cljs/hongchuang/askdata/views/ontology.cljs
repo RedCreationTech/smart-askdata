@@ -186,6 +186,33 @@
    (when (seq missing)
      [:div {:style {:marginTop 8}} (for [x (take 4 missing)] ^{:key x} [:> ui/Tag {} x])])])
 
+(def origin-labels
+  {"graph_mining" "图挖掘发现" "schema_inference" "Schema 推导"
+   "foreign_key_inference" "外键推导" "semantic_relation" "语义关系"})
+
+(def origin-colors
+  {"graph_mining" "geekblue" "schema_inference" "cyan"
+   "foreign_key_inference" "default" "semantic_relation" "default"})
+
+(defn- origin-tip [definition]
+  "来源徽标悬浮内容: 推导规则 + 物理出处 + 样本量 + 置信度, 让每个条目都答得出「凭什么在这儿」。"
+  (let [p (:provenance definition)]
+    (str/join " · "
+              (remove str/blank?
+                      [(when-let [r (:rule p)] (str "规则 " r))
+                       (when-let [d (:datasource p)] (str "数据源 " d))
+                       (when-let [l (get-in definition [:graph :node_label])] (str "Neo4j 标签 " l))
+                       (when-let [t (:rel_type p)] (str "Neo4j 关系类型 " t))
+                       (when-let [n (:node_count p)] (str "样本 " n " 个节点"))
+                       (when-let [e (:edge_count p)] (str "样本 " e " 条边"))
+                       (when-let [dc (:discovery p)]
+                         (str "挖掘参数: " (:mode dc)
+                              (when-let [l (:label dc)] (str ", label=" l))
+                              (when-let [x (:node_id dc)] (str ", node=" x))
+                              (when-let [f (:from_id dc)] (str ", path=" f "→" (:to_id dc)))
+                              ", 本次 " (:nodes dc) " 节点/" (:edges dc) " 边"))
+                       (when-let [c (:confidence p)] (str "置信度 " c))]))))
+
 (defn- object-table [objects executing]
   (let [rows (map-indexed #(assoc %2 :key %1) objects)]
     [:> ui/Table
@@ -195,10 +222,15 @@
                   :render (fn [v] (ui/el [:> ui/Tag {:color (kind-colors v)} (kind-labels v v)]))}
                  {:title "业务名称" :dataIndex "label" :width 180}
                  {:title "编码" :dataIndex "ref" :render (fn [v] (ui/el [:code v]))}
-                 {:title "推导来源" :key "source" :width 190
+                 {:title "来源" :key "origin" :width 130
                   :render (fn [_ row]
-                            (let [p (get-in (js->clj row :keywordize-keys true) [:definition :provenance])]
-                              (or (not-empty (str/join " · " (remove nil? [(:datasource p) (:rule p)]))) (:mode p) "手工维护")))}
+                            (let [d (get (js->clj row :keywordize-keys true) :definition)
+                                  p (:provenance d)]
+                              (ui/el (if-let [mode (:mode p)]
+                                       [:span {:title (origin-tip d)}
+                                        [:> ui/Tag {:color (get origin-colors mode "default")}
+                                         (get origin-labels mode mode)]]
+                                       [:> ui/Text {:type "secondary"} "人工定义"]))))}
                  {:title "状态" :dataIndex "status" :width 90
                   :render (fn [v] (ui/el [:> ui/Tag {:color (if (= v "draft") "gold" "default")} v]))}
                  {:title "版本" :dataIndex "revision" :width 70}
@@ -218,7 +250,10 @@
   (let [{:keys [loading? error objects candidates health pipelines bootstrapping? saving? executing action-result]} @(rf/subscribe [::state])]
     [:div.page
      [:> ui/Card
-      {:title "动态业务本体"
+      {:title (ui/el [:> ui/Space
+                      "动态业务本体"
+                      [:> ui/Tooltip {:title "实体、关系、动作可动态演进，并保存物理血缘、推导规则与置信度。Schema 重扫会给出影响对象和演进提案；变更进入草稿，发布后才影响问数与图谱。"}
+                       [:> ui/Button {:type "text" :size "small" :icon (ui/i :question) :aria-label "动态业务本体说明"}]]])
        :extra (ui/el
                [:> ui/Space
                 [:> ui/Button {:icon (ui/i :graph) :onClick #(rf/dispatch [::ev/navigate :graph {}])} "图谱验证"]
@@ -227,12 +262,9 @@
                                :disabled (zero? (get candidates :count 0))
                                :onClick #(rf/dispatch [::bootstrap])}
                  (str "生成候选 " (get candidates :count 0))]])}
-      [:> ui/Alert {:type "success" :showIcon true :style {:marginBottom 16}
-                    :title "实体、关系、动作可动态演进，并保存物理血缘、推导规则与置信度"
-                    :description "Schema 重扫会给出影响对象和演进提案；变更进入草稿，发布后才影响问数与图谱。"}]
       (cond
         loading? [:div.boot [:> ui/Spin {:size "large"}]]
-        error [:> ui/Alert {:type "error" :showIcon true :title error}]
+        error [:> ui/TransientAlert {:type "error" :showIcon true :title error}]
         :else
         [:<>
          [:> ui/Row {:gutter #js [12 12] :style {:marginBottom 16}}

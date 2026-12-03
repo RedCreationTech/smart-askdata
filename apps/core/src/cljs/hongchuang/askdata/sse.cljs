@@ -18,6 +18,19 @@
              :data (when data (js->clj (js/JSON.parse data) :keywordize-keys true))}))
      rest-buf]))
 
+(defn- http-error
+  "把非 2xx 响应整理成扁平的错误信息 {code message status}; 后端给了 JSON 错误体就用后端的说法。"
+  [status text]
+  (let [parsed (when (seq text)
+                 (try (js->clj (js/JSON.parse text) :keywordize-keys true)
+                      (catch :default _ nil)))
+        e (:error parsed)]
+    (cond-> {:code (str "http_" status)
+             :message (str "请求失败 (" status ")" (when (seq text) (str ": " text)))
+             :status status}
+      (and (map? e) (:message e)) (assoc :code (or (:code e) (str "http_" status))
+                                         :message (:message e)))))
+
 (defn open!
   "发起请求并逐条回调 on-event; 结束或出错时回调 on-close / on-error。"
   [{:keys [url body on-event on-error on-close]}]
@@ -26,7 +39,8 @@
                          :body (js/JSON.stringify (clj->js body))})
       (.then (fn [resp]
                (if-not (.-ok resp)
-                 (-> (.json resp) (.then #(on-error (js->clj % :keywordize-keys true))))
+                 (-> (.text resp)
+                     (.then (fn [t] (on-error (http-error (.-status resp) t)))))
                  (let [reader (.getReader (.-body resp))
                        decoder (js/TextDecoder. "utf-8")]
                    (letfn [(pump [buf]
@@ -38,4 +52,4 @@
                                               (doseq [e events] (on-event e))
                                               (pump rest-buf)))))))]
                      (pump ""))))))
-      (.catch (fn [e] (on-error {:error {:code "network" :message (str e)}})))))
+      (.catch (fn [e] (on-error {:code "network" :message (str "网络请求失败: " e)})))))

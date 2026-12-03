@@ -174,6 +174,18 @@
                   [:cypher :string]
                   [:params {:optional true} [:maybe AnyMap]]
                   [:limit {:optional true} [:maybe :int]]])
+(def GraphOntologyWriteback [:map
+                     [:rel_type {:optional true} [:maybe :string]]
+                     [:datasource :string]
+                     [:mode {:optional true} [:enum "neighbors" "shortest_path" "communities"]]
+                     [:node_id {:optional true} [:maybe :string]]
+                     [:from_id {:optional true} [:maybe :string]]
+                     [:to_id {:optional true} [:maybe :string]]
+                     [:depth {:optional true} [:maybe :int]]
+                     [:max_depth {:optional true} [:maybe :int]]
+                     [:label {:optional true} [:maybe :string]]
+                     [:min_size {:optional true} [:maybe :int]]
+                     [:limit {:optional true} [:maybe :int]]])
 
 ;; 编排与数据 API (M6)
 (def PipelineIn [:map
@@ -385,6 +397,7 @@
       ["/graphmine/patterns" {:post {:parameters {:body GraphPatterns} :handler (h #'gmc/patterns)}}]
       ["/graphmine/writeback" {:post {:parameters {:body GraphWriteback} :handler (h #'gmc/writeback)}}]
       ["/graphmine/communities" {:post {:parameters {:body GraphCommunities} :handler (h #'gmc/communities)}}]      ["/graphmine/cypher" {:post {:parameters {:body GraphCypher} :handler (h #'gmc/run-cypher)}}]
+      ["/graphmine/ontology-draft" {:post {:parameters {:body GraphOntologyWriteback} :handler (h #'gmc/ontology-writeback)}}]
       ;; 数据源 (05 §2.4)
       ["/datasources" {:get {:handler (h #'dsc/list-datasources)}
                        :post {:parameters {:body DatasourceIn} :handler (h #'dsc/create-datasource)}}]

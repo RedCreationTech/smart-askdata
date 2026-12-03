@@ -106,7 +106,7 @@
      (when (seq (:warnings result))
        [:<> (map-indexed (fn [i w]
                            ^{:key i}
-                           [:> ui/Alert {:type "warning" :showIcon true :class "page-alert" :title w}])
+                           [:> ui/TransientAlert {:type "warning" :showIcon true :class "page-alert" :title w}])
                          (:warnings result))])
      (if (seq (:columns result))
        [result-table result]
@@ -364,7 +364,7 @@
                    :title "联邦 SQL 不受语义层行级/列级策略约束"
                    :description "向导只能选当前角色已授权的数据源; 需要行级隔离的数据请改用问数或数据集。"}]
      (when (:error state)
-       [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title (:error state)}])
+       [:> ui/TransientAlert {:type "error" :showIcon true :class "page-alert" :title (:error state)}])
      [:> ui/Card {:title "① 选择数据源"}
       [source-step catalog sources]]
      [:> ui/Card {:title "② 选择实体 (表)"}

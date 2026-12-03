@@ -184,6 +184,8 @@ python3 tools/e2e_relgraph_flow.py --shots /tmp/e2e-relgraph  # 关系图: 检�
 python3 tools/e2e_labels_flow.py --shots /tmp/e2e-labels   # 中文名称建议 (需要大模型; 没有时只验证提示)
 python3 tools/e2e_scan_flow.py --shots /tmp/e2e-scan       # 后台扫描: 改临时库的表结构 → 重新扫描 → 表结构变化与受影响对象 → 扫描记录 (需要建库权限)
 python3 tools/e2e_kb_flow.py --shots /tmp/e2e-kb           # 知识库: 上传四种格式 → 检索测试 → 按资料回答 (出处) / 可见范围 / 拒答附资料 → 提取口径建议
+services/ai/.venv/bin/python tools/e2e_source_roster.py --base http://localhost:3100   # 数据源清单只读走查: 10 个条目的类型/地址/表数逐格比对 → 金仓靶库详情
+services/ai/.venv/bin/python tools/check_datasources.py --base http://localhost:3100   # 逐个数据源: 测试连接 (版本号/时延/只读) → 同步扫描表结构
 ```
 
 ## 5. 常见问题
@@ -191,6 +193,7 @@ python3 tools/e2e_kb_flow.py --shots /tmp/e2e-kb           # 知识库: 上传�
 - `(reset)` 报 `Alias ... already exists`: 测试命名空间残留, 执行 `(doseq [n (filter #(re-find #"-test$" (str %)) (map ns-name (all-ns)))] (remove-ns n))` 后再 `(reset)`。
 - AI Plane 报 `signature_invalid`: 检查两边的 `PLAN_SIGNING_KEY` 是否一致。
 - 行级权限不生效: 确认用户 `attributes` 中有对应属性 (如 `{"regions": ["华东大区"]}`), 值 `*` 表示不限制。
+- `up.sh` 卡在 “启动数据库 … neo4j Waiting”, `docker ps` 里 neo4j 长时间 `(health: starting)`: 不要把健康检查探针换回 `cypher-shell` —— 它每次要起一个 JVM, 内存紧张的机器 (Docker VM 8 GB、十个容器) 上十几秒都起不来, 超时残留的 JVM 堆在容器里反而把 Neo4j 自己挤死 (exit 137)。compose 里已改用 `bash` 的 `/dev/tcp` 探针, 并显式压住堆 (512m) 与 pagecache (256m); 若仍卡住, `docker compose -f tools/local/compose.yml up -d --force-recreate neo4j` 让新配置生效 (单纯 restart 不会换掉探针)。
 
 ## 当前进度
 
@@ -211,4 +214,5 @@ python3 tools/e2e_kb_flow.py --shots /tmp/e2e-kb           # 知识库: 上传�
 | 数据集与关系 | ✔ 列表 + 抽屉: 名称/主键/默认时间/明细字段, 维度增改废弃 (从字段添加)、敏感级别, 关系增删; 关系图 (G6 分层布局, 按数据源着色, 结构检查与发布校验标红, 拖拽连线建关系并预填外键); Playwright 端到端通过 |
 | 同义词管理 | ✔ 表格 (状态筛选、批量采纳/拒绝/删除、悬空提示) · 新建/编辑 (同义词/值别名/歧义词) · CSV 导入 (预检) 导出 · 测试链接 (句子着色、未识别说法的向量近邻一键加词) · 问数澄清选择 → 同义词建议待审核; Playwright 端到端通过 |
 | 评测 | ✔ 用例管理 (导入 Demo 验收集 / YAML, 启停) · 运行 (版本、全部/标签/上次未通过/指定用例) · 后台以提问人身份走真实问数链路 · 逐题检查 (意图/计划/图表/结果 vs 黄金 SQL/安全/追溯) 与失败差异 · 重跑失败 · **发布前评测** (发布向导: 校验 → 候选版本评测 → 激活, 版本列表显示评测结果); DeepSeek 混合模式 25/25; Playwright 端到端通过 |
+| Demo 数据与数据源清单 | ✔ `demo/semantic_model.json` 声明 10 个数据源 (4 个 Demo 业务库 + 6 个异构靶库: PostgreSQL / MySQL / 金仓 / 达梦 / Neo4j / SQLite), 连接地址写成 `{{环境变量}}`、密码只写 `password_env` 变量名; `demo/render_model.py` 按本机环境渲染, `seed` 按编码幂等登记并用与界面同一条代码路径加密密码; 靶库模拟数据由 `demo/generate_sources.py` 生成 (建表语句复用 `askdata/ddl/compile.py` 的方言编译器); `tools/local/up.sh` 一次拉起平台库 + 六个靶库; 实测见 `docs/design/07-demo-and-acceptance.md` |
 | 管理 | ✔ 用户与角色 (属性编辑器、功能权限) · 数据权限 (行级策略开关即时生效、数据源授权矩阵、指标 allow/deny、列级策略 脱敏/禁止、模拟审批) · 审计日志 (动作前缀/操作人/时间/对象过滤, 分页; 表格与按天分组的时间线, 中文动作名) · 问数运营 (合并相同问题、补同义词、加为验收用例、差评处理) · 问答追溯抽屉 (运营、审计、评测结果均可打开); Playwright 端到端通过 |
