@@ -96,7 +96,7 @@
                     :placeholder "输入一句业务问题, 看系统怎么理解, 例如: 今年华东的营业额"
                     :defaultValue question :onSearch #(rf/dispatch [::t/link-test %])}]
      (cond
-       error [:> ui/Alert {:type "error" :showIcon true :title error :class "link-result"}]
+       error [:> ui/TransientAlert {:type "error" :showIcon true :title error :class "link-result"}]
        result
        [:div.link-result
         [sentence result]
@@ -152,7 +152,7 @@
                           :options (clj->js (for [m (:metrics meta)] {:value (:ref m) :label (str (:label m) " · " (:ref m))}))
                           :onChange (edit :metrics)}]]
           nil)
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]])))
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]])))
 
 ;; ---------------------------------------------------------------- CSV 导入
 (defn import-modal []
@@ -234,7 +234,7 @@
             [:> ui/Popconfirm {:title (str "删除选中的 " n " 条?") :okText "删除" :okButtonProps #js {:danger true} :cancelText "取消"
                                :onConfirm #(rf/dispatch [::t/delete checked])}
              [:> ui/Button {:size "small" :danger true} "删除"]]])]
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "toolbar"}])
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error :class "toolbar"}])
         [:> ui/Table
          {:rowKey "id" :size "middle" :loading (boolean loading?)
           :pagination {:pageSize 15 :hideOnSinglePage true :showSizeChanger false}

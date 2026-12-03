@@ -28,7 +28,11 @@
     :toast [:error (err-msg e)]}))
 
 (rf/reg-event-db ::loaded (fn [db [_ k r]] (update-in db [:admin k] merge r {:loading? false :error nil})))
-(rf/reg-event-db ::failed (fn [db [_ k e]] (update-in db [:admin k] assoc :loading? false :error (err-msg e))))
+(rf/reg-event-fx
+ ::failed
+ (fn [{:keys [db]} [_ k e]]
+   {:db (update-in db [:admin k] assoc :loading? false :error (err-msg e))
+    :toast [:error (err-msg e)]}))
 (rf/reg-event-db ::open-modal (fn [db [_ k m]] (assoc-in db [:admin k :modal] (merge {:open? true} m))))
 (rf/reg-event-db ::close-modal (fn [db [_ k]] (assoc-in db [:admin k :modal] nil)))
 (rf/reg-event-db ::edit-modal (fn [db [_ k path v]] (-> db (assoc-in (into [:admin k :modal :form] path) v)

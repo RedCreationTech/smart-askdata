@@ -269,7 +269,7 @@
                      :showSearch search-opts :options (ref-opts dims) :onChange #(sync! [::me/preview-opt :dimension (or % "")])}]
       [:> ui/Button {:type "primary" :icon (ui/i :play) :loading (boolean loading?) :onClick #(rf/dispatch [::me/preview])} "运行"]]
      (cond
-       error [:> ui/Alert {:type "error" :showIcon true :title "试算失败"
+       error [:> ui/TransientAlert {:type "error" :showIcon true :title "试算失败"
                            :description (ui/el [:div [:div (:message error)]
                                                 (for [[i e] (map-indexed vector (:errors error))] ^{:key i} [:div [:code (:ref e)] " " (:message e)])])}]
        result [:div.preview-result
@@ -339,10 +339,9 @@
          [:> ui/Button {:type "primary" :icon (ui/i :save) :loading (boolean saving?)
                         :disabled (not (or new? dirty? restore?)) :onClick #(rf/dispatch [::me/save])}
           (if restore? "恢复为草稿" "保存草稿")]]]
-       (when error
+       (when (= 409 (:status error))
          [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title (:message error)
-                       :action (when (= 409 (:status error))
-                                 (ui/el [:> ui/Button {:size "small" :onClick #(rf/dispatch [::me/reload-latest])} "载入最新版本 (丢弃我的修改)"]))}])
+                       :action (ui/el [:> ui/Button {:size "small" :onClick #(rf/dispatch [::me/reload-latest])} "载入最新版本 (丢弃我的修改)"])}])
        [:> ui/Form {:layout "vertical" :component false}
         [:> ui/Row {:gutter 16}
          [:> ui/Col {:xs 24 :xl 14}
@@ -479,7 +478,7 @@
            [:> ui/Switch {:size "small" :checked (boolean eval?) :aria-label "发布前评测"
                           :onChange #(sync! [::me/publish-field :eval? %])}]
            (str " 发布前先评测 (" cases " 个验收用例; 先生成候选版本, 评测后再决定是否激活)")])
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])
         [:> ui/Text {:type "secondary"}
          (if eval? "评测期间问数仍使用当前生效版本。" "发布后立即对所有问数生效; 如有问题可在 “版本与发布” 中一键回滚。")]])]))
 
@@ -518,7 +517,7 @@
          [:> ui/Text {:type "secondary"} (str (:version_label base) " → " (:version_label target))])]
       (cond
         loading? [:div.diff-loading [:> ui/Spin]]
-        error [:> ui/Alert {:type "error" :showIcon true :title error}]
+        error [:> ui/TransientAlert {:type "error" :showIcon true :title error}]
         (nil? base) [:> ui/Alert {:type "info" :showIcon true :title "这是第一个版本, 没有可以对比的上一版本"}]
         (zero? (:count data)) [:> ui/Blank {:image (.-PRESENTED_IMAGE_SIMPLE ui/Blank) :description "两边的语义模型完全一致"}]
         :else

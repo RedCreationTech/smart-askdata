@@ -164,7 +164,7 @@
        [:div.graph-legend
         (for [[k {:keys [name color]}] kinds] ^{:key k} [:span [:i {:style {:background color}}] name])
         [:span "虚线: 可按…分析 / 歧义"]]]
-      (when error [:> ui/Alert {:type "error" :showIcon true :title error}])
+      (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])
       (when-let [h (:health data)] [health-bar h])
       [:> ui/Row {:gutter 16 :class "graph-row"}
        [:> ui/Col {:xs 24 :xl 17}

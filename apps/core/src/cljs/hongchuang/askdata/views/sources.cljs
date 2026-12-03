@@ -86,19 +86,6 @@
           [:> ui/Password {:id "ds-password" :autoComplete "new-password" :value (:password form) :onChange (on :password)
                            :placeholder (when edit-id "已设置")}]]])]]))
 
-(defn- test-result [{:keys [loading? result]}]
-  (cond
-    loading? [:div.ds-test [:> ui/Spin {}] [:> ui/Text {:type "secondary"} " 正在连接…"]]
-    (nil? result) nil
-    (:ok result)
-    [:> ui/Alert {:type (if (:readonly result) "success" "warning") :showIcon true
-                  :title (str "连接成功 · " (:latency_ms result) " ms")
-                  :description (ui/el [:div
-                                       [:div (str "版本: " (:version result))]
-                                       [:div (:readonly_detail result)]])}]
-    :else
-    [:> ui/Alert {:type "error" :showIcon true :title "连接失败" :description (:error result)}]))
-
 (defn- summary [{:keys [form]}]
   [:> ui/Descriptions {:size "small" :column 1 :bordered true
                        :items (clj->js (cond-> [{:key "n" :label "名称" :children (:name form)}
@@ -136,7 +123,7 @@
                       :confirmLoading (boolean saving?)
                       :onOk #(rf/dispatch [::s/save-edit]) :onCancel #(rf/dispatch [::s/close-wizard])}
          [conn-form w]
-         (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]
+         (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]
         [:> ui/Modal {:open true :title "新建数据源" :width 680 :destroyOnHidden true :mask {:closable false}
                       :onCancel #(rf/dispatch [::s/close-wizard])
                       :footer (ui/el
@@ -157,15 +144,14 @@
               [:> ui/Paragraph {:type "secondary"}
                "用填写的信息连接一次数据库, 检查账号是否只读。连接信息只用于本次测试, 保存前不会落库。"]
               [:> ui/Button {:icon (ui/i :play) :loading (boolean (:loading? test)) :onClick #(rf/dispatch [::s/test-config])}
-               (if (:result test) "重新测试" "测试连接")]
-              [test-result test]]
+               (if (:result test) "重新测试" "测试连接")]]
            2 (if created
                [scan-result w]
                [:div.ds-step
                 [summary w]
                 [:> ui/Paragraph {:type "secondary"}
                  "保存后密码以 AES-256-GCM 加密存储, 并立即扫描表结构。管理员与数据建模师默认可访问新数据源, 业务角色需在权限管理中授权。"]
-                (when error [:> ui/Alert {:type "error" :showIcon true :title error}])]))]))))
+                (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])]))]))))
 
 ;; ---------------------------------------------------------------- 列表
 (defn sources-page []
@@ -179,7 +165,6 @@
                   :extra (when manage?
                            (ui/el [:> ui/Button {:type "primary" :icon (ui/i :plus) :onClick #(rf/dispatch [::s/open-wizard nil])}
                                    "新建数据源"]))}
-      (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "toolbar"}])
       [:> ui/Table
        {:rowKey "id" :size "middle" :loading (boolean loading?) :pagination false
         :onRow (fn [r] #js {:onClick #(go! (gobj/get r "id")) :style #js {:cursor "pointer"}})
@@ -298,7 +283,7 @@
 (defn- sample-table [{:keys [loading? data error]}]
   (cond
     loading? [:div.ds-test [:> ui/Spin {}]]
-    error [:> ui/Alert {:type "error" :showIcon true :title "读取样例失败" :description error}]
+    error [:> ui/TransientAlert {:type "error" :showIcon true :title "读取样例失败" :description error}]
     data
     (let [cols (:columns data)]
       [:div
@@ -313,13 +298,12 @@
 (defn- full-profile [{:keys [loading? data error]}]
   (cond
     loading? [:div.ds-test [:> ui/Spin {}] [:> ui/Text {:type "secondary"} "正在对全表做聚合统计…"]]
-    error [:> ui/Alert {:type "error" :showIcon true :title "全量统计失败" :description error}]
+    error [:> ui/TransientAlert {:type "error" :showIcon true :title "全量统计失败" :description error}]
     data
     [:div
-     [:> ui/Alert {:type "success" :showIcon true :style {:marginBottom 12}
-                   :title (str "全表统计完成 · " (.toLocaleString (:row_count data) "zh-CN") " 行 · "
-                               (:column_count data) " 列 · " (:elapsed_ms data) " ms")
-                   :description "空值率、基数、范围和高频值均由数据源端全量聚合，不是 200 行抽样估算。"}]
+     [:div {:style {:marginBottom 12}}
+      [:> ui/Text {:type "secondary"}
+       (str "全表 " (.toLocaleString (:row_count data) "zh-CN") " 行 · " (:column_count data) " 列 · " (:elapsed_ms data) " ms；统计由数据源端全量聚合。")]]
      [:> ui/Table
       {:rowKey "name" :size "small" :pagination false :scroll #js {:x "max-content" :y 420}
        :dataSource (clj->js (:columns data))
@@ -342,7 +326,7 @@
 (defn- table-card [{:keys [table table-loading? sample profile tab]}]
   (cond
     (nil? table) [:> ui/Card {:loading (boolean table-loading?)} [:> ui/Blank {:description "选择左侧的表查看字段"}]]
-    (:error table) [:> ui/Card {} [:> ui/Alert {:type "error" :showIcon true :title (:error table)}]]
+    (:error table) [:> ui/Card {} [:> ui/TransientAlert {:type "error" :showIcon true :title (:error table)}]]
     :else
     [:> ui/Card {:loading (boolean (and table-loading? (nil? (:columns table))))
                  :title (ui/el [:span [:code (str (:schema_name table) "." (:table_name table))]
@@ -382,7 +366,7 @@
                       :action (when (seq english)
                                 (ui/el [:> ui/Button {:size "small" :icon (ui/i :edit) :onClick #(rf/dispatch [::l/open english])}
                                         (str "补全中文名称 (" (count english) ")")]))}]
-        [:> ui/Alert {:type "info" :showIcon true :title "没有新建对象" :description "所选的表都已建模。"}])
+        [:> ui/TransientAlert {:type "info" :showIcon true :title "没有新建对象" :description "所选的表都已建模。"}])
       (for [k ["dataset" "dimension" "relationship"] :when (groups k)]
         ^{:key k}
         [:div.result-group

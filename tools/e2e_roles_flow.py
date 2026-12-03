@@ -803,7 +803,7 @@ def flow_admin(R, browser):
         expect(page.get_by_role("button", name="新建数据源")).to_be_visible()
         page.locator("tr.ant-table-row").first.click()
         page.get_by_role("button", name="测试连接").click()
-        msg = page.locator(".ant-message-notice").filter(has_text=re.compile("连接成功|连接失败")).first
+        msg = page.locator(".ant-notification-notice").filter(has_text=re.compile("连接成功|连接失败")).first
         expect(msg).to_be_visible(timeout=30_000)
         s["actual"] = f"“新建数据源” 可见; 测试连接: {msg.inner_text().strip()}"
         R.shot(page, s)

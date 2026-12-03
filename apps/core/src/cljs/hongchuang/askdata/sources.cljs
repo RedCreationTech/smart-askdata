@@ -48,7 +48,11 @@
     :http {:url "/datasources" :on-ok [::list-loaded] :on-err [::list-failed]}}))
 
 (rf/reg-event-db ::list-loaded (fn [db [_ r]] (update db :sources assoc :items (:items r) :loading? false :error nil)))
-(rf/reg-event-db ::list-failed (fn [db [_ e]] (update db :sources assoc :loading? false :error (err-msg e))))
+(rf/reg-event-fx
+ ::list-failed
+ (fn [{:keys [db]} [_ e]]
+   {:db (update db :sources assoc :loading? false :error (err-msg e))
+    :toast [:error (err-msg e)]}))
 
 ;; ---------------------------------------------------------------- 新建向导 / 编辑
 (rf/reg-event-db
@@ -92,8 +96,26 @@
              :body {:type (:type form) :conn (conn-of form) :password (:password form)}
              :on-ok [::config-tested] :on-err [::config-test-failed]}})))
 
-(rf/reg-event-db ::config-tested (fn [db [_ r]] (assoc-in db [:sources :wizard :test] {:result r})))
-(rf/reg-event-db ::config-test-failed (fn [db [_ e]] (assoc-in db [:sources :wizard :test] {:result {:ok false :error (err-msg e)}})))
+(defn- test-notification [r]
+  [(if (:ok r) (if (:readonly r) :success :warning) :error)
+   {:key "datasource-test"
+    :message (if (:ok r) (str "连接成功 · " (:latency_ms r) " ms") "连接失败")
+    :description (if (:ok r)
+                   (str "版本: " (:version r) "；" (:readonly_detail r))
+                   (:error r))}])
+
+(rf/reg-event-fx
+ ::config-tested
+ (fn [{:keys [db]} [_ r]]
+   {:db (assoc-in db [:sources :wizard :test] {:result r})
+    :notification (test-notification r)}))
+
+(rf/reg-event-fx
+ ::config-test-failed
+ (fn [{:keys [db]} [_ e]]
+   (let [r {:ok false :error (err-msg e)}]
+     {:db (assoc-in db [:sources :wizard :test] {:result r})
+      :notification (test-notification r)})))
 
 (rf/reg-event-fx
  ::create

@@ -75,7 +75,7 @@
      (when truncated
        [:> ui/Text {:type "warning"} "结果超过预览上限, 写入时只包含上面的行。"])]))
 
-(defn- detect-card [{:keys [detect source file_name requires_llm]}]
+(defn- detect-card [{:keys [detect source file_name]}]
   (when detect
     [:> ui/Card {:title (step-title 2 "识别结果" (when file_name (str "· " file_name)))
                  :class "parse-card"}
@@ -90,10 +90,6 @@
                                 (when (:bytes source)
                                   (str " / " (.toFixed (/ (:bytes source) 1024) 1) " KB")))}])}]
      [:> ui/Paragraph {:type "secondary" :class "parse-evidence"} (:evidence detect)]
-     (when requires_llm
-       [:> ui/Alert {:type "warning" :showIcon true :class "parse-alert"
-                     :title "内置规则拿不准这个格式"
-                     :description "可以用下方“生成解析代码”: 大模型写出 def parse(text), 在沙箱里试跑通过后才返回。"}])
      [frame-table (:parse detect)]]))
 
 (defn- logs-view [logs elapsed_ms]
@@ -169,12 +165,11 @@
                      :disabled (zero? n) :onClick #(rf/dispatch [::p/load])}
        "写入数据源"]]
      (when load-result
-       [:> ui/Alert {:type "success" :showIcon true :class "parse-alert"
-                     :title (str "已写入 " (:inserted load-result) " 行 → "
-                                 (:schema load-result) "." (:table load-result))
-                     :description (ui/el [:div
-                                          [:div (str "表内现有 " (:total_rows load-result) " 行")]
-                                          [:pre.parse-sql (:sql load-result)]])}])])]))
+       [:div.parse-load-result
+        [:> ui/Text {:type "secondary"}
+         (str "目标表 " (:schema load-result) "." (:table load-result)
+              " · 表内现有 " (:total_rows load-result) " 行")]
+        [:pre.parse-sql (:sql load-result)]])])]))
 
 (defn page []
   (let [{:keys [error] :as p} @(rf/subscribe [::p/state])
@@ -183,9 +178,7 @@
      [:div.page-head
       [:h2.page-title "多模态解析"]
       [:> ui/Text {:type "secondary"} "文本与文档 → 结构化表, 代码可核对、可修改"]]
-     (when error
-       [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title error
-                     :closable true :onClose #(rf/dispatch [::p/set-error nil])}])
+     (when error [:> ui/TransientAlert {:type "error" :title error}])
      [source-card p]
      (when (:detect p) [detect-card (:detect p)])
      [code-card p]

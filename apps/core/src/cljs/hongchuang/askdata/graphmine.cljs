@@ -86,7 +86,7 @@
  (fn [{:keys [db]} _]
    (let [{:keys [source label keyword]} (:graphmine db)]
      (if (nil? source)
-       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
+       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源") :toast [:error "请先选择 Neo4j 数据源"]}
        {:db (-> db (assoc-in [:graphmine :busy] :search) (assoc-in [:graphmine :error] nil))
         :http {:method "POST" :url "/graphmine/search"
                :body {:datasource source :label (or label "") :keyword (or keyword "") :limit 30}
@@ -139,8 +139,8 @@
  (fn [{:keys [db]} _]
    (let [{:keys [source from to max-depth]} (:graphmine db)]
      (cond
-       (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
-       (or (nil? from) (nil? to)) {:db (assoc-in db [:graphmine :error] "请分别选择起点和终点")}
+       (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源") :toast [:error "请先选择 Neo4j 数据源"]}
+       (or (nil? from) (nil? to)) {:db (assoc-in db [:graphmine :error] "请分别选择起点和终点") :toast [:error "请分别选择起点和终点"]}
        :else (let [params {:mode "shortest_path" :from_id (:id from) :to_id (:id to) :max_depth max-depth}]
                {:db (-> db
                         (assoc-in [:graphmine :busy] :path)
@@ -170,7 +170,7 @@
  (fn [{:keys [db]} _]
    (let [{:keys [source community-label community-limit min-size]} (:graphmine db)]
      (if (nil? source)
-       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
+       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源") :toast [:error "请先选择 Neo4j 数据源"]}
        (let [params {:mode "communities" :label (or community-label "")
                      :limit community-limit :min_size min-size}]
          {:db (-> db
@@ -199,7 +199,7 @@
  (fn [{:keys [db]} _]
    (let [{:keys [source cypher]} (:graphmine db)]
      (if (nil? source)
-       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
+       {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源") :toast [:error "请先选择 Neo4j 数据源"]}
        {:db (-> db (assoc-in [:graphmine :busy] :cypher) (assoc-in [:graphmine :error] nil))
         :http {:method "POST" :url "/graphmine/cypher"
                :body {:datasource source :cypher cypher :params {} :limit 200}
@@ -218,19 +218,21 @@
  (fn [{:keys [db]} _]
    (let [{:keys [source graph-params]} (:graphmine db)]
      (cond
-       (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源")}
-       (nil? graph-params) {:db (assoc-in db [:graphmine :error] "请先执行邻居展开、最短路径或社区发现")}
+       (nil? source) {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源") :toast [:error "请先选择 Neo4j 数据源"]}
+       (nil? graph-params) {:db (assoc-in db [:graphmine :error] "请先执行邻居展开、最短路径或社区发现") :toast [:error "请先执行邻居展开、最短路径或社区发现"]}
        :else {:db (-> db (assoc-in [:graphmine :busy] :writeback) (assoc-in [:graphmine :error] nil))
               :http {:method "POST" :url "/graphmine/ontology-draft"
                      :body (assoc graph-params :datasource source)
                      :on-ok [::writeback-loaded] :on-err [::failed :writeback]}}))))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::writeback-loaded
- (fn [db [_ r]]
-   (-> db
-       (assoc-in [:graphmine :writeback] r)
-       (assoc-in [:graphmine :busy] nil))))
+ (fn [{:keys [db]} [_ r]]
+   {:db (-> db
+            (assoc-in [:graphmine :writeback] r)
+            (assoc-in [:graphmine :busy] nil))
+    :toast [(if (pos? (:count r 0)) :success :info)
+            (str "已登记 " (:count r 0) " 个本体草稿")]}))
 
 ;; ---------------------------------------------------------------- 失败
 (rf/reg-event-db

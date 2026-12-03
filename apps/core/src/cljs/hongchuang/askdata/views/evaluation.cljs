@@ -264,7 +264,7 @@
   (let [{:keys [tab error]} @(rf/subscribe [::e/state])
         running? (some #(= "running" (:status %)) (:runs @(rf/subscribe [::e/state])))]
     [:div.page
-     (when error [:> ui/Alert {:type "error" :showIcon true :title error :class "page-alert"}])
+     (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error :class "page-alert"}])
      [:> ui/Tabs {:activeKey (or tab "runs") :onChange #(rf/dispatch [::e/set-tab %])
                   :tabBarExtraContent (ui/el [:> ui/Button {:type "primary" :icon (ui/i :play) :disabled (boolean running?)
                                                             :onClick #(rf/dispatch [::e/open-start {}])}

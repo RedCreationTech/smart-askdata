@@ -109,9 +109,9 @@ def flow(page, args, shot):
     # ---------------------------------------------------------------- 测试连接
     expect(wiz.get_by_role("button", name="下一步")).to_be_disabled()
     wiz.get_by_role("button", name="测试连接").click()
-    expect(wiz.get_by_text(re.compile("连接成功"))).to_be_visible(timeout=30000)
-    expect(wiz.get_by_text(re.compile("版本: SQLite 3\\."))).to_be_visible()
-    expect(wiz.get_by_text(args.db, exact=False)).to_be_visible()
+    expect(page.locator(".ant-notification-notice").get_by_text(re.compile("连接成功"))).to_be_visible(timeout=30000)
+    expect(page.locator(".ant-notification-notice").get_by_text(re.compile("版本: SQLite 3\\."))).to_be_visible()
+    expect(page.locator(".ant-notification-notice").get_by_text(args.db, exact=False)).to_be_visible()
     shot(page, "test-ok")
     print("✓ 测试连接: 只读打开单文件库, 返回版本号与表数量")
     wiz.get_by_role("button", name="下一步").click()

@@ -53,7 +53,7 @@
       (when truncated [:> ui/Tag {:color "orange"} "已截断"])
       (map-indexed (fn [i s] ^{:key i} [:> ui/Tag {} (str (:code s) " · " (mode-label (:mode s)))])
                    sources)]
-     (map-indexed (fn [i w] ^{:key i} [:> ui/Alert {:type "warning" :showIcon true :class "page-alert" :title w}])
+     (map-indexed (fn [i w] ^{:key i} [:> ui/TransientAlert {:type "warning" :showIcon true :class "page-alert" :title w}])
                   warnings)
      (if (seq columns)
        [result-table {:columns columns :rows rows}]
@@ -118,7 +118,7 @@
        [:> ui/InputNumber {:value (:timeout_ms editor) :min 1000 :max 120000 :step 1000 :style {:width "100%"}
                            :onChange #(sync! [::f/edit-field :timeout_ms %])}]]]
      (when (:error editor)
-       [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title (:error editor)}])
+       [:> ui/TransientAlert {:type "error" :showIcon true :class "page-alert" :title (:error editor)}])
      [validation-block (:validation editor)]
      [:div.fed-actions
       [:> ui/Space {:wrap true}
@@ -210,7 +210,7 @@
         [:div
          [:> ui/Button {:type "primary" :loading (boolean running?)
                         :onClick #(rf/dispatch [::f/run-query])} "执行"]]
-        (when error [:> ui/Alert {:type "error" :showIcon true :title error}])
+        (when error [:> ui/TransientAlert {:type "error" :showIcon true :title error}])
         [result-block result]]])))
 
 (defn page []
@@ -228,7 +228,7 @@
      [:> ui/Alert {:type "warning" :showIcon true :class "page-alert"
                    :title "联邦 SQL 不受语义层行级/列级策略约束"
                    :description "视图只能引用当前角色已授权的数据源; 需要行级隔离的数据请改用问数或数据集, 或收紧视图涉及的数据源授权。"}]
-     (when error [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title error}])
+     (when error [:> ui/TransientAlert {:type "error" :showIcon true :class "page-alert" :title error}])
      [:> ui/Card {:title (str "视图 (" (count items) ")")
                   :extra (when can-edit?
                            (ui/el [:> ui/Button {:type "primary" :icon (ui/i :plus)

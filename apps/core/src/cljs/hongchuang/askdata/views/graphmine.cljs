@@ -217,7 +217,7 @@
             [:span.gm-node-dot {:style {:background (label-color (:label n))}}]
             (:name n)
             (when (< i (dec (count (:nodes p)))) [:span.gm-path-arrow "→"])])]]
-       [:> ui/Alert {:type "warning" :showIcon true :title "在最大深度内没有找到连通路径"}]))])
+       [:> ui/TransientAlert {:type "warning" :showIcon true :title "在最大深度内没有找到连通路径"}]))])
 
 (defn- communities-panel [s]
   [:> ui/Space {:orientation "vertical" :size 12 :style {:width "100%"}}
@@ -346,11 +346,9 @@
            "先执行一次邻居展开、最短路径或社区发现")]]
        (when wb
          [:<>
-          [:> ui/Alert {:type (if (pos? (:count wb)) "success" "info") :showIcon true
-                        :title (str "已登记 " (:count wb) " 个本体草稿 · 实体 " (:entities wb)
-                                    " / 关系 " (:relationships wb)
-                                    " · 本次候选 " (:candidates wb) " 项, 已存在跳过 " (count (:skipped wb)) " 项")
-                        :description "重复点击幂等: 本体中已存在的对象只跳过, 不覆盖人工编辑过的定义。"}]
+          [:> ui/Text {:type "secondary"}
+           (str "实体 " (:entities wb) " / 关系 " (:relationships wb)
+                " · 本次候选 " (:candidates wb) " 项, 已存在跳过 " (count (:skipped wb)) " 项") ]
           (when (seq (:created wb))
             [:> ui/Space {:size 4 :wrap true}
              (for [c (take 6 (:created wb))]
@@ -399,7 +397,7 @@
        [:> ui/Card {:title "查询" :class "gm-query-card"
                     :extra (ui/el [:> ui/Space {:size 8} [source-select s]])}
         (when (:error s)
-          [:> ui/Alert {:type "error" :showIcon true :class "page-alert" :title (:error s)}])
+          [:> ui/TransientAlert {:type "error" :showIcon true :class "page-alert" :title (:error s)}])
         [overview-bar s]
         [:> ui/Segmented {:value (:mode s) :block true :class "gm-modes"
                           :options (clj->js mode-options)

@@ -51,6 +51,7 @@
                              (rf/dispatch [::sse-event tmp-id {:event :error :data %}]))})))
 
 (rf/reg-fx :toast (fn [[kind text]] (ui/toast! kind text)))
+(rf/reg-fx :notification (fn [[kind options]] (ui/notify! kind options)))
 
 ;; ---------------------------------------------------------------- 失败出口
 ;; 后端任何一次失败都必须看得见: 没有 on-err 的请求走 ::http-error, 401 额外回到登录页。
@@ -154,7 +155,12 @@
            :on-ok [::logged-in] :on-err [::login-failed]}}))
 
 (rf/reg-event-fx ::logged-in (fn [_ _] {:http {:url "/me" :on-ok [::me-loaded] :on-err [::me-failed]}}))
-(rf/reg-event-db ::login-failed (fn [db [_ e]] (assoc db :login-error (get-in e [:error :message] "登录失败"))))
+(rf/reg-event-fx
+ ::login-failed
+ (fn [{:keys [db]} [_ e]]
+   (let [msg (get-in e [:error :message] "登录失败")]
+     {:db (assoc db :login-error msg)
+      :toast [:error msg]})))
 
 (rf/reg-event-fx
  ::logout

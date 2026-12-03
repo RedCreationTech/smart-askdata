@@ -211,7 +211,10 @@
   (let [{:keys [loading? error objects candidates health bootstrapping? saving?]} @(rf/subscribe [::state])]
     [:div.page
      [:> ui/Card
-      {:title "动态业务本体"
+      {:title (ui/el [:> ui/Space
+                      "动态业务本体"
+                      [:> ui/Tooltip {:title "实体、关系、动作可动态演进，并保存物理血缘、推导规则与置信度。Schema 重扫会给出影响对象和演进提案；变更进入草稿，发布后才影响问数与图谱。"}
+                       [:> ui/Button {:type "text" :size "small" :icon (ui/i :question) :aria-label "动态业务本体说明"}]]])
        :extra (ui/el
                [:> ui/Space
                 [:> ui/Button {:icon (ui/i :graph) :onClick #(rf/dispatch [::ev/navigate :graph {}])} "图谱验证"]
@@ -220,12 +223,9 @@
                                :disabled (zero? (get candidates :count 0))
                                :onClick #(rf/dispatch [::bootstrap])}
                  (str "生成候选 " (get candidates :count 0))]])}
-      [:> ui/Alert {:type "success" :showIcon true :style {:marginBottom 16}
-                    :title "实体、关系、动作可动态演进，并保存物理血缘、推导规则与置信度"
-                    :description "Schema 重扫会给出影响对象和演进提案；变更进入草稿，发布后才影响问数与图谱。"}]
       (cond
         loading? [:div.boot [:> ui/Spin {:size "large"}]]
-        error [:> ui/Alert {:type "error" :showIcon true :title error}]
+        error [:> ui/TransientAlert {:type "error" :showIcon true :title error}]
         :else
         [:<>
          [:> ui/Row {:gutter #js [12 12] :style {:marginBottom 16}}

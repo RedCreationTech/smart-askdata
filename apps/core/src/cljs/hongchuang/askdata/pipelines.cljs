@@ -359,7 +359,7 @@
          body {:code code :name name :description description :graph graph :status status}]
      (cond
        (and (nil? id) (or (empty? (or code "")) (empty? (or name ""))))
-       {:db (assoc-in db [:pipelines :error] "请先填写编排名称与编码")}
+       {:db (assoc-in db [:pipelines :error] "请先填写编排名称与编码") :toast [:error "请先填写编排名称与编码"]}
 
        :else
        {:db (assoc-in db [:pipelines :busy] :save)
@@ -467,7 +467,7 @@
  (fn [{:keys [db]} _]
    (let [draft (get-in db [:pipelines :draft])]
      (if (nil? draft)
-       {:db (assoc-in db [:pipelines :error] "请先新建或打开一个编排")}
+       {:db (assoc-in db [:pipelines :error] "请先新建或打开一个编排") :toast [:error "请先新建或打开一个编排"]}
        (let [params (merge (default-params (:graph draft))
                            (get-in db [:pipelines :preview-params]))
              body {:graph (:graph draft)
@@ -511,7 +511,7 @@
  (fn [{:keys [db]} _]
    (let [draft (get-in db [:pipelines :draft])]
      (if (nil? (:id draft))
-       {:db (assoc-in db [:pipelines :error] "请先保存编排, 再发布数据 API")}
+       {:db (assoc-in db [:pipelines :error] "请先保存编排, 再发布数据 API") :toast [:error "请先保存编排, 再发布数据 API"]}
        {:db (-> db
                 (assoc-in [:pipelines :publish-open?] true)
                 (assoc-in [:pipelines :published] nil)

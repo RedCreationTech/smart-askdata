@@ -45,7 +45,11 @@
                           :polling? (or poll? (get-in db [:kb :polling?])))}
        poll? (assoc :dispatch-later {:ms 1500 :dispatch [::poll]})))))
 
-(rf/reg-event-db ::load-failed (fn [db [_ e]] (update db :kb assoc :loading? false :error (err-msg e))))
+(rf/reg-event-fx
+ ::load-failed
+ (fn [{:keys [db]} [_ e]]
+   {:db (update db :kb assoc :loading? false :error (err-msg e))
+    :toast [:error (err-msg e)]}))
 
 (rf/reg-event-fx
  ::poll

@@ -93,7 +93,7 @@ def watch_toasts(page):
     page.evaluate(
         """() => {
           window.__toasts = [];
-          const grab = () => document.querySelectorAll('.ant-message-notice').forEach(n => {
+          const grab = () => document.querySelectorAll('.ant-notification-notice').forEach(n => {
             const t = (n.innerText || '').replace(/\\s+/g, ' ').trim();
             if (t && !window.__toasts.includes(t)) window.__toasts.push(t);
           });
@@ -108,7 +108,7 @@ def toasts(page):
 
 def reset_toasts(page):
     page.evaluate("() => { window.__toasts = []; "
-                  "document.querySelectorAll('.ant-message-notice').forEach(n => n.remove()); }")
+                  "document.querySelectorAll('.ant-notification-notice').forEach(n => n.remove()); }")
 
 
 def new_conversation(page):
@@ -190,7 +190,7 @@ def main():
             expect(alert).to_be_visible(timeout=20_000)
             err_text = alert.inner_text()
             kept = page.get_by_label("输入问题").input_value()
-            toast = page.locator(".ant-message-notice")
+            toast = page.locator(".ant-notification-notice")
             toast_text = toast.first.inner_text() if toast.count() else ""
             s["data"] = {"error_card": re.sub(r"\s+", " ", err_text).strip()[:200],
                          "toast": re.sub(r"\s+", " ", toast_text).strip()[:200],
