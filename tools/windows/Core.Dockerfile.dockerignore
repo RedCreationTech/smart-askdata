@@ -1,0 +1,15 @@
+*
+!package.json
+!package-lock.json
+!deps.edn
+!build.clj
+!shadow-cljs.edn
+!src
+!src/**
+!env
+!env/**
+!resources
+!resources/**
+resources/public/js/
+!lib
+!lib/**

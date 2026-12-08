@@ -1,0 +1,29 @@
+# Windows 源码安装使用独立数据卷。沿用现场包的端口、内存限额及金仓 x64 初始化方式。
+name: zhizhi-source
+services:
+  pg:
+    extends: {file: ../local/perf-isolated.yml, service: pg}
+    image: pgvector/pgvector:pg16@sha256:018b4a92e634c3a5715f613dd43497e3d8028ae051be7ba6fd127bcffb0e7957
+    platform: linux/amd64
+  mysql:
+    extends: {file: ../field/extra-sources.yml, service: wms}
+    image: mysql:8.4@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+    pull_policy: missing
+  dm:
+    extends: {file: ../field/extra-sources.yml, service: lims}
+    image: sizx/dm8@sha256:e7755635106eb5688e484a63586411dae05bc4c3e2bb9a7445af726a68d73191
+    pull_policy: missing
+  kingbase:
+    extends: {file: ../field/extra-sources.yml, service: srm}
+    image: wephoon/kingbase@sha256:1c6eab48fae73fb60a9101fb790f1c033dd7718fef27ba98c89bb33accafc4de
+    pull_policy: missing
+  neo:
+    extends: {file: ../field/graph.yml, service: neo}
+    image: neo4j:5-community@sha256:4285d349226550b34f8d77b59e216bd76ec3069a190b094ca7fdf00d7522856f
+    platform: linux/amd64
+volumes:
+  perf-pg:
+  wms:
+  lims:
+  srm:
+  graph:

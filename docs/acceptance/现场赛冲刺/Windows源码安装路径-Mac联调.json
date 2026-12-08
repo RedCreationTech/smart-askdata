@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-08",
+  "environment": "Mac ARM64，独立 Docker 项目与全新数据卷，五库使用源码安装清单锁定的 Linux amd64 镜像",
+  "inference": "llama.cpp b12939，Qwen3.6-35B-A3B UD-IQ2_XXS。本轮使用 Mac Metal 加速，MoE 专家在 CPU。Windows 源码安装使用 Windows x64 CPU 运行时。",
+  "build": {
+    "core_jar_sha256": "b8867cbf0dc4a21e4f71e20a512dc64b27a82de0b5d3e356b9a53093346525f5",
+    "frontend_compiler_warnings": 0
+  },
+  "initialization": {
+    "runs": 2,
+    "completion_markers": 1,
+    "inspection_sample_qty_sum": 40
+  },
+  "database_product_queries": {
+    "eam": {
+      "ok": true,
+      "version": "16.16 (Debian 16.16-1.pgdg12+1)",
+      "latency_ms": 46
+    },
+    "wms": {
+      "ok": true,
+      "version": "8.4.13",
+      "latency_ms": 148
+    },
+    "lims_ddl": {
+      "ok": true,
+      "version": "DM Database Server 64 V8",
+      "latency_ms": 51
+    },
+    "srm": {
+      "ok": true,
+      "version": "Kingbase V008R003C002B0320 on x86_64-unknown-linux-gnu, compiled by gcc (GCC) 4.1.2 20080704 (Red Hat 4.1.2-46), 64-bit",
+      "latency_ms": 76
+    },
+    "kg": {
+      "ok": true,
+      "version": "Neo4j Kernel 5.26.34 (community)",
+      "latency_ms": 529
+    }
+  },
+  "natural_language_ddl": {
+    "intent": "建一张检验批次数量表，只要两个字段。batch_id 是唯一主键，类型为字符串 varchar(20)，保留字母与前导零。qty 是必填整数 int，不要其他字段。",
+    "table": "field_bench.qwen_field_f46dded45c",
+    "model_receipt": {
+      "attempts": 1,
+      "source": "intent",
+      "usage": [
+        {
+          "out_tokens": 250,
+          "in_tokens": 480
+        }
+      ],
+      "model": "qwen3.6-35b-a3b-iq2-xxs"
+    },
+    "ddl": [
+      "CREATE TABLE IF NOT EXISTS \"field_bench\".\"qwen_field_f46dded45c\" (\n  \"batch_id\" varchar(20) NOT NULL,\n  \"qty\" integer NOT NULL,\n  CONSTRAINT \"pk_qwen_field_f46dded45c\" PRIMARY KEY (\"batch_id\")\n)",
+      "COMMENT ON TABLE \"field_bench\".\"qwen_field_f46dded45c\" IS '检验批次数量表'",
+      "COMMENT ON COLUMN \"field_bench\".\"qwen_field_f46dded45c\".\"batch_id\" IS '批次ID，保留字母与前导零'",
+      "COMMENT ON COLUMN \"field_bench\".\"qwen_field_f46dded45c\".\"qty\" IS '检验批次数量'"
+    ],
+    "columns_sql": "SELECT json_object_agg(column_name,json_build_array(data_type,character_maximum_length,is_nullable)) FROM information_schema.columns WHERE table_schema='field_bench' AND table_name='qwen_field_f46dded45c'",
+    "columns": {
+      "batch_id": [
+        "character varying",
+        20,
+        "NO"
+      ],
+      "qty": [
+        "integer",
+        null,
+        "NO"
+      ]
+    },
+    "primary_key_sql": "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey) WHERE i.indisprimary AND i.indrelid='field_bench.qwen_field_f46dded45c'::regclass",
+    "primary_key": "batch_id",
+    "draft_seconds": 249.23,
+    "seconds": 251.25,
+    "passed": true
+  }
+}

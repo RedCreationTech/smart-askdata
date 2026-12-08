@@ -89,6 +89,8 @@ Enterprise Data Sources
 
 ## 一键运行与验收
 
+**Windows 现场安装**请从 [Windows 源码安装与验收手册](tools/windows/README.md) 开始。克隆仓库后运行 PowerShell 安装入口，即可在本机构建应用、准备五库和 Qwen3.6。手册附有可直接交给 Windows 端 AI 的指令、断网启动方法和业务验收命令。
+
 ```bash
 DEEPSEEK_API_KEY=<key> tools/local/up.sh   # Docker 容器 (元数据库 + 5 种方言靶实例) + Demo/靶实例数据 + 数据源登记 + 应用
 tools/local/verify.sh --full               # 一键自检, 结论见 tools/local/.run/verify.json

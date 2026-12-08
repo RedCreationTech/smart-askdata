@@ -15,7 +15,7 @@ from urllib.request import build_opener, HTTPCookieProcessor, Request
 from prepare import query
 
 
-def client(base, username=None, password=None):
+def client(base, username=None, password=None, *, timeout=330):
     opener = build_opener(HTTPCookieProcessor(CookieJar()))
 
     def call(method, path, body=None):
@@ -23,7 +23,7 @@ def client(base, username=None, password=None):
         req = Request(base.rstrip("/") + "/api/v1" + path, data=data, method=method,
                       headers={"Content-Type": "application/json"})
         try:
-            with opener.open(req, timeout=330) as response:
+            with opener.open(req, timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as error:
             raise RuntimeError(f"{path} HTTP {error.code} {error.read().decode()[:400]}") from None

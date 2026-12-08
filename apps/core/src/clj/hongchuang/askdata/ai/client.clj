@@ -76,7 +76,9 @@
   (introspect! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/introspect" req nil))
   (sample! [_ req] (call opts "/internal/v1/sample" req nil))
   (profile! [_ req] (call (assoc opts :timeout-ms 300000) "/internal/v1/profile" req nil))
-  (ddl-draft! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/ddl/draft" req nil))
+  (ddl-draft! [_ req]
+    (call (assoc opts :timeout-ms (Long/getLong "askdata.ddl-draft-timeout-ms" (long 180000)))
+          "/internal/v1/ddl/draft" req nil))
   (ddl-apply! [_ req] (call (assoc opts :timeout-ms 180000) "/internal/v1/ddl/apply" req nil))
   (reload-datasources! [_] (call opts "/internal/v1/datasources/reload" {} nil))
   (link! [_ req] (call opts "/internal/v1/link" req nil))

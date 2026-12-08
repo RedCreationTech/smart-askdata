@@ -70,6 +70,23 @@ def run(mode):
     out = WORK / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out.mkdir()
     network=None
+    qwen = mode == "models"
+    five_only = mode == "memory"
+    if qwen or five_only:
+        import qwen_host as host
+        if not offline:
+            raise ValueError("请先解压原 Windows 离线冻结版。")
+        snapshots = [host.snapshot("启动前")]
+        host.write(out / "five-memory.json", {"status": "starting", "snapshots": snapshots})
+        print("本次启动证据目录", out, flush=True)
+    if qwen:
+        import qwen_models as models
+        from qwen_field import release_models, serve
+        host.RECEIPT.unlink(missing_ok=True)
+        media = host.media()
+        network = host.NetworkProof(out)
+        host.write(out / "qwen-startup.json", {"status": "starting", "snapshots": snapshots, "media": media})
+        network.start()
     if offline:
         from windows_offline import NetworkLog, docker_ready
         if mode=="offline":
@@ -110,6 +127,12 @@ def run(mode):
             ASKDATA_LLM_TIMEOUT="240",NO_PROXY="localhost,127.0.0.1",HF_HUB_OFFLINE="1")
         for name in ("HTTP_PROXY","HTTPS_PROXY","ALL_PROXY"):
             os.environ.pop(name,None)
+    if qwen:
+        os.environ.update(ASKDATA_LLM_MODEL=models.TEXT, ASKDATA_LLM_TIMEOUT=str(models.DRAFT_SECONDS - 50),
+                          LLAMA_CACHE=str(WORK / "qwen-cache"))
+    if five_only:
+        for setting in ("ASKDATA_LLM_PROVIDER", "ASKDATA_LLM_MODEL", "ASKDATA_LLM_API_KEY"):
+            os.environ.pop(setting, None)
     for port in [CORE_PORT, AI_PORT]+([19111] if offline else []):
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0:
@@ -142,20 +165,51 @@ def run(mode):
             stack.callback(stop, proc)
             if network:network.pids.append(proc.pid)
             ready(proc, url, log)
-        if offline:
+        if offline and not five_only:
             from offline_assistant import install
             extension=install(ROOT,out)
+        if offline and not (qwen or five_only):
             launch("model",[str(ROOT/"offline/llama/llama-server.exe"),"--offline","--host","127.0.0.1","--port","19111",
                    "-m",str(ROOT/"offline/model.gguf"),"--alias",os.environ["ASKDATA_LLM_MODEL"],
                    "--api-key",os.environ["ASKDATA_LLM_API_KEY"],"-c","8192","-np","1"],"http://127.0.0.1:19111/health")
         launch("ai", py + ["-m", "uvicorn", "askdata.app:app", "--host", "127.0.0.1", "--port", str(AI_PORT)],
                os.environ["AI_PLANE_URL"] + "/internal/v1/health")
-        launch("core", [str(ROOT / "jre/bin/java.exe"), "-Xmx1g", "-jar", str(ROOT / "askdata-standalone.jar")],
-               BASE + "/api/health")
+        java = ROOT / "jre/bin/java.exe"
+        core_cmd = models.core_command(ROOT, java) if qwen else [str(java), "-Xmx1g", "-jar", str(ROOT / "askdata-standalone.jar")]
+        launch("core", core_cmd, BASE + "/api/health")
         from graph import prepare as prepare_graph
         prepare_graph(BASE)
         from bench import client, source
         source(client(BASE), "127.0.0.1")
+        if qwen or five_only:
+            script("extra_sources.py")
+            snapshots.append(host.snapshot("五库实查及业务服务就绪，加载模型前", require_five=True))
+            truth = WORK / "extra-truth.json"
+            import shutil
+            shutil.copyfile(truth, out / "five-databases.json")
+            host.write(out / "five-memory.json", {"status": "ready", "model_loaded": False,
+                       "snapshots": snapshots, "database_results": "five-databases.json"})
+            if five_only:
+                print("五库及业务服务的内存已实测，见", out / "five-memory.json", flush=True)
+                return
+        if qwen:
+            command = models.router_command(ROOT, ROOT / "offline/llama/llama-server.exe",
+                                            19111, os.environ["AI_PLANE_TOKEN"])
+            launch("qwen-router", command, models.LOCAL + "/health")
+            router = models.Router(os.environ["AI_PLANE_TOKEN"])
+            stack.callback(release_models, router)
+            registry = router.states()
+            if set(registry) != {models.TEXT, models.VISION} or any(s["state"] != "unloaded" for s in registry.values()):
+                raise RuntimeError("两套本地模型没有处于按需加载状态。")
+            receipt = {"platform": sys.platform, "status": "ready", "app": BASE, "router": models.LOCAL, "models": registry,
+                       "pids": network.pids, "startup_folder": out.name, "time": host.utc(),
+                       "snapshots": snapshots, "media": media, "five_database_truth_sha256": host.sha256(truth),
+                       "startup_network": network.finish()}
+            host.write(out / "qwen-startup.json", receipt)
+            host.write(host.RECEIPT, receipt)
+            stack.callback(host.RECEIPT.unlink, missing_ok=True)
+            serve(receipt)
+            return
         (out/"startup.json").write_text(json.dumps({"platform":sys.platform,"app":BASE,"model":os.getenv("ASKDATA_LLM_MODEL"),
             "seconds_including_verification_and_database_preparation":round(time.monotonic()-started,2)},indent=2),encoding="utf-8")
         if mode == "serve":
@@ -201,7 +255,7 @@ def run(mode):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["test", "serve", "verify", "offline","stop"], default="test", nargs="?")
+    parser.add_argument("mode", choices=["test", "serve", "verify", "offline","stop","models","memory"], default="test", nargs="?")
     mode=parser.parse_args().mode
     if mode=="verify":
         run(mode)
