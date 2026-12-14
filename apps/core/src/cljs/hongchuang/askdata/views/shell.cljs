@@ -90,6 +90,7 @@
         access-pages (filter #(router/allowed? perms %) [:sources :parse :ddl])
         governance-pages (filter #(router/allowed? perms %) [:assets :pipelines :federation :guide])
         ontology-pages (filter #(router/allowed? perms %) [:ontology :datasets :graph :graphmine :releases])
+        ext-pages (filter #(router/allowed? perms %) [:kb :metrics :terms :runs])
         result-pages (filter #(router/allowed? perms %) [:ask :eval])
         admin-pages (filter #(router/allowed? perms %) [:users :policies :audit])
         submenu (fn [key label icon pages]
@@ -98,6 +99,7 @@
       (seq access-pages) (conj (submenu "group-access" "数据接入" :database access-pages))
       (seq governance-pages) (conj (submenu "group-governance" "数据治理" :flow governance-pages))
       (seq ontology-pages) (conj (submenu "group-ontology" "本体与挖掘" :cluster ontology-pages))
+      (seq ext-pages) (conj (submenu "group-ext" "扩展能力" :bulb ext-pages))
       (seq result-pages) (conj (submenu "group-results" "成果应用" :rocket result-pages))
       (seq admin-pages) (conj (submenu "group-admin" "系统管理" :safety admin-pages)))))
 
@@ -110,7 +112,7 @@
                   :onCollapse #(rf/dispatch [::ev/toggle-sider])}
      [brand collapsed?]
      [:> ui/Menu {:theme "dark" :mode "inline" :aria-label "主导航"
-                  :defaultOpenKeys #js ["group-access" "group-governance" "group-ontology" "group-results" "group-admin"]
+                  :defaultOpenKeys #js ["group-access" "group-governance" "group-ontology" "group-ext" "group-results" "group-admin"]
                   :selectedKeys #js [(clojure.core/name (router/section name name))]
                   :items (clj->js (menu-items (:permissions user)))
                   :onClick #(rf/dispatch [::ev/navigate (keyword (.-key %)) {}])}]]))
