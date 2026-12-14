@@ -12,6 +12,11 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"
 cd "$ROOT"
 
+# 本机私有配置存放在 Git 忽略的 .run 目录；显式传入的模型配置优先。
+if [ -z "${DEEPSEEK_API_KEY:-}${ASKDATA_LLM_PROVIDER:-}${ASKDATA_LLM_API_KEY:-}" ] && [ -f "$RUN/llm.env" ]; then
+  . "$RUN/llm.env"
+fi
+
 need() { command -v "$1" >/dev/null 2>&1 || die "缺少 $1 —— $2"; }
 
 wait_http() {   # wait_http <url> <秒> <名称> <日志> <pid 文件>

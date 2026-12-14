@@ -30,6 +30,7 @@ ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方
 : "${ZZ_DM_PORT:=15236}"
 : "${ZZ_PASSWORD:=zztest1234}"
 : "${ZZ_KES_PASSWORD:=$ZZ_PASSWORD}"
+: "${ZZ_DM_RO_PASSWORD:=askdata_ro}"    # 达梦只读账号 (demo/generate_sources.py 创建, 与 seed_sources.py 的 lims 预期一致)
 : "${ZZ_DB:=zz}"                        # 五个 SQL 库共用的库名/用户名 (达梦为 SYSDBA 模式, 金仓为 SYSTEM)
 
 # ---- 数据库
@@ -53,7 +54,7 @@ VENV="$ROOT/services/ai/.venv"
 export PG_HOST MYSQL_HOST NEO4J_HOST PG_PORT MYSQL_PORT NEO4J_PORT NEO4J_HTTP_PORT NEO4J_PASSWORD
 export PG_SUPER_PASSWORD MYSQL_ROOT_PASSWORD RO_PASSWORD ERP_DB MES_DB QMS_DB
 export ZZ_HOST ZZ_PG_PORT ZZ_MYSQL_PORT ZZ_NEO4J_PORT ZZ_NEO4J_HTTP_PORT ZZ_KES_PORT ZZ_DM_PORT
-export ZZ_PASSWORD ZZ_KES_PASSWORD ZZ_DB
+export ZZ_PASSWORD ZZ_KES_PASSWORD ZZ_DM_RO_PASSWORD ZZ_DB
 
 # SQLite 靶实例 (1-D2 新增数据源验证): 只是一个文件, 不需要容器
 : "${ZZ_SQLITE_FILE:=$RUN/zz-sqlite.db}"

@@ -40,6 +40,7 @@ macOS 上也可以在访达里双击 `tools/local/start.command` / `stop.command
 - 原演示环境的 MariaDB 卷 `askdata-local_mysqldata` 不会被 MySQL 复用或删除。新 MySQL 使用 `askdata-local_mysql8data` 并重新导入 Demo 数据；旧卷中自行添加的数据不会自动迁移，需先备份并通过 SQL 导出/导入迁移。
 - 访问不了 Hugging Face 时自动用 hf-mirror.com 下载向量模型; 向量模型装不上 (如较旧的 macOS 没有 onnxruntime) 时自动关闭向量召回, 其余功能不受影响。
 - 日志在 `tools/local/.run/` (core.log、ai.log、cljs.log)。拉取镜像失败时, 在 OrbStack / Docker Desktop 里配置镜像加速后重试。
+- 本机可在 `tools/local/.run/llm.env` 保存 `export DEEPSEEK_API_KEY='…'`，启动脚本会读取该文件；该目录被 Git 忽略，建议设置文件权限为 `600`。命令行显式传入的大模型配置优先。
 - 这是开发模式 (dev 配置、默认密钥), 只监听 127.0.0.1, 不要直接用于生产。
 
 ### 交付验证平台: 一键起 + 一键自检

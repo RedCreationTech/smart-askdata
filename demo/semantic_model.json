@@ -9,7 +9,7 @@
 
     {"code": "eam", "name": "EAM 设备与能源库", "type": "postgresql", "conn": {"host": "{{ZZ_HOST}}", "port": "{{ZZ_PG_PORT}}", "database": "{{ZZ_DB}}", "user": "{{ZZ_DB}}"}, "password_env": "ZZ_PASSWORD", "max_rows": 10000, "timeout_ms": 30000},
     {"code": "wms", "name": "WMS 仓储物流库", "type": "mysql", "conn": {"host": "{{ZZ_HOST}}", "port": "{{ZZ_MYSQL_PORT}}", "database": "{{ZZ_DB}}", "user": "root"}, "password_env": "ZZ_PASSWORD", "max_rows": 10000, "timeout_ms": 30000},
-    {"code": "lims", "name": "LIMS 检验实验室库", "type": "dameng", "conn": {"host": "{{ZZ_HOST}}", "port": "{{ZZ_DM_PORT}}", "database": "SYSDBA", "user": "SYSDBA"}, "password_env": "ZZ_PASSWORD", "max_rows": 10000, "timeout_ms": 30000},
+    {"code": "lims", "name": "LIMS 检验实验室库", "type": "dameng", "conn": {"host": "{{ZZ_HOST}}", "port": "{{ZZ_DM_PORT}}", "database": "SYSDBA", "user": "askdata_ro"}, "password_env": "ZZ_DM_RO_PASSWORD", "max_rows": 10000, "timeout_ms": 30000},
     {"code": "srm", "name": "SRM 供应商与采购库", "type": "kingbase", "conn": {"host": "{{ZZ_HOST}}", "port": "{{ZZ_KES_PORT}}", "database": "{{ZZ_DB}}", "user": "SYSTEM"}, "password_env": "ZZ_KES_PASSWORD", "max_rows": 10000, "timeout_ms": 30000},
     {"code": "trace", "name": "批次追溯图谱 (靶实例)", "type": "neo4j", "conn": {"host": "{{ZZ_HOST}}", "port": "{{ZZ_NEO4J_PORT}}", "user": "neo4j"}, "password_env": "ZZ_PASSWORD", "max_rows": 50000, "timeout_ms": 30000},
     {"code": "hr", "name": "HR 人员与培训台账", "type": "sqlite", "conn": {"database": "{{ZZ_SQLITE_FILE}}"}, "max_rows": 10000, "timeout_ms": 30000}
