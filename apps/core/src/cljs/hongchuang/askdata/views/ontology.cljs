@@ -267,11 +267,11 @@
         error [:> ui/TransientAlert {:type "error" :showIcon true :title error}]
         :else
         [:<>
-         [:> ui/Row {:gutter #js [12 12] :style {:marginBottom 16}}
-          [:> ui/Col {:span 6} [:> ui/Card {:size "small"} [:> ui/Statistic {:title "业务实体" :value (:entities health)}]]]
-          [:> ui/Col {:span 6} [:> ui/Card {:size "small"} [:> ui/Statistic {:title "实体关系" :value (:relationships health)}]]]
-          [:> ui/Col {:span 6} [coverage-card "数据集覆盖" (:dataset_coverage health)]]
-          [:> ui/Col {:span 6} [coverage-card "维度覆盖" (:dimension_coverage health)]]]
+         [:> ui/Row {:gutter #js [12 12] :class "ontology-summary" :style {:marginBottom 16}}
+          [:> ui/Col {:xs 24 :sm 12 :xl 6} [:> ui/Card {:size "small"} [:> ui/Statistic {:title "业务实体" :value (:entities health)}]]]
+          [:> ui/Col {:xs 24 :sm 12 :xl 6} [:> ui/Card {:size "small"} [:> ui/Statistic {:title "实体关系" :value (:relationships health)}]]]
+          [:> ui/Col {:xs 24 :sm 12 :xl 6} [coverage-card "数据集覆盖" (:dataset_coverage health)]]
+          [:> ui/Col {:xs 24 :sm 12 :xl 6} [coverage-card "维度覆盖" (:dimension_coverage health)]]]
          [:> ui/Flex {:gap 8 :style {:marginBottom 12}}
           [:> ui/Button {:icon (ui/i :plus) :onClick #(open-new! "entity")} "新建实体"]
           [:> ui/Button {:icon (ui/i :plus) :onClick #(open-new! "entity_relationship")} "新建关系"]

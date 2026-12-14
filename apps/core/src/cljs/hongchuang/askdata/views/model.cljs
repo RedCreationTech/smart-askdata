@@ -538,25 +538,26 @@
         active-id (some #(when (:active %) (:id %)) releases)]
     [:div.page
      [changes-banner]
-     [:> ui/Card {:title "版本与发布"
+     [:> ui/Card {:title "版本与发布" :class "release-list-card"
                   :extra (when can-publish?
                            (ui/el [:> ui/Button {:type "primary" :icon (ui/i :rocket) :onClick #(rf/dispatch [::me/open-publish])} "新建发布"]))}
-      [:> ui/Paragraph {:type "secondary"}
-       "每次发布生成不可变快照; 问数始终使用当前生效版本, 历史答案记录各自所用的版本。切换到旧版本即回滚。"]
+      [:> ui/Paragraph {:type "secondary" :class "release-list-intro"}
+       "每次发布都会生成版本快照。问数使用当前生效版本，切换至历史版本即可回滚。"]
       [:> ui/Table
        {:rowKey "id" :size "middle" :loading (boolean releases-loading?)
+        :scroll #js {:x 1040}
         :pagination {:pageSize 10 :hideOnSinglePage true}
         :rowClassName (fn [r] (if (:active (rec r)) "row-active" ""))
         :dataSource (clj->js (map #(select-keys % [:id]) releases))
         :columns
         (clj->js
-         [{:title "版本号" :key "v"
+         [{:title "版本号" :key "v" :width 180
            :render (fn [_ r] (let [x (rec r)]
-                               (ui/el [:> ui/Space [:b (:version_label x)]
+                               (ui/el [:div.release-version [:b (:version_label x)]
                                        (cond (:active x) [:> ui/Tag {:color "green" :icon (ui/i :check)} "当前生效"]
                                              (nil? (:activated_at x)) [:> ui/Tooltip {:title "发布前评测生成的版本, 还没有生效过"}
                                                                        [:> ui/Tag {:color "gold"} "候选"]])])))}
-          {:title "评测" :key "eval" :width 130
+          {:title "评测" :key "eval" :width 90
            :render (fn [_ r] (let [{:keys [eval_status eval_summary]} (rec r)
                                    {:keys [passed total done]} eval_summary]
                                (ui/el (cond
@@ -564,11 +565,12 @@
                                         (= "running" eval_status) [:> ui/Tag {:color "processing"} (str "评测中 " (or done 0) "/" total)]
                                         (= passed total) [:> ui/Tag {:color "success"} (str "通过 " passed "/" total)]
                                         :else [:> ui/Tag {:color "error"} (str "通过 " passed "/" total)]))))}
-          {:title "说明" :key "notes" :render (fn [_ r] (or (:notes (rec r)) "—"))}
-          {:title "发布人" :key "by" :width 170 :render (fn [_ r] (or (:published_by (rec r)) "系统"))}
-          {:title "发布时间" :key "at" :width 150 :render (fn [_ r] (fmt/datetime (:published_at (rec r))))}
-          {:title "快照" :key "hash" :width 130 :render (fn [_ r] (ui/el [:code (some-> (:snapshot_hash (rec r)) (clojure.core/subs 7 19))]))}
-          {:title "操作" :key "op" :width 230
+          {:title "说明" :key "notes" :width 240
+           :render (fn [_ r] (ui/el [:div.release-notes (or (not-empty (:notes (rec r))) "—")]))}
+          {:title "发布人" :key "by" :width 100 :render (fn [_ r] (or (:published_by (rec r)) "系统"))}
+          {:title "发布时间" :key "at" :width 145 :render (fn [_ r] (fmt/datetime (:published_at (rec r))))}
+          {:title "快照" :key "hash" :width 120 :render (fn [_ r] (ui/el [:code (some-> (:snapshot_hash (rec r)) (clojure.core/subs 7 19))]))}
+          {:title "操作" :key "op" :width 165 :fixed "right"
            :render (fn [_ r]
                      (let [x (rec r)]
                        (ui/el [:> ui/Space {:size 4}

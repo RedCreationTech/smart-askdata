@@ -135,10 +135,11 @@
 (defn- view-table [items loading? can-edit? publishing]
   [:> ui/Table
    {:rowKey "id" :size "middle" :loading (boolean loading?) :dataSource (clj->js (or items []))
+    :scroll #js {:x 1000}
     :pagination {:pageSize 10 :hideOnSinglePage true}
     :columns
     (clj->js
-     [{:title "视图" :key "name"
+     [{:title "视图" :key "name" :width 240
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el
@@ -147,42 +148,42 @@
                      [:> ui/Text {:type "secondary" :class "cell-sub"} (:code v)]
                      (when-not (str/blank? (:description v))
                        [:div [:> ui/Text {:type "secondary" :class "cell-sub"} (:description v)]])])))}
-      {:title "数据源" :key "sources" :width 200
+      {:title "数据源" :key "sources" :width 150
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el
                     (into [:> ui/Space {:size 4 :wrap true}]
                           (map (fn [c] ^{:key c} [:> ui/Tag {:color "blue"} c]) (:sources v))))))}
-      {:title "参数" :key "params" :width 140
+      {:title "参数" :key "params" :width 90
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el
                     (if (seq (:params v))
                       (into [:span] (map (fn [p] ^{:key p} [:code {:class "fed-param"} (str "$" p " ")])) (:params v))
                       [:> ui/Text {:type "secondary"} "—"]))))}
-      {:title "状态" :key "status" :width 90
+      {:title "状态" :key "status" :width 80
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el (if (= "active" (:status v))
                             [:> ui/Tag {:color "green"} "启用"]
                             [:> ui/Tag {} "停用"]))))}
-      {:title "限额" :key "limits" :width 130
+      {:title "限额" :key "limits" :width 110
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el [:> ui/Text {:type "secondary"}
                            (str (:max_rows v) " 行 / " (:timeout_ms v) " ms")])))}
-      {:title "更新" :key "updated" :width 150
+      {:title "更新" :key "updated" :width 140
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el [:div
                            [:div (or (fmt/datetime (:updated_at v)) "—")]
                            [:> ui/Text {:type "secondary" :class "cell-sub"}
                             (str "修订 " (:revision v) (when (:updated_by_name v) (str " · " (:updated_by_name v))))]])))}
-      {:title "" :key "actions" :width 330 :align "right"
+      {:title "操作" :key "actions" :width 200 :align "right" :fixed "right"
        :render (fn [_ r]
                  (let [v (js->clj r :keywordize-keys true)]
                    (ui/el
-                    [:> ui/Space {:size 4}
+                    [:> ui/Space {:size 4 :wrap true}
                      [:> ui/Button {:size "small" :icon (ui/i :play)
                                     :onClick #(rf/dispatch [::f/open-query v])} "查询"]
                      (when can-edit?
@@ -255,9 +256,6 @@
       [:span.grow]
       [:> ui/Button {:icon (ui/i :swap)
                      :onClick #(rf/dispatch [:hongchuang.askdata.events/navigate :guide {}])} "跨源向导"]]
-     [:> ui/Alert {:type "success" :showIcon true :class "page-alert"
-                   :title "联邦视图与已发布 API 均在每次执行前重新下推行级/列级策略"
-                   :description "策略无法映射到物理表或字段时会 fail closed；发布快照不会绕过当前数据源授权与审计。"}]
      (when published
        [:> ui/Alert {:type "success" :showIcon true :closable true :class "page-alert"
                      :title (str "已发布 /api/open/v1/" (:slug published) " · v" (:version published))

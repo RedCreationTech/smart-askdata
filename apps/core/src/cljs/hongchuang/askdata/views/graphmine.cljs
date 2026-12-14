@@ -536,14 +536,20 @@
      ;; 图例单独占一行: 放在卡片 extra 里会把「关系画布」标题挤成省略号
      (when (seq (:nodes g))
        [:div.gm-legend [legend s]])
+     (when (:initial-preview? s)
+       [:p.gm-preview-note "默认展示首个实体的一跳关系；可检索其他实体继续探索。"])
      [:div.gm-canvas-wrap
-      (if (seq (:nodes g))
-        [canvas g (:assignment s) (= "path" (:mode s))
-         (:selected s)
-         #(rf/dispatch [::gm/select-node %])
-         #(rf/dispatch [::gm/expand % 1])]
-        [:> ui/Blank {:image (.-PRESENTED_IMAGE_SIMPLE ui/Blank)
-                      :description "检索实体后点击「展开」, 双击节点继续展开邻居"}])]
+      (cond
+        (:initial-loading? s) [:div.gm-initial-loading [:> ui/Spin] [:span "正在加载图谱预览…"]]
+        (seq (:nodes g)) [canvas g (:assignment s) (= "path" (:mode s))
+                          (:selected s)
+                          #(rf/dispatch [::gm/select-node %])
+                          #(rf/dispatch [::gm/expand % 1])]
+        :else [:> ui/Blank {:image (.-PRESENTED_IMAGE_SIMPLE ui/Blank)
+                           :description (cond
+                                          (:error s) "图谱加载失败，请检查数据源后重试"
+                                          (:initial-empty? s) "当前数据源没有可展示的实体"
+                                          :else "检索实体后点击「展开」，双击节点继续展开邻居")}])]
      (when-let [n (:selected s)]
        [:div.gm-selected
         [:div.gm-selected-head

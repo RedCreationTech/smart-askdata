@@ -289,18 +289,11 @@
                                                             :okText "删除" :okButtonProps #js {:danger true} :cancelText "取消"
                                                             :onConfirm #(rf/dispatch [::a/delete-row-policy (:id p)])}
                                           [:> ui/Button {:type "text" :danger true :size "small" :icon (ui/i :delete) :aria-label (str "删除策略 " (:name p))}]]])))}])}]]
-       [column-card st meta]
-       [:> ui/Card {:title "数据源授权"}
-        [:> ui/Table
-         {:rowKey "code" :size "small" :pagination false
-          :dataSource (clj->js (map #(select-keys % [:code :name]) roles))
-          :columns (clj->js (concat [{:title "角色" :key "r" :render (fn [_ r] (gobj/get r "name"))}]
-                                    (for [d datasources]
-                                      {:title (:name d) :key (:code d) :align "center"
-                                       :render (fn [_ r] (let [role (gobj/get r "code")]
-                                                           (ui/el [:> ui/Checkbox {:checked (contains? granted [role (:code d)])
-                                                                                   :aria-label (str role " 可访问 " (:code d))
-                                                                                   :onChange #(rf/dispatch [::a/datasource-grant role (:code d) (.. % -target -checked)])}])))})))}]]
+      ]
+      [:> ui/Col {:xs 24 :xl 9} [simulate-card st]]]
+     [:> ui/Row {:gutter [16 16] :align "top"}
+      [:> ui/Col {:xs 24 :xl 12} [column-card st meta]]
+      [:> ui/Col {:xs 24 :xl 12}
        [:> ui/Card {:title "指标授权" :class "grant-card"}
         [:> ui/Paragraph {:type "secondary"} "角色能问哪些指标: * 全部, metric.xxx 单个指标, tag:标签 一组指标; deny 优先。"]
         [:> ui/Flex {:gap 8 :wrap true :class "toolbar"}
@@ -324,7 +317,24 @@
                               :render (fn [_ r] (ui/el [:> ui/Popconfirm {:title "删除这条授权?" :okText "删除" :cancelText "取消"
                                                                           :onConfirm #(rf/dispatch [::a/delete-metric-grant (:id (grec r))])}
                                                         [:> ui/Button {:type "text" :danger true :size "small" :icon (ui/i :delete) :aria-label "删除授权"}]]))}])}]]]
-      [:> ui/Col {:xs 24 :xl 9} [simulate-card st]]]
+]
+     [:> ui/Card {:title "数据源授权" :class "datasource-grant-card"}
+        [:p.datasource-grant-hint "勾选角色可访问的数据源。数据源较多时，可横向滚动查看。"]
+        [:> ui/Table
+         {:rowKey "code" :size "small" :pagination false
+          :scroll #js {:x (+ 140 (* 168 (count datasources)))}
+          :dataSource (clj->js (map #(select-keys % [:code :name]) roles))
+          :columns (clj->js (concat [{:title "角色" :key "r" :width 140 :fixed "left"
+                                      :render (fn [_ r] (ui/el [:span.datasource-grant-role (gobj/get r "name")]))}]
+                                    (for [d datasources]
+                                      {:title (ui/el [:div.datasource-grant-heading
+                                                      [:span (:name d)]
+                                                      [:span.datasource-grant-code (:code d)]])
+                                       :key (:code d) :width 168 :align "center"
+                                       :render (fn [_ r] (let [role (gobj/get r "code")]
+                                                           (ui/el [:> ui/Checkbox {:checked (contains? granted [role (:code d)])
+                                                                                   :aria-label (str (gobj/get r "name") " 可访问 " (:name d))
+                                                                                   :onChange #(rf/dispatch [::a/datasource-grant role (:code d) (.. % -target -checked)])}])))})))}]]
      [policy-modal st]]))
 
 ;; ================================================================ 审计日志

@@ -142,8 +142,10 @@
 (defn page []
   (let [{:keys [source focus depth terms? loading? data selected error]} @(rf/subscribe [::g/graph])
         index (:index data)]
-    [:div.page
-     [:> ui/Card {:title "知识图谱"
+    [:div.page.graph-page
+     [:> ui/Card {:class "graph-explorer"
+                  :title (ui/el [:div.graph-heading [:strong "本体图谱"]
+                                 [:span "探索业务对象及其关系"]])
                   :extra (ui/el [:> ui/Segmented {:value source :aria-label "数据来源"
                                                   :options (clj->js [{:label "生效版本" :value "release"} {:label "工作区 (含未发布)" :value "workspace"}])
                                                   :onChange #(rf/dispatch [::g/set :source %])}])}
@@ -181,6 +183,12 @@
       (when-let [h (:health data)] [health-bar h])
       [:> ui/Row {:gutter 16 :class "graph-row"}
        [:> ui/Col {:xs 24 :xl 17}
+        [:div.graph-stage-head
+         [:div [:strong (if focus "聚焦关系" "关系全景")]
+          [:span "单击查看详情 · 双击聚焦 · 滚轮缩放"]]
+         (when data [:div.graph-stage-counts
+                     [:span (str (count (:nodes data)) " 个对象")]
+                     [:span (str (count (:edges data)) " 条关系")]])]
         [:div.graph-wrap
          (when loading? [:div.graph-loading [:> ui/Spin]])
          (when data [canvas (select-keys data [:nodes :edges :focus]) selected])]]

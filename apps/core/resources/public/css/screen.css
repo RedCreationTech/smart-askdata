@@ -130,6 +130,31 @@ ul.plain { margin: 4px 0 0; padding-left: 18px; }
 .graph-rel { line-height: 1.9; }
 .graph-rel a { cursor: pointer; }
 
+/* 本体图谱：保留明亮的工作台，让关系画布成为视觉焦点。 */
+.graph-explorer > .ant-card-head { min-height: 72px; border-bottom-color: #e5edf3; }
+.graph-heading { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; }
+.graph-heading strong { color: #17334b; font-size: 18px; letter-spacing: .02em; }
+.graph-heading span { color: #738899; font-size: 12px; font-weight: 400; }
+.graph-page .toolbar { padding: 12px 14px; margin-bottom: 12px; border: 1px solid #e5edf3; border-radius: 8px; background: #f8fbfd; }
+.graph-page .graph-legend { gap: 8px 14px; color: #617789; }
+.graph-page .graph-health { border-color: #e1ebf1; background: #f8fbfd; }
+.graph-page .graph-row { margin-top: 18px; }
+.graph-stage-head { min-height: 42px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.graph-stage-head > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 9px; }
+.graph-stage-head strong { color: #183c53; font-size: 15px; }
+.graph-stage-head span { color: #71899a; font-size: 12px; }
+.graph-stage-counts { display: flex; gap: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.graph-page .graph-wrap { border: 1px solid #cfdee8; border-radius: 10px; background-color: #f7fbfd;
+  background-image: radial-gradient(ellipse at 50% 45%, #e0f3f8 0%, transparent 55%),
+    linear-gradient(#d4e8ef80 1px, transparent 1px), linear-gradient(90deg, #d4e8ef80 1px, transparent 1px);
+  background-size: auto, 32px 32px, 32px 32px; box-shadow: inset 0 0 48px #b4dce41f; }
+.graph-page .graph-side { margin-top: 42px; border-color: #dce8ee; background: #fbfdfe; }
+.graph-page .graph-side .ant-card-head { color: #244c60; border-bottom-color: #e5edf3; }
+.graph-page .graph-loading { background: #f5fbfbd9; }
+.graph-page .graph-live-relations { border-color: #dceaf0; background: #f7fbfd; }
+@media (max-width: 1199px) { .graph-page .graph-side { height: auto; min-height: 180px; margin-top: 16px; } }
+@media (max-width: 700px) { .graph-stage-head { flex-wrap: wrap; padding-bottom: 8px; } .graph-heading span { white-space: normal; } }
+
 /* ---------------------------------------------------------------- 数据源 / 数据集 (06 §3.3 §3.7) */
 .mono, .mono input { font-family: var(--mono); font-size: 13px; }
 .mono-sm { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
@@ -426,6 +451,28 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .gm-wb-item { display: flex; align-items: center; gap: 6px; font-size: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 2px; }
 @media (max-width: 1200px) { .gm-canvas-wrap { height: 480px; } }
 
+/* 图关系挖掘沿用本体图谱的轻量探索画布。 */
+.gm-page .page-head { border-color: #e1eaf0; }
+.gm-page .page-title { color: #17334b; }
+.gm-query-card, .gm-canvas-card { border-color: #dfe9ef; }
+.gm-query-card > .ant-card-head, .gm-canvas-card > .ant-card-head { border-bottom-color: #e5edf3; color: #244c60; }
+.gm-query-card .gm-overview { padding: 12px; border: 1px solid #e1edf2; border-radius: 8px; background: #f8fbfd; }
+.gm-query-card .gm-label-chips { gap: 8px 12px; color: #617789; }
+.gm-query-card .gm-results { border: 1px solid #e4edf2; border-radius: 7px; padding: 0 10px; background: #fbfdfe; }
+.gm-query-card .gm-node-row { padding: 9px 2px; border-bottom-color: #e6eef2; }
+.gm-query-card .gm-node-name { color: #244759; font-weight: 500; }
+.gm-page .gm-canvas-wrap { border-color: #cfdee8; border-radius: 10px; background-color: #f7fbfd;
+  background-image: radial-gradient(ellipse at 50% 45%, #e0f3f8 0%, transparent 55%),
+    linear-gradient(#d4e8ef80 1px, transparent 1px), linear-gradient(90deg, #d4e8ef80 1px, transparent 1px);
+  background-size: auto, 32px 32px, 32px 32px; box-shadow: inset 0 0 48px #b4dce41f; }
+.gm-initial-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #617789; }
+.gm-preview-note { margin: 0 0 10px; color: #617789; font-size: 12px; }
+.gm-page .gm-canvas-head { gap: 6px 8px; margin-bottom: 10px; }
+.gm-page .gm-legend { padding: 3px 0 8px; }
+.gm-page .gm-selected { border-color: #dceaf0; background: #f8fbfd; }
+.gm-page .gm-selected-head b { color: #244c60; }
+@media (max-width: 1199px) { .gm-canvas-card { margin-top: 16px; } }
+
 /* ---------------------------------------------------------------- 拖拽编排与数据 API (智治引擎 M6, 指标 6) */
 .pl-tabs { align-self: flex-start; }
 .pl-studio { display: grid; grid-template-columns: 232px minmax(0, 1fr) 318px; gap: 12px; align-items: start; }
@@ -569,3 +616,35 @@ sup.cite { display: inline-block; min-width: 16px; padding: 0 4px; margin: 0 1px
 .ddl-readback caption { text-align: left; font-weight: 600; margin: 4px 0; }
 .ddl-readback th, .ddl-readback td { padding: 5px 12px; text-align: left; border-bottom: 1px solid var(--line); }
 .ddl-readback th { font-weight: 600; }
+
+/* 数据源授权：保持角色可见，让矩阵按数据源数量横向展开。 */
+.datasource-grant-hint { margin: 0 0 14px; color: #64748b; font-size: 13px; line-height: 1.6; }
+.datasource-grant-card .ant-table-wrapper { border: 1px solid #e5eaf1; border-radius: 8px; overflow: hidden; }
+.datasource-grant-card .ant-table-thead > tr > th { background: #f5f8fc; color: #34445b; font-size: 13px; padding: 12px 14px; }
+.datasource-grant-card .ant-table-tbody > tr > td { padding: 13px 14px; }
+.datasource-grant-card .ant-table-tbody > tr > td:first-child { background: #fff; }
+.datasource-grant-card .ant-table-tbody > tr:hover > td:first-child { background: #fafcff; }
+.datasource-grant-heading { display: flex; min-height: 48px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; line-height: 1.4; overflow-wrap: anywhere; }
+.datasource-grant-code { color: #8492a6; font-size: 11px; font-weight: 400; }
+.datasource-grant-role { color: #24364d; font-weight: 600; white-space: nowrap; }
+
+/* 版本列表：让版本、状态和说明保持清晰的阅读层级。 */
+.release-list-intro { margin-bottom: 16px !important; line-height: 1.6; }
+.release-list-card .ant-table-wrapper { border: 1px solid #e5eaf1; border-radius: 8px; overflow: hidden; }
+.release-list-card .ant-table-thead > tr > th { background: #f5f8fc; color: #46576d; font-size: 13px; }
+.release-list-card .ant-table-tbody > tr > td { vertical-align: middle; }
+.release-version { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.release-version b { white-space: nowrap; color: #24364d; }
+.release-version .ant-tag { margin-inline-end: 0; }
+.release-notes { color: #526477; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* 主要操作保持可见；统计卡片与查询模式适应可用宽度。 */
+.ontology-summary > .ant-col { display: flex; }
+.ontology-summary > .ant-col > .ant-card { width: 100%; }
+.gm-modes { max-width: 100%; overflow-x: auto; }
+.gm-modes .ant-segmented-group { min-width: 470px; }
+.gm-modes .ant-segmented-item-label { white-space: nowrap; }
+@media (max-width: 700px) {
+  .page-head { flex-wrap: wrap; }
+  .content { padding: 14px 12px 24px; }
+}

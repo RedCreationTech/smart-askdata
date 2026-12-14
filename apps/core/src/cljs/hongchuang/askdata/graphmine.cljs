@@ -38,8 +38,9 @@
                 (assoc-in [:graphmine :datasources] items)
                 (assoc-in [:graphmine :sources-loading?] false)
                 (assoc-in [:graphmine :error] (when (empty? items) "当前账号没有可用的 Neo4j 数据源授权")))]
-     (if (and (empty? items) (nil? (get-in db [:graphmine :source])))
-       {:db db}
+     (if (empty? items)
+       {:db (update db :graphmine assoc :source nil :graph nil :results nil
+                    :initial-request nil :initial-loading? false)}
        {:db db
         :dispatch [::select-source (or (get-in db [:graphmine :source]) (:code (first items)))]}))))
 
@@ -53,35 +54,52 @@
 (rf/reg-event-fx
  ::select-source
  (fn [{:keys [db]} [_ code]]
-   (let [db (-> db
+   (let [token (str (random-uuid))
+         db (-> db
+                (assoc-in [:graphmine :initial-request] token)
+                (assoc-in [:graphmine :initial-loading?] true)
                 (assoc-in [:graphmine :source] code)
                 (update :graphmine merge {:overview nil :results nil :selected nil :graph nil
                                           :rel-type "" :path nil :all-paths nil :from nil :to nil :communities nil
                                           :patterns nil :writeback nil :writeback-result nil
                                           :graph-params nil :ontology-writeback nil
-                                          :assignment nil :cypher-result nil :error nil}))]
+                                          :assignment nil :cypher-result nil :error nil :initial-empty? false :initial-preview? false}))]
      {:db db
       :http {:method "POST" :url "/graphmine/overview" :body {:datasource code}
-             :on-ok [::overview-loaded] :on-err [::overview-failed]}})))
+             :on-ok [::overview-loaded code token] :on-err [::initial-failed code token]}})))
 
-(rf/reg-event-db
+(defn- initial-active? [db code token]
+  (and (= code (get-in db [:graphmine :source]))
+       (= token (get-in db [:graphmine :initial-request]))))
+
+(rf/reg-event-fx
  ::overview-loaded
- (fn [db [_ r]]
-   (assoc-in db [:graphmine :overview] (:overview r))))
+ (fn [{:keys [db]} [_ code token r]]
+   (let [db (if (= code (get-in db [:graphmine :source]))
+              (assoc-in db [:graphmine :overview] (:overview r)) db)]
+     (if (initial-active? db code token)
+       {:db db
+        :http {:method "POST" :url "/graphmine/search"
+               :body {:datasource code :label "" :keyword "" :limit 30}
+               :on-ok [::initial-search-loaded code token] :on-err [::initial-failed code token]}}
+       {:db db}))))
 
 (rf/reg-event-db
- ::overview-failed
- (fn [db [_ e]] (assoc-in db [:graphmine :error] (err-msg e))))
+ ::initial-failed
+ (fn [db [_ code token e]]
+   (if (initial-active? db code token)
+     (update db :graphmine assoc :initial-loading? false :error (err-msg e))
+     db)))
 
 (rf/reg-event-db
  ::set
  (fn [db [_ k v]]
-   (update db :graphmine assoc k v)))
+   (update db :graphmine assoc k v :initial-request nil :initial-loading? false)))
 
 (rf/reg-event-fx
  ::set-mode
  (fn [{:keys [db]} [_ mode]]
-   {:db (update db :graphmine assoc :mode mode :error nil)}))
+   {:db (update db :graphmine assoc :mode mode :error nil :initial-request nil :initial-loading? false :initial-preview? false)}))
 
 ;; ---------------------------------------------------------------- 检索
 (rf/reg-event-fx
@@ -90,7 +108,8 @@
    (let [{:keys [source label keyword]} (:graphmine db)]
      (if (nil? source)
        {:db (assoc-in db [:graphmine :error] "请先选择 Neo4j 数据源") :toast [:error "请先选择 Neo4j 数据源"]}
-       {:db (-> db (assoc-in [:graphmine :busy] :search) (assoc-in [:graphmine :error] nil))
+       {:db (-> db (assoc-in [:graphmine :busy] :search) (assoc-in [:graphmine :error] nil)
+                (assoc-in [:graphmine :initial-request] nil) (assoc-in [:graphmine :initial-loading?] false))
         :http {:method "POST" :url "/graphmine/search"
                :body {:datasource source :label (or label "") :keyword (or keyword "") :limit 30}
                :on-ok [::search-loaded] :on-err [::failed :search]}}))))
@@ -111,6 +130,9 @@
          params {:mode "neighbors" :node_id (:id node) :depth (or depth 1) :limit 600 :rel_type (or (get-in db [:graphmine :rel-type]) "")}]
      {:db (-> db
               (assoc-in [:graphmine :busy] :graph)
+              (assoc-in [:graphmine :initial-request] nil)
+              (assoc-in [:graphmine :initial-loading?] false)
+              (assoc-in [:graphmine :initial-preview?] false)
               (assoc-in [:graphmine :graph-params] params)
               (assoc-in [:graphmine :error] nil))
       :http {:method "POST" :url "/graphmine/neighbors"
@@ -123,6 +145,30 @@
 
 (defn- view-graph [r]
   {:nodes (:nodes r) :edges (:edges r) :scope (scope-of r)})
+
+(rf/reg-event-fx
+ ::initial-search-loaded
+ (fn [{:keys [db]} [_ code token r]]
+   (if-not (initial-active? db code token)
+     {:db db}
+     (let [items (:items r)
+           db (assoc-in db [:graphmine :results] items)]
+       (if-let [node (first items)]
+         {:db db
+          :http {:method "POST" :url "/graphmine/neighbors"
+                 :body {:datasource code :node_id (:id node) :depth 1 :limit 100 :rel_type ""}
+                 :on-ok [::initial-graph-loaded code token]
+                 :on-err [::initial-failed code token]}}
+         {:db (update db :graphmine assoc :initial-loading? false :initial-empty? true)})))))
+
+(rf/reg-event-db
+ ::initial-graph-loaded
+ (fn [db [_ code token r]]
+   (if (initial-active? db code token)
+     (update db :graphmine merge {:graph (view-graph r) :selected (:root r)
+                                  :initial-loading? false :initial-empty? false
+                                  :initial-preview? true})
+     db)))
 
 (rf/reg-event-db
  ::graph-loaded
