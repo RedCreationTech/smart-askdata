@@ -487,4 +487,4 @@
   [_ {:keys [base-path]
       :or   {base-path ""}
       :as   opts}]
-  (fn [] [base-path route-data (api-routes opts)]))
+  (fn [] [base-path (update route-data :middleware conj (auth/wrap-hc-sso opts)) (api-routes opts)]))
