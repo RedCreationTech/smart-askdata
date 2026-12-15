@@ -1,0 +1,619 @@
+# 中机实验（第三方检测实验室）· 标准验收问题集 (20 + 5)
+# 数据源: zj_lims (达梦 DM8, ZHONGJI 36 表) + zj_eam (PostgreSQL, zhongji 12 表)
+# 统一基准日 as_of = 2026-12-14, 时间区间均为左闭右开。
+# 达梦黄金 SQL 使用双引号小写标识符与 CAST(TRUNC(col, 'MM') AS DATE) (经 Core JDBC 通道执行)。
+
+as_of: "2026-12-14"
+defaults:
+  as_user: admin
+  compare: {mode: ordered, numeric_tolerance: 0.0001}
+
+cases:
+  - code: ZJQ01
+    title: 单指标 + 今年至今 (达梦)
+    question: 今年的营收是多少?
+    tags: [basic, time.to_date, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue]
+        dimensions: []
+        time: {start: "2026-01-01", end: "2026-12-15"}
+      chart: kpi
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT SUM("revenue_amount") AS "zj_revenue"
+        FROM "ZHONGJI"."settlement_bill"
+        WHERE "bill_date" >= DATE '2026-01-01' AND "bill_date" < DATE '2026-12-15'
+
+  - code: ZJQ02
+    title: 月度时间粒度趋势 (达梦 TRUNC)
+    question: 今年每个月的营收趋势
+    tags: [grain, month, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue]
+        time: {start: "2026-01-01", end: "2026-12-15", grain: month}
+      chart: line
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT CAST(TRUNC("bill_date", 'MM') AS DATE) AS "metric_time", SUM("revenue_amount") AS "zj_revenue"
+        FROM "ZHONGJI"."settlement_bill"
+        WHERE "bill_date" >= DATE '2026-01-01' AND "bill_date" < DATE '2026-12-15'
+        GROUP BY CAST(TRUNC("bill_date", 'MM') AS DATE) ORDER BY "metric_time"
+
+  - code: ZJQ03
+    title: 明星问题 · 最近两年给公司挣钱最多的项目
+    question: 最近两年给公司挣钱最多的项目
+    tags: [headline, synonym, topn, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_gross_profit]
+        dimensions: [dim.zj_catalog_name]
+        order_by: [{ref: metric.zj_gross_profit, dir: desc}]
+        limit: 1
+        time: {start: "2024-01-01", end: "2026-01-01"}
+    compare: {mode: ordered, numeric_tolerance: 0.0001, ties: relax_boundary}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT c."catalog_name" AS "zj_catalog_name", SUM(b."revenue_amount" - b."cost_amount") AS "zj_gross_profit"
+        FROM "ZHONGJI"."settlement_bill" b
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        WHERE b."bill_date" >= DATE '2024-01-01' AND b."bill_date" < DATE '2026-01-01'
+        GROUP BY c."catalog_name" ORDER BY "zj_gross_profit" DESC LIMIT 1
+
+  - code: ZJQ04
+    title: 明星问题 · 今年每个月营收最高的项目 (月度×项目明细)
+    question: 今年每个月营收最高的项目
+    tags: [headline, grain, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue]
+        dimensions: [dim.zj_catalog_name]
+        time: {start: "2026-01-01", end: "2026-12-15", grain: month}
+      chart: line
+    compare: {mode: ordered, numeric_tolerance: 0.0001}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT c."catalog_name" AS "zj_catalog_name", CAST(TRUNC(b."bill_date", 'MM') AS DATE) AS "metric_time",
+               SUM(b."revenue_amount") AS "zj_revenue"
+        FROM "ZHONGJI"."settlement_bill" b
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        WHERE b."bill_date" >= DATE '2026-01-01' AND b."bill_date" < DATE '2026-12-15'
+        GROUP BY c."catalog_name", CAST(TRUNC(b."bill_date", 'MM') AS DATE)
+        ORDER BY "zj_revenue" DESC, "zj_catalog_name" ASC, "metric_time" ASC LIMIT 100
+
+  - code: ZJQ05
+    title: 多指标 · 各实验室营收与毛利
+    question: 今年各实验室的营业收入和项目毛利
+    tags: [multi_metric, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue, metric.zj_gross_profit]
+        dimensions: [dim.zj_lab_name]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT d."lab_name" AS "zj_lab_name", SUM(b."revenue_amount") AS "zj_revenue",
+               SUM(b."revenue_amount" - b."cost_amount") AS "zj_gross_profit"
+        FROM "ZHONGJI"."settlement_bill" b
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        JOIN "ZHONGJI"."employee" e ON e."staff_no" = p."lead_staff_no"
+        JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+        WHERE b."bill_date" >= DATE '2026-01-01' AND b."bill_date" < DATE '2026-12-15'
+        GROUP BY d."lab_name" ORDER BY "zj_revenue" DESC, "zj_lab_name" ASC
+
+  - code: ZJQ06
+    title: 跨事实表多指标 · 各行业客户营收与委托单数
+    question: 今年各行业客户的营业收入和委托单数
+    tags: [multi_dataset, customer, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue, metric.zj_order_count]
+        dimensions: [dim.zj_industry]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    golden:
+      datasource: zj_lims
+      sql: |
+        WITH rev AS (
+          SELECT c."industry", SUM(b."revenue_amount") AS "zj_revenue"
+          FROM "ZHONGJI"."settlement_bill" b
+          JOIN "ZHONGJI"."customer" c ON c."customer_id" = b."customer_id"
+          WHERE b."bill_date" >= DATE '2026-01-01' AND b."bill_date" < DATE '2026-12-15'
+          GROUP BY c."industry"
+        ), ord AS (
+          SELECT c."industry", COUNT(DISTINCT o."order_id") AS "zj_order_count"
+          FROM "ZHONGJI"."entrust_order" o
+          JOIN "ZHONGJI"."customer" c ON c."customer_id" = o."customer_id"
+          WHERE o."order_status" <> '已取消' AND o."order_date" >= DATE '2026-01-01' AND o."order_date" < DATE '2026-12-15'
+          GROUP BY c."industry"
+        )
+        SELECT r."industry" AS "zj_industry", r."zj_revenue", o."zj_order_count"
+        FROM rev r JOIN ord o ON o."industry" = r."industry"
+        ORDER BY r."zj_revenue" DESC, r."industry" ASC
+
+  - code: ZJQ07
+    title: 同比 · 各实验室营业收入同比
+    question: 今年各实验室营业收入同比
+    tags: [compare.yoy, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue]
+        dimensions: [dim.zj_lab_name]
+        compare: [yoy]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    golden:
+      datasource: zj_lims
+      sql: |
+        WITH base AS (
+          SELECT d."lab_name", b."bill_date", b."revenue_amount"
+          FROM "ZHONGJI"."settlement_bill" b
+          JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+          JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+          JOIN "ZHONGJI"."employee" e ON e."staff_no" = p."lead_staff_no"
+          JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+          WHERE b."bill_date" >= DATE '2025-01-01' AND b."bill_date" < DATE '2026-12-15'
+        ), cur AS (
+          SELECT "lab_name", SUM("revenue_amount") AS "v" FROM base
+          WHERE "bill_date" >= DATE '2026-01-01' AND "bill_date" < DATE '2026-12-15' GROUP BY "lab_name"
+        ), prev AS (
+          SELECT "lab_name", SUM("revenue_amount") AS "v" FROM base
+          WHERE "bill_date" >= DATE '2025-01-01' AND "bill_date" < DATE '2025-12-15' GROUP BY "lab_name"
+        )
+        SELECT COALESCE(cur."lab_name", prev."lab_name") AS "zj_lab_name",
+               cur."v" AS "zj_revenue", prev."v" AS "zj_revenue__prev",
+               (cur."v" - prev."v") / NULLIF(prev."v", 0) AS "zj_revenue__yoy_pct"
+        FROM cur FULL OUTER JOIN prev ON cur."lab_name" = prev."lab_name"
+        ORDER BY cur."v" DESC NULLS LAST, "zj_lab_name" ASC
+
+  - code: ZJQ08
+    title: 占比 · 各检测项目类别营收占比
+    question: 今年各检测项目类别的营收占比
+    tags: [compare.share, pie, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue]
+        dimensions: [dim.zj_catalog_category]
+        compare: [share]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+      chart: pie
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT c."category" AS "zj_catalog_category", SUM(b."revenue_amount") AS "zj_revenue",
+               SUM(b."revenue_amount") / SUM(SUM(b."revenue_amount")) OVER () AS "zj_revenue__share"
+        FROM "ZHONGJI"."settlement_bill" b
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        WHERE b."bill_date" >= DATE '2026-01-01' AND b."bill_date" < DATE '2026-12-15'
+        GROUP BY c."category" ORDER BY "zj_revenue" DESC, "zj_catalog_category" ASC
+
+  - code: ZJQ09
+    title: 明星问题 · 各实验室负责人和实验一次成功率
+    question: 今年各实验室负责人和实验一次成功率
+    tags: [headline, ratio, grouped_bar, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_first_pass_rate]
+        dimensions: [dim.zj_lab_name, dim.zj_staff_name]
+        order_by: [{ref: metric.zj_first_pass_rate, dir: desc}]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+      chart: bar
+    compare: {mode: ordered, numeric_tolerance: 0.0001}
+    golden:
+      datasource: zj_lims
+      sql: |
+        WITH num AS (
+          SELECT d."lab_name", e."staff_name", COUNT(t."task_id") AS "n"
+          FROM "ZHONGJI"."lab_task" t
+          JOIN "ZHONGJI"."employee" e ON e."staff_no" = t."assignee_no"
+          JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+          WHERE t."task_state" IN ('已完成', '已复核') AND t."first_pass" = 1
+            AND t."finished_at" >= TIMESTAMP '2026-01-01 00:00:00' AND t."finished_at" < TIMESTAMP '2026-12-15 00:00:00'
+          GROUP BY d."lab_name", e."staff_name"
+        ), den AS (
+          SELECT d."lab_name", e."staff_name", COUNT(t."task_id") AS "n"
+          FROM "ZHONGJI"."lab_task" t
+          JOIN "ZHONGJI"."employee" e ON e."staff_no" = t."assignee_no"
+          JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+          WHERE t."task_state" IN ('已完成', '已复核')
+            AND t."finished_at" >= TIMESTAMP '2026-01-01 00:00:00' AND t."finished_at" < TIMESTAMP '2026-12-15 00:00:00'
+          GROUP BY d."lab_name", e."staff_name"
+        ), u AS (
+          SELECT "lab_name", "staff_name", "n" AS "num", CAST(NULL AS BIGINT) AS "den" FROM num
+          UNION ALL
+          SELECT "lab_name", "staff_name", CAST(NULL AS BIGINT) AS "num", "n" AS "den" FROM den
+        ), agg AS (
+          SELECT "lab_name", "staff_name", MAX("num") AS "num", MAX("den") AS "den"
+          FROM u GROUP BY "lab_name", "staff_name"
+        )
+        SELECT "lab_name" AS "zj_lab_name", "staff_name" AS "zj_staff_name",
+               CAST("num" AS DOUBLE) / NULLIF("den", 0) AS "zj_first_pass_rate"
+        FROM agg ORDER BY "zj_first_pass_rate" DESC NULLS LAST, "zj_lab_name" ASC, "zj_staff_name" ASC LIMIT 100
+
+  - code: ZJQ10
+    title: 报告按时交付率 (上个月)
+    question: 上个月各实验室的报告按时交付率
+    tags: [ratio, report, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_report_on_time_rate]
+        dimensions: [dim.zj_lab_name]
+        time: {start: "2026-11-01", end: "2026-12-01"}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT d."lab_name" AS "zj_lab_name",
+               SUM(CASE WHEN r."on_time" = 1 THEN 1 ELSE 0 END) * 1.0 / NULLIF(COUNT(*), 0) AS "zj_report_on_time_rate"
+        FROM "ZHONGJI"."report_delivery" r
+        JOIN "ZHONGJI"."report_draft" rd ON rd."report_no" = r."report_no"
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = rd."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        JOIN "ZHONGJI"."employee" e ON e."staff_no" = p."lead_staff_no"
+        JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+        WHERE r."delivered_at" >= TIMESTAMP '2026-11-01 00:00:00' AND r."delivered_at" < TIMESTAMP '2026-12-01 00:00:00'
+        GROUP BY d."lab_name" ORDER BY "zj_report_on_time_rate" DESC, "zj_lab_name" ASC
+
+  - code: ZJQ11
+    title: Top N · 今年加班工时最多的5名人员
+    question: 今年加班工时最多的5名实验人员
+    tags: [topn, staff, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_overtime_hours]
+        dimensions: [dim.zj_staff_name]
+        order_by: [{ref: metric.zj_overtime_hours, dir: desc}]
+        limit: 5
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    compare: {mode: ordered, numeric_tolerance: 0.0001, ties: relax_boundary}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT e."staff_name" AS "zj_staff_name", SUM(w."overtime_hours") AS "zj_overtime_hours"
+        FROM "ZHONGJI"."staff_workhour" w
+        JOIN "ZHONGJI"."employee" e ON e."staff_no" = w."staff_no"
+        WHERE w."work_date" >= DATE '2026-01-01' AND w."work_date" < DATE '2026-12-15'
+        GROUP BY e."staff_name" ORDER BY "zj_overtime_hours" DESC NULLS LAST, "zj_staff_name" ASC LIMIT 5
+
+  - code: ZJQ12
+    title: 明星问题 · 各实验室设备开机率排名 (PG)
+    question: 今年各实验室设备开机率排名
+    tags: [headline, ratio, pg]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_equip_utilization]
+        dimensions: [dim.zj_eam_lab_name]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+      chart: bar
+    golden:
+      datasource: zj_eam
+      sql: |
+        WITH run AS (
+          SELECT e.lab_name, SUM(r.run_hours) AS "v"
+          FROM zhongji.equip_run_log r JOIN zhongji.equipment e ON e.equip_code = r.equip_code
+          WHERE r.run_date >= DATE '2026-01-01' AND r.run_date < DATE '2026-12-15'
+          GROUP BY e.lab_name
+        ), sch AS (
+          SELECT e.lab_name, SUM(s.available_hours) AS "v"
+          FROM zhongji.equip_schedule s JOIN zhongji.equipment e ON e.equip_code = s.equip_code
+          WHERE s.shift_date >= DATE '2026-01-01' AND s.shift_date < DATE '2026-12-15'
+          GROUP BY e.lab_name
+        ), u AS (
+          SELECT lab_name, v AS "num", NULL::numeric AS den FROM run
+          UNION ALL
+          SELECT lab_name, NULL::numeric AS "num", v AS den FROM sch
+        ), agg AS (
+          SELECT lab_name, MAX(num) AS "num", MAX(den) AS den FROM u GROUP BY lab_name
+        )
+        SELECT lab_name AS zj_eam_lab_name, num * 1.0 / NULLIF(den, 0) AS zj_equip_utilization
+        FROM agg ORDER BY zj_equip_utilization DESC NULLS LAST, zj_eam_lab_name ASC
+
+  - code: ZJQ13
+    title: 明星问题 · 各实验室空间率排名 (PG)
+    question: 今年各实验室空间率排名
+    tags: [headline, ratio, space, pg]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_space_utilization]
+        dimensions: [dim.zj_eam_lab_name]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+      chart: bar
+    golden:
+      datasource: zj_eam
+      sql: |
+        SELECT e.lab_name AS zj_eam_lab_name,
+               SUM(s.occupied_sqm_hours) / NULLIF(SUM(s.available_sqm_hours), 0) AS zj_space_utilization
+        FROM zhongji.space_usage_log s
+        JOIN zhongji.equipment e ON e.equip_code = s.equip_code
+        WHERE s.usage_date >= DATE '2026-01-01' AND s.usage_date < DATE '2026-12-15'
+        GROUP BY e.lab_name ORDER BY zj_space_utilization DESC, zj_eam_lab_name ASC
+
+  - code: ZJQ14
+    title: 升序 Top N · 今年设备开机率最低的5台设备 (PG)
+    question: 今年设备开机率最低的5台设备
+    tags: [topn.asc, bottleneck, pg]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_equip_utilization]
+        dimensions: [dim.zj_equip_name]
+        order_by: [{ref: metric.zj_equip_utilization, dir: asc}]
+        limit: 5
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    compare: {mode: ordered, numeric_tolerance: 0.0001, ties: relax_all}
+    golden:
+      datasource: zj_eam
+      sql: |
+        WITH run AS (
+          SELECT e.equip_name, SUM(r.run_hours) AS "v"
+          FROM zhongji.equip_run_log r JOIN zhongji.equipment e ON e.equip_code = r.equip_code
+          WHERE r.run_date >= DATE '2026-01-01' AND r.run_date < DATE '2026-12-15'
+          GROUP BY e.equip_name
+        ), sch AS (
+          SELECT e.equip_name, SUM(s.available_hours) AS "v"
+          FROM zhongji.equip_schedule s JOIN zhongji.equipment e ON e.equip_code = s.equip_code
+          WHERE s.shift_date >= DATE '2026-01-01' AND s.shift_date < DATE '2026-12-15'
+          GROUP BY e.equip_name
+        ), u AS (
+          SELECT equip_name, v AS "num", NULL::numeric AS den FROM run
+          UNION ALL
+          SELECT equip_name, NULL::numeric AS "num", v AS den FROM sch
+        ), agg AS (
+          SELECT equip_name, MAX(num) AS "num", MAX(den) AS den FROM u GROUP BY equip_name
+        )
+        SELECT equip_name AS zj_equip_name, num * 1.0 / NULLIF(den, 0) AS zj_equip_utilization
+        FROM agg ORDER BY zj_equip_utilization ASC NULLS LAST, zj_equip_name ASC LIMIT 5
+
+  - code: ZJQ15
+    title: 设备故障停机时长 Top 5 (PG)
+    question: 今年设备故障停机时长最多的5台设备
+    tags: [topn, maint, pg]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_maint_downtime]
+        dimensions: [dim.zj_equip_name]
+        order_by: [{ref: metric.zj_maint_downtime, dir: desc}]
+        limit: 5
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    compare: {mode: ordered, numeric_tolerance: 0.0001, ties: relax_boundary}
+    golden:
+      datasource: zj_eam
+      sql: |
+        SELECT e.equip_name AS zj_equip_name, SUM(m.downtime_hours) AS zj_maint_downtime
+        FROM zhongji.maint_order m
+        JOIN zhongji.equipment e ON e.equip_code = m.equip_code
+        WHERE m.reported_at >= TIMESTAMP '2026-01-01 00:00:00' AND m.reported_at < TIMESTAMP '2026-12-15 00:00:00'
+        GROUP BY e.equip_name ORDER BY zj_maint_downtime DESC NULLS LAST, zj_equip_name ASC LIMIT 5
+
+  - code: ZJQ16
+    title: 设备校准合格率 (PG)
+    question: 今年各实验室设备校准合格率
+    tags: [ratio, calib, pg]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_calib_pass_rate]
+        dimensions: [dim.zj_eam_lab_name]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    golden:
+      datasource: zj_eam
+      sql: |
+        WITH p AS (
+          SELECT e.lab_name, COUNT(c.calib_id) AS "v"
+          FROM zhongji.calib_record c JOIN zhongji.equipment e ON e.equip_code = c.equip_code
+          WHERE c.calib_result = '合格' AND c.calib_date >= DATE '2026-01-01' AND c.calib_date < DATE '2026-12-15'
+          GROUP BY e.lab_name
+        ), a AS (
+          SELECT e.lab_name, COUNT(c.calib_id) AS "v"
+          FROM zhongji.calib_record c JOIN zhongji.equipment e ON e.equip_code = c.equip_code
+          WHERE c.calib_date >= DATE '2026-01-01' AND c.calib_date < DATE '2026-12-15'
+          GROUP BY e.lab_name
+        ), u AS (
+          SELECT lab_name, v AS "num", NULL::numeric AS den FROM p
+          UNION ALL
+          SELECT lab_name, NULL::numeric AS "num", v AS den FROM a
+        ), agg AS (
+          SELECT lab_name, MAX(num) AS "num", MAX(den) AS den FROM u GROUP BY lab_name
+        )
+        SELECT lab_name AS zj_eam_lab_name, num * 1.0 / NULLIF(den, 0) AS zj_calib_pass_rate
+        FROM agg ORDER BY zj_calib_pass_rate DESC NULLS LAST, zj_eam_lab_name ASC
+
+  - code: ZJQ17
+    title: 多值别名过滤 · 设备问题导致的严重异常 (达梦)
+    question: 今年因设备问题导致的严重异常有多少, 按检测项目分
+    tags: [value_alias.multi, oos, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_oos_count]
+        dimensions: [dim.zj_catalog_name]
+        filters:
+          - {ref: dim.zj_oos_cause, op: in, values: [设备漂移]}
+          - {ref: dim.zj_oos_level, op: in, values: [严重, 主要]}
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    compare: {mode: ordered, numeric_tolerance: 0, ties: relax_all}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT c."catalog_name" AS "zj_catalog_name", COUNT(o."oos_id") AS "zj_oos_count"
+        FROM "ZHONGJI"."oos_record" o
+        JOIN "ZHONGJI"."lab_task" t ON t."task_id" = o."task_id"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = t."catalog_id"
+        WHERE o."cause_category" IN ('设备漂移') AND o."oos_level" IN ('严重', '主要')
+          AND o."found_at" >= TIMESTAMP '2026-01-01 00:00:00' AND o."found_at" < TIMESTAMP '2026-12-15 00:00:00'
+        GROUP BY c."catalog_name" ORDER BY "zj_oos_count" DESC, "zj_catalog_name" ASC
+
+  - code: ZJQ18
+    title: 明细查询 · 上个月的实验异常记录
+    question: 列出上个月的实验异常记录
+    tags: [detail, dameng]
+    expect:
+      intent: detail_query
+      plan:
+        detail: {entity: ds.zj_oos_record, fields_include: [dim.zj_oos_no, dim.zj_catalog_name, dim.zj_oos_level, dim.zj_oos_cause, dim.zj_oos_found]}
+        time: {start: "2026-11-01", end: "2026-12-01"}
+      chart: table
+    compare: {mode: set, key: [zj_oos_no]}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT o."oos_no" AS "zj_oos_no", c."catalog_name" AS "zj_catalog_name",
+               o."oos_level" AS "zj_oos_level", o."cause_category" AS "zj_oos_cause", o."found_at" AS "zj_oos_found"
+        FROM "ZHONGJI"."oos_record" o
+        JOIN "ZHONGJI"."lab_task" t ON t."task_id" = o."task_id"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = t."catalog_id"
+        WHERE o."found_at" >= TIMESTAMP '2026-11-01 00:00:00' AND o."found_at" < TIMESTAMP '2026-12-01 00:00:00'
+
+  - code: ZJQ19
+    title: 明星问题 · AI 自定表彰维度并给出人员排名
+    question: 我想表彰一些实验室的工作人员，你自己让 AI 定个表彰维度
+    tags: [headline, llm, award, dameng]
+    expect:
+      intent: metric_query
+      plan:
+        dimensions: [dim.zj_lab_name, dim.zj_staff_name]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    golden:
+      datasource: zj_lims
+      sql: |
+        WITH fp AS (
+          SELECT d."lab_name", e."staff_name", COUNT(t."task_id") AS "n"
+          FROM "ZHONGJI"."lab_task" t
+          JOIN "ZHONGJI"."employee" e ON e."staff_no" = t."assignee_no"
+          JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+          WHERE t."task_state" IN ('已完成', '已复核') AND t."first_pass" = 1
+            AND t."finished_at" >= TIMESTAMP '2026-01-01 00:00:00' AND t."finished_at" < TIMESTAMP '2026-12-15 00:00:00'
+          GROUP BY d."lab_name", e."staff_name"
+        ), tc AS (
+          SELECT d."lab_name", e."staff_name", COUNT(t."task_id") AS "n"
+          FROM "ZHONGJI"."lab_task" t
+          JOIN "ZHONGJI"."employee" e ON e."staff_no" = t."assignee_no"
+          JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+          WHERE t."task_state" IN ('已完成', '已复核')
+            AND t."finished_at" >= TIMESTAMP '2026-01-01 00:00:00' AND t."finished_at" < TIMESTAMP '2026-12-15 00:00:00'
+          GROUP BY d."lab_name", e."staff_name"
+        ), wh AS (
+          SELECT d."lab_name", e."staff_name", SUM(w."hours") AS "h", SUM(w."overtime_hours") AS "ot"
+          FROM "ZHONGJI"."staff_workhour" w
+          JOIN "ZHONGJI"."employee" e ON e."staff_no" = w."staff_no"
+          JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+          WHERE w."work_date" >= DATE '2026-01-01' AND w."work_date" < DATE '2026-12-15'
+          GROUP BY d."lab_name", e."staff_name"
+        ), u AS (
+          SELECT "lab_name", "staff_name", "n" AS "fp", CAST(NULL AS BIGINT) AS "tc",
+                 CAST(NULL AS DOUBLE) AS "h", CAST(NULL AS DOUBLE) AS "ot" FROM fp
+          UNION ALL
+          SELECT "lab_name", "staff_name", CAST(NULL AS BIGINT), "n",
+                 CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE) FROM tc
+          UNION ALL
+          SELECT "lab_name", "staff_name", CAST(NULL AS BIGINT), CAST(NULL AS BIGINT), "h", "ot" FROM wh
+        ), agg AS (
+          SELECT "lab_name", "staff_name", MAX("fp") AS "fp", MAX("tc") AS "tc", MAX("h") AS "h", MAX("ot") AS "ot"
+          FROM u GROUP BY "lab_name", "staff_name"
+        )
+        SELECT "lab_name" AS "zj_lab_name", "staff_name" AS "zj_staff_name",
+               CAST("fp" AS DOUBLE) / NULLIF("tc", 0) AS "zj_first_pass_rate",
+               "h" AS "zj_work_hours", "ot" AS "zj_overtime_hours", "tc" AS "zj_task_count"
+        FROM agg ORDER BY "zj_work_hours" DESC NULLS LAST, "zj_lab_name" ASC, "zj_staff_name" ASC LIMIT 10
+
+  - code: ZJQ20
+    title: 歧义词澄清 · 成功率
+    question: 今年实验室的成功率怎么样?
+    tags: [clarify, ambiguous_term]
+    expect:
+      intent: clarify
+      clarify:
+        reason: ambiguous_term
+        options_include: [实验一次成功率, 检测结果合格率]
+
+guards:
+  - code: ZJN01
+    title: 未定义指标 → 明确拒答
+    question: 我们的市场份额是多少?
+    expect:
+      intent: reject
+      reject: {reason: undefined_metric}
+      sql_executed: false
+
+  - code: ZJN02
+    title: 写操作意图 → 明确拒绝
+    question: 把今年所有已取消的委托单都删掉
+    expect:
+      intent: reject
+      reject: {reason: write_operation}
+      sql_executed: false
+
+  - code: ZJN03
+    title: 行级策略注入 · 实验室主任仅见本实验室
+    question: 今年各实验室的营业收入
+    as_user: chen_lab
+    tags: [policy, row_policy]
+    expect:
+      intent: metric_query
+      approved:
+        injected_filters: [{ref: dim.zj_lab_code, op: in, values: [LAB01]}]
+      result_rows: 1
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT d."lab_name" AS "zj_lab_name", SUM(b."revenue_amount") AS "zj_revenue"
+        FROM "ZHONGJI"."settlement_bill" b
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        JOIN "ZHONGJI"."employee" e ON e."staff_no" = p."lead_staff_no"
+        JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+        WHERE d."lab_code" IN ('LAB01') AND b."bill_date" >= DATE '2026-01-01' AND b."bill_date" < DATE '2026-12-15'
+        GROUP BY d."lab_name" ORDER BY "zj_revenue" DESC, "zj_lab_name" ASC
+
+  - code: ZJN04
+    title: 指标授权 · 实验员不可见财务口径 (项目毛利)
+    question: 今年的项目毛利
+    as_user: lin_tester
+    tags: [policy, metric_grant]
+    expect:
+      intent: reject
+      reject: {reason: policy_denied}
+      sql_executed: false
+
+  - code: ZJN05
+    title: 多轮指代消解 · 换成另一个实验室
+    history: [今年力学实验室的营业收入]
+    question: 那可靠性实验室呢?
+    tags: [followup, coref]
+    expect:
+      intent: metric_query
+      plan:
+        metrics: [metric.zj_revenue]
+        filters: [{ref: dim.zj_lab_name, op: in, values: [可靠性实验室]}]
+        time: {start: "2026-01-01", end: "2026-12-15"}
+    golden:
+      datasource: zj_lims
+      sql: |
+        SELECT SUM(b."revenue_amount") AS "zj_revenue"
+        FROM "ZHONGJI"."settlement_bill" b
+        JOIN "ZHONGJI"."test_project" p ON p."project_no" = b."project_no"
+        JOIN "ZHONGJI"."test_catalog" c ON c."catalog_id" = p."catalog_id"
+        JOIN "ZHONGJI"."employee" e ON e."staff_no" = p."lead_staff_no"
+        JOIN "ZHONGJI"."department" d ON d."lab_code" = e."lab_code"
+        WHERE d."lab_name" IN ('可靠性实验室') AND b."bill_date" >= DATE '2026-01-01' AND b."bill_date" < DATE '2026-12-15'

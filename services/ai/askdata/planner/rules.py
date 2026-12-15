@@ -264,6 +264,9 @@ class RulePlanner:
             order_by, limit = [{"ref": metrics[0], "dir": "asc"}], timeparse.cn_int(m_asc.group(1)) or 10
         elif m_desc:
             order_by, limit = [{"ref": metrics[0], "dir": "desc"}], timeparse.cn_int(m_desc.group(1)) or 10
+        elif not tp.grain and not re.search(r"各|每|分别|哪些|一些|所有", q) and re.search(r"最高|最多|最大|最好|最低|最少|最差", q):
+            order_by = [{"ref": metrics[0], "dir": "asc" if re.search(r"最低|最少|最差", q) else "desc"}]
+            limit = 1
         elif re.search(r"最低|最少|最差|垫底", q):
             order_by = [{"ref": metrics[0], "dir": "asc"}]
         elif re.search(r"排名|排行|最高|最多|最好|哪个.*最", q) or dims:

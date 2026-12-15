@@ -26,6 +26,11 @@ from askdata.semantic.model import SemanticError, SemanticModel, derived_refs
 
 AGG = {"sum": "SUM", "count": "COUNT", "avg": "AVG", "min": "MIN", "max": "MAX"}
 
+
+def _agg_type(agg: str) -> exp.DataType:
+    # UNION ALL 中若某列只出现在第 3+ 个分支, 前面的裸 NULL 会被 PG 先推成 text 再报类型冲突, 统一显式转换
+    return exp.DataType(this=exp.DataType.Type.BIGINT if agg in ("count", "count_distinct") else exp.DataType.Type.DOUBLE)
+
 TIME_BUCKET = {
     "postgres": {
         "day": "CAST({c} AS DATE)",
@@ -40,6 +45,13 @@ TIME_BUCKET = {
         "month": "CAST(DATE_FORMAT({c}, '%Y-%m-01') AS DATE)",
         "quarter": "MAKEDATE(YEAR({c}), 1) + INTERVAL (QUARTER({c}) - 1) QUARTER",
         "year": "CAST(DATE_FORMAT({c}, '%Y-01-01') AS DATE)",
+    },
+    "dameng": {
+        "day": "CAST(TRUNC({c}, 'DD') AS DATE)",
+        "week": "CAST(TRUNC({c}, 'IW') AS DATE)",
+        "month": "CAST(TRUNC({c}, 'MM') AS DATE)",
+        "quarter": "CAST(TRUNC({c}, 'Q') AS DATE)",
+        "year": "CAST(TRUNC({c}, 'YYYY') AS DATE)",
     },
 }
 
@@ -113,6 +125,7 @@ class Compiler:
         self.m = model
         self.datasource = None
         self.dialect = "postgres"
+        self.bucket_dialect = "postgres"
         self.qualify_schema = True
         self.quote_identifiers = False
         self.tables: set[str] = set()
@@ -168,7 +181,7 @@ class Compiler:
         return self._expr(d["dataset"], d["expr"])
 
     def _bucket(self, col: exp.Expression, grain: str) -> exp.Expression:
-        tpl = TIME_BUCKET[self.dialect][grain]
+        tpl = TIME_BUCKET[self.bucket_dialect][grain]
         return sqlglot.parse_one(tpl.format(c=col.sql(self.dialect)), read=self.dialect)
 
     def _cond(self, f: Filter, params: _Params) -> exp.Expression:
@@ -227,6 +240,7 @@ class Compiler:
         self.qualify_schema = self.dialect == "postgres"
         # 达梦演示库的表名是小写建表时加引号保留的, 不加引号会被折叠成大写找不到对象, 所以整句加引号输出。
         self.quote_identifiers = self.m.datasources.get(datasource, {}).get("type") == "dameng"
+        self.bucket_dialect = "dameng" if self.m.datasources.get(datasource, {}).get("type") == "dameng" else self.dialect
         self.tables: set[str] = set()
 
     # ---------------------------------------------------------------- metric query
@@ -264,12 +278,14 @@ class Compiler:
 
         dim_alias = {d: short(d) for d in dim_refs}
         ctes: list[tuple[str, exp.Select, list[str]]] = []   # (name, select, metric columns)
+        col_types: dict[str, exp.DataType] = {}
         for gi, g in enumerate(groups.values(), 1):
             for pname, win in periods:
                 name = f"g{gi}" + ("" if pname == "cur" else "_prev")
                 suffix = "" if pname == "cur" else "__prev"
-                sel, cols = self._group_select(g, dim_refs, dim_alias, grain, win, plan.filters, injected, params, suffix)
+                sel, cols, types = self._group_select(g, dim_refs, dim_alias, grain, win, plan.filters, injected, params, suffix)
                 ctes.append((name, sel, cols))
+                col_types.update(types)
 
         key_cols = [dim_alias[d] for d in dim_refs] + (["metric_time"] if grain else [])
         metric_cols = [c for _, _, cs in ctes for c in cs]
@@ -282,7 +298,8 @@ class Compiler:
             branches = []
             for name, _, cols in ctes:
                 projections = [exp.column(k) for k in key_cols] + [
-                    exp.column(c) if c in cols else exp.alias_(exp.Null(), c) for c in metric_cols]
+                    exp.column(c) if c in cols else exp.alias_(exp.Cast(this=exp.Null(), to=col_types[c]), c)
+                    for c in metric_cols]
                 branches.append(exp.select(*projections).from_(name))
             union = branches[0]
             for b in branches[1:]:
@@ -387,6 +404,7 @@ class Compiler:
             projections.append(exp.alias_(b, "metric_time"))
             group_by.append(b.copy())
         cols = []
+        types = {}
         for a in g["atomics"]:
             meas = m.metrics[a]["measure"]
             e = self._expr(meas["dataset"], meas["expr"])
@@ -399,8 +417,10 @@ class Compiler:
                 ae = exp.func(AGG[agg], e)
             else:
                 raise CompileError("model.agg", f"不支持的聚合 {agg}")
-            cols.append(short(a) + suffix)
-            projections.append(exp.alias_(ae, short(a) + suffix))
+            col = short(a) + suffix
+            cols.append(col)
+            types[col] = _agg_type(agg)
+            projections.append(exp.alias_(exp.Cast(this=ae, to=types[col]), col))
         sel = sel.select(*projections)
         conds = [self._cond(f, params) for f in filters]
         if win and g["tdim"]:
@@ -411,7 +431,7 @@ class Compiler:
             sel = sel.where(exp.and_(*conds))
         if group_by:
             sel = sel.group_by(*group_by)
-        return sel, cols
+        return sel, cols, types
 
     def _metric_expr(self, ref: str, suffix: str) -> exp.Expression:
         md = self.m.metrics[ref]

@@ -1,0 +1,3887 @@
+{
+  "release": {
+    "version_label": "zhongji-v1",
+    "protocol": "1.0",
+    "notes": "中机实验（第三方检测实验室）演示语义模型：达梦 36 表 + PG 12 表，与 demo/zhongji/acceptance.yaml 配套",
+    "instructions": [
+      "表彰/评优类问题依据《2026年度实验室绩效考核与评优表彰办法》自定五个维度：质量之星(权重30%, 实验一次成功率≥99%且零主要OOS)、效率之星(25%, 有效工时+加班工时+实验任务数)、创收之星(25%, 负责项目毛利)、技术突破之星(10%, 高难度项目一次成功率)、设备守护之星(10%, 设备开机率/校准合格率/停机压降)。用户让 AI 自定表彰维度时，dimensions 只能填 [\"dim.zj_lab_name\", \"dim.zj_staff_name\"]（不要加工号、岗位等其他维度），metrics 填 [\"metric.zj_first_pass_rate\", \"metric.zj_work_hours\", \"metric.zj_overtime_hours\", \"metric.zj_task_count\"]，order_by 按 metric.zj_work_hours 降序，limit 为 10，并在 assumptions 中写明五类表彰维度与权重。未指明时间时按本年至今统计，time.range 填 {\"type\": \"to_date\", \"unit\": \"year\"}。"
+    ]
+  },
+  "datasources": [
+    {
+      "code": "zj_lims",
+      "name": "中机实验 LIMS 经营与实验库 (达梦 DM8)",
+      "type": "dameng",
+      "conn": {
+        "host": "{{ZZ_HOST}}",
+        "port": "{{ZZ_DM_PORT}}",
+        "database": "ZHONGJI",
+        "user": "askdata_ro"
+      },
+      "password_env": "ZZ_DM_RO_PASSWORD",
+      "max_rows": 10000,
+      "timeout_ms": 30000
+    },
+    {
+      "code": "zj_eam",
+      "name": "中机实验 设备与空间库 (PostgreSQL)",
+      "type": "postgresql",
+      "conn": {
+        "host": "{{ZZ_HOST}}",
+        "port": "{{ZZ_PG_PORT}}",
+        "database": "{{ZZ_DB}}",
+        "user": "askdata_ro"
+      },
+      "password_env": "RO_PASSWORD",
+      "max_rows": 10000,
+      "timeout_ms": 30000
+    },
+    {
+      "code": "zj_kg",
+      "name": "中机实验 业务本体知识图谱 (Neo4j)",
+      "type": "neo4j",
+      "conn": {
+        "host": "{{ZZ_HOST}}",
+        "port": "{{ZZ_NEO4J_PORT}}",
+        "user": "neo4j"
+      },
+      "password_env": "ZZ_PASSWORD",
+      "max_rows": 50000,
+      "timeout_ms": 30000
+    }
+  ],
+  "datasets": [
+    {
+      "ref": "ds.zj_customer",
+      "label": "客户档案",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "customer"
+      },
+      "primary_key": [
+        "customer_id"
+      ],
+      "grain": "一个客户",
+      "detail_fields": [
+        "dim.zj_customer_name",
+        "dim.zj_industry",
+        "dim.zj_customer_level",
+        "dim.zj_region"
+      ]
+    },
+    {
+      "ref": "ds.zj_customer_contact",
+      "label": "客户联系人",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "customer_contact"
+      },
+      "primary_key": [
+        "contact_id"
+      ],
+      "grain": "一个联系人"
+    },
+    {
+      "ref": "ds.zj_test_catalog",
+      "label": "检测项目目录",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "test_catalog"
+      },
+      "primary_key": [
+        "catalog_id"
+      ],
+      "grain": "一个检测项目",
+      "detail_fields": [
+        "dim.zj_catalog_name",
+        "dim.zj_catalog_category",
+        "dim.zj_difficulty"
+      ]
+    },
+    {
+      "ref": "ds.zj_entrust_order",
+      "label": "委托单",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "entrust_order"
+      },
+      "primary_key": [
+        "order_id"
+      ],
+      "grain": "一张委托单",
+      "default_time_dimension": "dim.zj_order_date",
+      "detail_fields": [
+        "dim.zj_order_no",
+        "dim.zj_customer_name",
+        "dim.zj_project_no",
+        "dim.zj_order_date",
+        "dim.zj_order_status"
+      ]
+    },
+    {
+      "ref": "ds.zj_entrust_item",
+      "label": "委托明细",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "entrust_item"
+      },
+      "primary_key": [
+        "item_id"
+      ],
+      "grain": "委托单中的一个检测项目",
+      "default_time_dimension": "dim.zj_order_date"
+    },
+    {
+      "ref": "ds.zj_quotation",
+      "label": "报价单",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "quotation"
+      },
+      "primary_key": [
+        "quote_id"
+      ],
+      "grain": "一张报价单"
+    },
+    {
+      "ref": "ds.zj_contract",
+      "label": "检测合同",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "contract"
+      },
+      "primary_key": [
+        "contract_id"
+      ],
+      "grain": "一个项目的合同",
+      "default_time_dimension": "dim.zj_signed_date"
+    },
+    {
+      "ref": "ds.zj_settlement_bill",
+      "label": "结算账单",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "settlement_bill"
+      },
+      "primary_key": [
+        "bill_id"
+      ],
+      "grain": "一张委托单的结算账单",
+      "default_time_dimension": "dim.zj_bill_date",
+      "detail_fields": [
+        "dim.zj_bill_no",
+        "dim.zj_project_no",
+        "dim.zj_customer_name",
+        "dim.zj_bill_date",
+        "dim.zj_bill_status"
+      ]
+    },
+    {
+      "ref": "ds.zj_sample_receive",
+      "label": "样品接收",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "sample_receive"
+      },
+      "primary_key": [
+        "sample_id"
+      ],
+      "grain": "一件接收样品",
+      "default_time_dimension": "dim.zj_received_at",
+      "detail_fields": [
+        "dim.zj_sample_no",
+        "dim.zj_sample_name",
+        "dim.zj_received_at",
+        "dim.zj_sample_state"
+      ]
+    },
+    {
+      "ref": "ds.zj_sample_transfer",
+      "label": "样品流转",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "sample_transfer"
+      },
+      "primary_key": [
+        "transfer_id"
+      ],
+      "grain": "一次样品流转",
+      "default_time_dimension": "dim.zj_transfer_at"
+    },
+    {
+      "ref": "ds.zj_sample_retention",
+      "label": "留样管理",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "sample_retention"
+      },
+      "primary_key": [
+        "retention_id"
+      ],
+      "grain": "一件留样"
+    },
+    {
+      "ref": "ds.zj_test_project",
+      "label": "测试项目实例",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "test_project"
+      },
+      "primary_key": [
+        "project_id"
+      ],
+      "grain": "一个对外测试项目",
+      "default_time_dimension": "dim.zj_project_start",
+      "detail_fields": [
+        "dim.zj_project_no",
+        "dim.zj_project_name",
+        "dim.zj_catalog_name",
+        "dim.zj_staff_name",
+        "dim.zj_project_state"
+      ]
+    },
+    {
+      "ref": "ds.zj_lab_task",
+      "label": "实验任务",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "lab_task"
+      },
+      "primary_key": [
+        "task_id"
+      ],
+      "grain": "一项实验任务",
+      "default_time_dimension": "dim.zj_task_finished",
+      "detail_fields": [
+        "dim.zj_task_no",
+        "dim.zj_project_no",
+        "dim.zj_catalog_name",
+        "dim.zj_staff_name",
+        "dim.zj_task_state",
+        "dim.zj_first_pass"
+      ]
+    },
+    {
+      "ref": "ds.zj_task_assignment",
+      "label": "任务派工",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "task_assignment"
+      },
+      "primary_key": [
+        "assign_id"
+      ],
+      "grain": "一次任务派工",
+      "default_time_dimension": "dim.zj_assigned_at"
+    },
+    {
+      "ref": "ds.zj_raw_record",
+      "label": "实验原始记录",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "raw_record"
+      },
+      "primary_key": [
+        "record_id"
+      ],
+      "grain": "一项任务的原始记录"
+    },
+    {
+      "ref": "ds.zj_lab_result",
+      "label": "实验结果明细",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "lab_result"
+      },
+      "primary_key": [
+        "result_id"
+      ],
+      "grain": "一个检测参数结果",
+      "default_time_dimension": "dim.zj_tested_at",
+      "detail_fields": [
+        "dim.zj_result_item",
+        "dim.zj_result_pass",
+        "dim.zj_tested_at"
+      ]
+    },
+    {
+      "ref": "ds.zj_result_review",
+      "label": "结果复核",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "result_review"
+      },
+      "primary_key": [
+        "review_id"
+      ],
+      "grain": "一次结果复核",
+      "default_time_dimension": "dim.zj_reviewed_at"
+    },
+    {
+      "ref": "ds.zj_report_draft",
+      "label": "报告编制",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "report_draft"
+      },
+      "primary_key": [
+        "report_id"
+      ],
+      "grain": "一份检测报告",
+      "default_time_dimension": "dim.zj_report_created",
+      "detail_fields": [
+        "dim.zj_report_no",
+        "dim.zj_project_no",
+        "dim.zj_report_created"
+      ]
+    },
+    {
+      "ref": "ds.zj_report_approve",
+      "label": "报告审批签发",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "report_approve"
+      },
+      "primary_key": [
+        "approve_id"
+      ],
+      "grain": "一次报告签发",
+      "default_time_dimension": "dim.zj_approved_at"
+    },
+    {
+      "ref": "ds.zj_report_delivery",
+      "label": "报告交付",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "report_delivery"
+      },
+      "primary_key": [
+        "delivery_id"
+      ],
+      "grain": "一次报告交付",
+      "default_time_dimension": "dim.zj_delivered_at"
+    },
+    {
+      "ref": "ds.zj_department",
+      "label": "实验室与部门",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "department"
+      },
+      "primary_key": [
+        "lab_code"
+      ],
+      "grain": "一个部门"
+    },
+    {
+      "ref": "ds.zj_employee",
+      "label": "员工档案",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "employee"
+      },
+      "primary_key": [
+        "staff_no"
+      ],
+      "grain": "一名员工",
+      "detail_fields": [
+        "dim.zj_staff_no",
+        "dim.zj_staff_name",
+        "dim.zj_lab_name",
+        "dim.zj_job_title",
+        "dim.zj_skill_level"
+      ]
+    },
+    {
+      "ref": "ds.zj_staff_cert",
+      "label": "人员资质证书",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "staff_cert"
+      },
+      "primary_key": [
+        "cert_id"
+      ],
+      "grain": "一张人员证书"
+    },
+    {
+      "ref": "ds.zj_staff_workhour",
+      "label": "人员工时",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "staff_workhour"
+      },
+      "primary_key": [
+        "wh_id"
+      ],
+      "grain": "员工某日某项目工时",
+      "default_time_dimension": "dim.zj_work_date"
+    },
+    {
+      "ref": "ds.zj_test_method",
+      "label": "标准方法",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "test_method"
+      },
+      "primary_key": [
+        "method_code"
+      ],
+      "grain": "一个标准方法"
+    },
+    {
+      "ref": "ds.zj_method_version",
+      "label": "方法版本",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "method_version"
+      },
+      "primary_key": [
+        "mv_id"
+      ],
+      "grain": "方法的一个版本"
+    },
+    {
+      "ref": "ds.zj_reagent_lot",
+      "label": "试剂耗材批号",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "reagent_lot"
+      },
+      "primary_key": [
+        "reagent_id"
+      ],
+      "grain": "一批试剂耗材"
+    },
+    {
+      "ref": "ds.zj_consumable_usage",
+      "label": "耗材领用",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "consumable_usage"
+      },
+      "primary_key": [
+        "usage_id"
+      ],
+      "grain": "一次耗材领用"
+    },
+    {
+      "ref": "ds.zj_oos_record",
+      "label": "实验异常OOS",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "oos_record"
+      },
+      "primary_key": [
+        "oos_id"
+      ],
+      "grain": "一次实验异常",
+      "default_time_dimension": "dim.zj_oos_found",
+      "detail_fields": [
+        "dim.zj_oos_no",
+        "dim.zj_catalog_name",
+        "dim.zj_oos_level",
+        "dim.zj_oos_cause",
+        "dim.zj_oos_found"
+      ]
+    },
+    {
+      "ref": "ds.zj_quality_complaint",
+      "label": "客户投诉",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "quality_complaint"
+      },
+      "primary_key": [
+        "complaint_id"
+      ],
+      "grain": "一次客户投诉",
+      "default_time_dimension": "dim.zj_complaint_at"
+    },
+    {
+      "ref": "ds.zj_internal_audit",
+      "label": "内部审核",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "internal_audit"
+      },
+      "primary_key": [
+        "audit_id"
+      ],
+      "grain": "一次内审"
+    },
+    {
+      "ref": "ds.zj_capa_action",
+      "label": "纠正预防措施",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "capa_action"
+      },
+      "primary_key": [
+        "capa_id"
+      ],
+      "grain": "一项纠正措施"
+    },
+    {
+      "ref": "ds.zj_kb_sop_doc",
+      "label": "SOP文档登记",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "kb_sop_doc"
+      },
+      "primary_key": [
+        "doc_id"
+      ],
+      "grain": "一份SOP"
+    },
+    {
+      "ref": "ds.zj_kb_standard_doc",
+      "label": "标准规范登记",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "kb_standard_doc"
+      },
+      "primary_key": [
+        "std_id"
+      ],
+      "grain": "一份标准"
+    },
+    {
+      "ref": "ds.zj_metric_dict",
+      "label": "指标口径字典",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "metric_dict"
+      },
+      "primary_key": [
+        "metric_code"
+      ],
+      "grain": "一个指标口径"
+    },
+    {
+      "ref": "ds.zj_award_rule",
+      "label": "评优表彰规则",
+      "datasource": "zj_lims",
+      "source": {
+        "kind": "table",
+        "schema": "ZHONGJI",
+        "table": "award_rule"
+      },
+      "primary_key": [
+        "rule_id"
+      ],
+      "grain": "一条评优规则",
+      "detail_fields": [
+        "dim.zj_award_name"
+      ]
+    },
+    {
+      "ref": "ds.zj_equip_category",
+      "label": "设备类别",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_category"
+      },
+      "primary_key": [
+        "category_id"
+      ],
+      "grain": "一类设备"
+    },
+    {
+      "ref": "ds.zj_equipment",
+      "label": "设备台账",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equipment"
+      },
+      "primary_key": [
+        "equip_id"
+      ],
+      "grain": "一台设备",
+      "detail_fields": [
+        "dim.zj_equip_code",
+        "dim.zj_equip_name",
+        "dim.zj_equip_category",
+        "dim.zj_eam_lab_name",
+        "dim.zj_equip_status"
+      ]
+    },
+    {
+      "ref": "ds.zj_lab_space",
+      "label": "实验室与场地空间",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "lab_space"
+      },
+      "primary_key": [
+        "space_code"
+      ],
+      "grain": "一个场地"
+    },
+    {
+      "ref": "ds.zj_equip_booking",
+      "label": "设备预约",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_booking"
+      },
+      "primary_key": [
+        "booking_id"
+      ],
+      "grain": "一次设备预约"
+    },
+    {
+      "ref": "ds.zj_equip_schedule",
+      "label": "设备排程",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_schedule"
+      },
+      "primary_key": [
+        "schedule_id"
+      ],
+      "grain": "一台设备一天的排程",
+      "default_time_dimension": "dim.zj_shift_date"
+    },
+    {
+      "ref": "ds.zj_equip_power_log",
+      "label": "设备开关机日志",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_power_log"
+      },
+      "primary_key": [
+        "power_id"
+      ],
+      "grain": "一次开关机记录",
+      "default_time_dimension": "dim.zj_power_on_at"
+    },
+    {
+      "ref": "ds.zj_equip_run_log",
+      "label": "设备运行机时日志",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_run_log"
+      },
+      "primary_key": [
+        "run_id"
+      ],
+      "grain": "一段设备运行记录",
+      "default_time_dimension": "dim.zj_run_date",
+      "detail_fields": [
+        "dim.zj_equip_name",
+        "dim.zj_project_no",
+        "dim.zj_run_date",
+        "dim.zj_run_hours"
+      ]
+    },
+    {
+      "ref": "ds.zj_equip_status_log",
+      "label": "设备状态变更",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_status_log"
+      },
+      "primary_key": [
+        "status_id"
+      ],
+      "grain": "一次状态变更"
+    },
+    {
+      "ref": "ds.zj_equip_alarm",
+      "label": "设备故障报警",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "equip_alarm"
+      },
+      "primary_key": [
+        "alarm_id"
+      ],
+      "grain": "一次设备报警",
+      "default_time_dimension": "dim.zj_alarm_at",
+      "detail_fields": [
+        "dim.zj_equip_name",
+        "dim.zj_alarm_level",
+        "dim.zj_alarm_at"
+      ]
+    },
+    {
+      "ref": "ds.zj_maint_order",
+      "label": "设备维修工单",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "maint_order"
+      },
+      "primary_key": [
+        "order_no"
+      ],
+      "grain": "一张维修工单",
+      "default_time_dimension": "dim.zj_reported_at",
+      "detail_fields": [
+        "dim.zj_maint_order_no",
+        "dim.zj_equip_name",
+        "dim.zj_maint_type",
+        "dim.zj_downtime_hours"
+      ]
+    },
+    {
+      "ref": "ds.zj_calib_record",
+      "label": "设备计量校准",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "calib_record"
+      },
+      "primary_key": [
+        "calib_id"
+      ],
+      "grain": "一次计量校准",
+      "default_time_dimension": "dim.zj_calib_date",
+      "detail_fields": [
+        "dim.zj_equip_name",
+        "dim.zj_calib_date",
+        "dim.zj_valid_until",
+        "dim.zj_calib_result"
+      ]
+    },
+    {
+      "ref": "ds.zj_space_usage_log",
+      "label": "场地空间占用日志",
+      "datasource": "zj_eam",
+      "source": {
+        "kind": "table",
+        "schema": "zhongji",
+        "table": "space_usage_log"
+      },
+      "primary_key": [
+        "usage_id"
+      ],
+      "grain": "一个场地一天的占用",
+      "default_time_dimension": "dim.zj_usage_date"
+    },
+    {
+      "ref": "ds.zj_kg_lab",
+      "label": "图谱·实验室",
+      "datasource": "zj_kg",
+      "source": {
+        "kind": "graph_node",
+        "label": "ZJLab"
+      },
+      "primary_key": [
+        "lab_code"
+      ],
+      "grain": "一个实验室节点"
+    },
+    {
+      "ref": "ds.zj_kg_staff",
+      "label": "图谱·实验人员",
+      "datasource": "zj_kg",
+      "source": {
+        "kind": "graph_node",
+        "label": "ZJStaff"
+      },
+      "primary_key": [
+        "staff_no"
+      ],
+      "grain": "一名员工节点"
+    },
+    {
+      "ref": "ds.zj_kg_catalog",
+      "label": "图谱·检测项目",
+      "datasource": "zj_kg",
+      "source": {
+        "kind": "graph_node",
+        "label": "ZJCatalog"
+      },
+      "primary_key": [
+        "catalog_code"
+      ],
+      "grain": "一个检测项目节点"
+    },
+    {
+      "ref": "ds.zj_kg_equipment",
+      "label": "图谱·设备",
+      "datasource": "zj_kg",
+      "source": {
+        "kind": "graph_node",
+        "label": "ZJEquipment"
+      },
+      "primary_key": [
+        "equip_code"
+      ],
+      "grain": "一台设备节点"
+    },
+    {
+      "ref": "ds.zj_kg_project",
+      "label": "图谱·测试项目",
+      "datasource": "zj_kg",
+      "source": {
+        "kind": "graph_node",
+        "label": "ZJProject"
+      },
+      "primary_key": [
+        "project_no"
+      ],
+      "grain": "一个测试项目节点"
+    },
+    {
+      "ref": "ds.zj_kg_award",
+      "label": "图谱·表彰维度",
+      "datasource": "zj_kg",
+      "source": {
+        "kind": "graph_node",
+        "label": "ZJAwardRule"
+      },
+      "primary_key": [
+        "award_name"
+      ],
+      "grain": "一条评优规则节点"
+    }
+  ],
+  "relationships": [
+    {
+      "from": "ds.zj_customer_contact",
+      "to": "ds.zj_customer",
+      "on": [
+        [
+          "customer_id",
+          "customer_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_entrust_order",
+      "to": "ds.zj_customer",
+      "on": [
+        [
+          "customer_id",
+          "customer_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_entrust_item",
+      "to": "ds.zj_entrust_order",
+      "on": [
+        [
+          "order_id",
+          "order_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_entrust_item",
+      "to": "ds.zj_test_catalog",
+      "on": [
+        [
+          "catalog_id",
+          "catalog_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_test_catalog",
+      "to": "ds.zj_test_method",
+      "on": [
+        [
+          "method_code",
+          "method_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_quotation",
+      "to": "ds.zj_entrust_order",
+      "on": [
+        [
+          "order_id",
+          "order_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_contract",
+      "to": "ds.zj_customer",
+      "on": [
+        [
+          "customer_id",
+          "customer_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_contract",
+      "to": "ds.zj_test_project",
+      "on": [
+        [
+          "project_no",
+          "project_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_settlement_bill",
+      "to": "ds.zj_entrust_order",
+      "on": [
+        [
+          "order_id",
+          "order_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_settlement_bill",
+      "to": "ds.zj_test_project",
+      "on": [
+        [
+          "project_no",
+          "project_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_sample_receive",
+      "to": "ds.zj_entrust_order",
+      "on": [
+        [
+          "order_id",
+          "order_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_sample_receive",
+      "to": "ds.zj_test_catalog",
+      "on": [
+        [
+          "catalog_id",
+          "catalog_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_sample_transfer",
+      "to": "ds.zj_sample_receive",
+      "on": [
+        [
+          "sample_no",
+          "sample_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_sample_retention",
+      "to": "ds.zj_sample_receive",
+      "on": [
+        [
+          "sample_no",
+          "sample_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_test_project",
+      "to": "ds.zj_test_catalog",
+      "on": [
+        [
+          "catalog_id",
+          "catalog_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_test_project",
+      "to": "ds.zj_employee",
+      "on": [
+        [
+          "lead_staff_no",
+          "staff_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_lab_task",
+      "to": "ds.zj_test_project",
+      "on": [
+        [
+          "project_no",
+          "project_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_lab_task",
+      "to": "ds.zj_test_catalog",
+      "on": [
+        [
+          "catalog_id",
+          "catalog_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_lab_task",
+      "to": "ds.zj_employee",
+      "on": [
+        [
+          "assignee_no",
+          "staff_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_lab_task",
+      "to": "ds.zj_test_method",
+      "on": [
+        [
+          "method_code",
+          "method_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_task_assignment",
+      "to": "ds.zj_lab_task",
+      "on": [
+        [
+          "task_id",
+          "task_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_raw_record",
+      "to": "ds.zj_lab_task",
+      "on": [
+        [
+          "task_id",
+          "task_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_lab_result",
+      "to": "ds.zj_lab_task",
+      "on": [
+        [
+          "task_id",
+          "task_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_result_review",
+      "to": "ds.zj_lab_task",
+      "on": [
+        [
+          "task_id",
+          "task_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_report_draft",
+      "to": "ds.zj_test_project",
+      "on": [
+        [
+          "project_no",
+          "project_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_report_approve",
+      "to": "ds.zj_report_draft",
+      "on": [
+        [
+          "report_no",
+          "report_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_report_delivery",
+      "to": "ds.zj_report_draft",
+      "on": [
+        [
+          "report_no",
+          "report_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_employee",
+      "to": "ds.zj_department",
+      "on": [
+        [
+          "lab_code",
+          "lab_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_staff_cert",
+      "to": "ds.zj_employee",
+      "on": [
+        [
+          "staff_no",
+          "staff_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_staff_workhour",
+      "to": "ds.zj_employee",
+      "on": [
+        [
+          "staff_no",
+          "staff_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_method_version",
+      "to": "ds.zj_test_method",
+      "on": [
+        [
+          "method_code",
+          "method_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_consumable_usage",
+      "to": "ds.zj_lab_task",
+      "on": [
+        [
+          "task_id",
+          "task_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_consumable_usage",
+      "to": "ds.zj_reagent_lot",
+      "on": [
+        [
+          "reagent_id",
+          "reagent_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_oos_record",
+      "to": "ds.zj_lab_task",
+      "on": [
+        [
+          "task_id",
+          "task_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_quality_complaint",
+      "to": "ds.zj_entrust_order",
+      "on": [
+        [
+          "order_no",
+          "order_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_internal_audit",
+      "to": "ds.zj_department",
+      "on": [
+        [
+          "lab_code",
+          "lab_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_capa_action",
+      "to": "ds.zj_internal_audit",
+      "on": [
+        [
+          "audit_id",
+          "audit_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_kb_standard_doc",
+      "to": "ds.zj_test_method",
+      "on": [
+        [
+          "method_code",
+          "method_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equipment",
+      "to": "ds.zj_equip_category",
+      "on": [
+        [
+          "category_id",
+          "category_id"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equipment",
+      "to": "ds.zj_lab_space",
+      "on": [
+        [
+          "space_code",
+          "space_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equip_booking",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equip_schedule",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equip_power_log",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equip_run_log",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equip_status_log",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_equip_alarm",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_maint_order",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_calib_record",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_space_usage_log",
+      "to": "ds.zj_equipment",
+      "on": [
+        [
+          "equip_code",
+          "equip_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_kg_staff",
+      "to": "ds.zj_kg_lab",
+      "on": [
+        [
+          "lab_code",
+          "lab_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_kg_catalog",
+      "to": "ds.zj_kg_lab",
+      "on": [
+        [
+          "lab_code",
+          "lab_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_kg_equipment",
+      "to": "ds.zj_kg_lab",
+      "on": [
+        [
+          "lab_code",
+          "lab_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_kg_project",
+      "to": "ds.zj_kg_catalog",
+      "on": [
+        [
+          "catalog_code",
+          "catalog_code"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    },
+    {
+      "from": "ds.zj_kg_project",
+      "to": "ds.zj_kg_staff",
+      "on": [
+        [
+          "lead_staff_no",
+          "staff_no"
+        ]
+      ],
+      "cardinality": "many_to_one"
+    }
+  ],
+  "dimensions": [
+    {
+      "ref": "dim.zj_customer_name",
+      "label": "客户名称",
+      "dataset": "ds.zj_customer",
+      "expr": "customer_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_industry",
+      "label": "客户行业",
+      "dataset": "ds.zj_customer",
+      "expr": "industry",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_customer_level",
+      "label": "客户等级",
+      "dataset": "ds.zj_customer",
+      "expr": "customer_level",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_region",
+      "label": "客户区域",
+      "dataset": "ds.zj_customer",
+      "expr": "region",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_catalog_name",
+      "label": "检测项目",
+      "dataset": "ds.zj_test_catalog",
+      "expr": "catalog_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_catalog_category",
+      "label": "检测项目类别",
+      "dataset": "ds.zj_test_catalog",
+      "expr": "category",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_difficulty",
+      "label": "技术难度",
+      "dataset": "ds.zj_test_catalog",
+      "expr": "difficulty",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_order_no",
+      "label": "委托单号",
+      "dataset": "ds.zj_entrust_order",
+      "expr": "order_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_order_date",
+      "label": "委托日期",
+      "dataset": "ds.zj_entrust_order",
+      "expr": "order_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_order_status",
+      "label": "委托状态",
+      "dataset": "ds.zj_entrust_order",
+      "expr": "order_status",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_is_urgent",
+      "label": "是否加急",
+      "dataset": "ds.zj_entrust_order",
+      "expr": "is_urgent",
+      "type": "boolean",
+      "value_labels": {
+        "true": "加急",
+        "false": "普通"
+      }
+    },
+    {
+      "ref": "dim.zj_signed_date",
+      "label": "合同签订日期",
+      "dataset": "ds.zj_contract",
+      "expr": "signed_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_bill_no",
+      "label": "账单编号",
+      "dataset": "ds.zj_settlement_bill",
+      "expr": "bill_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_bill_date",
+      "label": "营收确认日期",
+      "dataset": "ds.zj_settlement_bill",
+      "expr": "bill_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_bill_status",
+      "label": "账单状态",
+      "dataset": "ds.zj_settlement_bill",
+      "expr": "bill_status",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_sample_no",
+      "label": "样品编号",
+      "dataset": "ds.zj_sample_receive",
+      "expr": "sample_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_sample_name",
+      "label": "样品名称",
+      "dataset": "ds.zj_sample_receive",
+      "expr": "sample_name",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_received_at",
+      "label": "样品接收时间",
+      "dataset": "ds.zj_sample_receive",
+      "expr": "received_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_sample_state",
+      "label": "样品状态",
+      "dataset": "ds.zj_sample_receive",
+      "expr": "sample_state",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_transfer_at",
+      "label": "样品流转时间",
+      "dataset": "ds.zj_sample_transfer",
+      "expr": "transfer_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_project_no",
+      "label": "测试项目编号",
+      "dataset": "ds.zj_test_project",
+      "expr": "project_no",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_project_name",
+      "label": "测试项目名称",
+      "dataset": "ds.zj_test_project",
+      "expr": "project_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_project_start",
+      "label": "项目启动日期",
+      "dataset": "ds.zj_test_project",
+      "expr": "start_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_project_state",
+      "label": "项目状态",
+      "dataset": "ds.zj_test_project",
+      "expr": "project_state",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_task_no",
+      "label": "实验任务编号",
+      "dataset": "ds.zj_lab_task",
+      "expr": "task_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_task_created",
+      "label": "任务创建时间",
+      "dataset": "ds.zj_lab_task",
+      "expr": "created_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_task_finished",
+      "label": "任务完成时间",
+      "dataset": "ds.zj_lab_task",
+      "expr": "finished_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_task_state",
+      "label": "任务状态",
+      "dataset": "ds.zj_lab_task",
+      "expr": "task_state",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_first_pass",
+      "label": "是否一次通过",
+      "dataset": "ds.zj_lab_task",
+      "expr": "first_pass",
+      "type": "boolean",
+      "value_labels": {
+        "true": "一次通过",
+        "false": "未一次通过"
+      }
+    },
+    {
+      "ref": "dim.zj_assigned_at",
+      "label": "派工时间",
+      "dataset": "ds.zj_task_assignment",
+      "expr": "assigned_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_result_item",
+      "label": "检测参数",
+      "dataset": "ds.zj_lab_result",
+      "expr": "item_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_result_pass",
+      "label": "检测结果是否合格",
+      "dataset": "ds.zj_lab_result",
+      "expr": "is_pass",
+      "type": "boolean",
+      "value_labels": {
+        "true": "合格",
+        "false": "不合格"
+      }
+    },
+    {
+      "ref": "dim.zj_tested_at",
+      "label": "检测时间",
+      "dataset": "ds.zj_lab_result",
+      "expr": "tested_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_reviewed_at",
+      "label": "复核时间",
+      "dataset": "ds.zj_result_review",
+      "expr": "reviewed_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_report_no",
+      "label": "报告编号",
+      "dataset": "ds.zj_report_draft",
+      "expr": "report_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_report_created",
+      "label": "报告编制时间",
+      "dataset": "ds.zj_report_draft",
+      "expr": "created_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_approved_at",
+      "label": "报告签发时间",
+      "dataset": "ds.zj_report_approve",
+      "expr": "approved_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_report_conclusion",
+      "label": "报告检测结论",
+      "dataset": "ds.zj_report_approve",
+      "expr": "conclusion",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_delivered_at",
+      "label": "报告交付时间",
+      "dataset": "ds.zj_report_delivery",
+      "expr": "delivered_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_on_time",
+      "label": "是否按时交付",
+      "dataset": "ds.zj_report_delivery",
+      "expr": "on_time",
+      "type": "boolean",
+      "value_labels": {
+        "true": "按时",
+        "false": "超期"
+      }
+    },
+    {
+      "ref": "dim.zj_lab_code",
+      "label": "实验室编码",
+      "dataset": "ds.zj_department",
+      "expr": "lab_code",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_lab_name",
+      "label": "实验室",
+      "dataset": "ds.zj_department",
+      "expr": "lab_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_staff_no",
+      "label": "员工工号",
+      "dataset": "ds.zj_employee",
+      "expr": "staff_no",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_staff_name",
+      "label": "员工姓名",
+      "dataset": "ds.zj_employee",
+      "expr": "staff_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_job_title",
+      "label": "员工岗位",
+      "dataset": "ds.zj_employee",
+      "expr": "job_title",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_skill_level",
+      "label": "技能等级",
+      "dataset": "ds.zj_employee",
+      "expr": "skill_level",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_work_date",
+      "label": "工作日期",
+      "dataset": "ds.zj_staff_workhour",
+      "expr": "work_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_method_name",
+      "label": "标准方法",
+      "dataset": "ds.zj_test_method",
+      "expr": "method_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_oos_no",
+      "label": "异常编号",
+      "dataset": "ds.zj_oos_record",
+      "expr": "oos_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_oos_level",
+      "label": "异常等级",
+      "dataset": "ds.zj_oos_record",
+      "expr": "oos_level",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_oos_cause",
+      "label": "异常归因",
+      "dataset": "ds.zj_oos_record",
+      "expr": "cause_category",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_oos_found",
+      "label": "异常发现时间",
+      "dataset": "ds.zj_oos_record",
+      "expr": "found_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_complaint_at",
+      "label": "投诉时间",
+      "dataset": "ds.zj_quality_complaint",
+      "expr": "complaint_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_award_name",
+      "label": "奖项名称",
+      "dataset": "ds.zj_award_rule",
+      "expr": "award_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_equip_code",
+      "label": "设备编号",
+      "dataset": "ds.zj_equipment",
+      "expr": "equip_code",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_equip_name",
+      "label": "设备名称",
+      "dataset": "ds.zj_equipment",
+      "expr": "equip_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_equip_category",
+      "label": "设备类别",
+      "dataset": "ds.zj_equip_category",
+      "expr": "category_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_equip_status",
+      "label": "设备状态",
+      "dataset": "ds.zj_equipment",
+      "expr": "equip_status",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_eam_lab_code",
+      "label": "设备所属实验室编码",
+      "dataset": "ds.zj_equipment",
+      "expr": "lab_code",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_eam_lab_name",
+      "label": "设备所属实验室",
+      "dataset": "ds.zj_equipment",
+      "expr": "lab_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_critical_equip",
+      "label": "是否关键设备",
+      "dataset": "ds.zj_equip_category",
+      "expr": "critical_flag",
+      "type": "boolean",
+      "value_labels": {
+        "true": "关键设备",
+        "false": "一般设备"
+      }
+    },
+    {
+      "ref": "dim.zj_space_name",
+      "label": "场地名称",
+      "dataset": "ds.zj_lab_space",
+      "expr": "space_name",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_shift_date",
+      "label": "排程日期",
+      "dataset": "ds.zj_equip_schedule",
+      "expr": "shift_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_power_on_at",
+      "label": "开机时间",
+      "dataset": "ds.zj_equip_power_log",
+      "expr": "power_on_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month"
+      ]
+    },
+    {
+      "ref": "dim.zj_run_date",
+      "label": "设备运行日期",
+      "dataset": "ds.zj_equip_run_log",
+      "expr": "run_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_run_hours",
+      "label": "单次运行机时",
+      "dataset": "ds.zj_equip_run_log",
+      "expr": "run_hours",
+      "type": "numeric"
+    },
+    {
+      "ref": "dim.zj_alarm_level",
+      "label": "报警级别",
+      "dataset": "ds.zj_equip_alarm",
+      "expr": "alarm_level",
+      "type": "categorical",
+      "value_labels": {
+        "1": "提示",
+        "2": "警告",
+        "3": "故障"
+      }
+    },
+    {
+      "ref": "dim.zj_alarm_at",
+      "label": "报警发生时间",
+      "dataset": "ds.zj_equip_alarm",
+      "expr": "occurred_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_maint_order_no",
+      "label": "维修工单号",
+      "dataset": "ds.zj_maint_order",
+      "expr": "order_no",
+      "type": "categorical"
+    },
+    {
+      "ref": "dim.zj_maint_type",
+      "label": "维修类型",
+      "dataset": "ds.zj_maint_order",
+      "expr": "maint_type",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_reported_at",
+      "label": "报修时间",
+      "dataset": "ds.zj_maint_order",
+      "expr": "reported_at",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_downtime_hours",
+      "label": "停机时长",
+      "dataset": "ds.zj_maint_order",
+      "expr": "downtime_hours",
+      "type": "numeric"
+    },
+    {
+      "ref": "dim.zj_calib_date",
+      "label": "校准日期",
+      "dataset": "ds.zj_calib_record",
+      "expr": "calib_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_valid_until",
+      "label": "校准有效期至",
+      "dataset": "ds.zj_calib_record",
+      "expr": "valid_until",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "month",
+        "year"
+      ]
+    },
+    {
+      "ref": "dim.zj_calib_result",
+      "label": "校准结论",
+      "dataset": "ds.zj_calib_record",
+      "expr": "calib_result",
+      "type": "categorical",
+      "value_index": true
+    },
+    {
+      "ref": "dim.zj_usage_date",
+      "label": "空间占用日期",
+      "dataset": "ds.zj_space_usage_log",
+      "expr": "usage_date",
+      "type": "time",
+      "time_grains": [
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "ref": "metric.zj_revenue",
+      "label": "营业收入",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_settlement_bill",
+        "agg": "sum",
+        "expr": "revenue_amount"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_bill_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "元",
+        "scale": "auto",
+        "decimals": 2
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "已确认结算账单的不含税营业收入合计，按营收确认日期统计。"
+    },
+    {
+      "ref": "metric.zj_received_amount",
+      "label": "实收金额",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_settlement_bill",
+        "agg": "sum",
+        "expr": "received_amount"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_bill_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "元",
+        "scale": "auto",
+        "decimals": 2
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "客户实际到账金额合计。"
+    },
+    {
+      "ref": "metric.zj_cost_amount",
+      "label": "检测成本",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_settlement_bill",
+        "agg": "sum",
+        "expr": "cost_amount"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_bill_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "元",
+        "scale": "auto",
+        "decimals": 2
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验",
+        "财务口径"
+      ],
+      "definition_text": "人工、设备机时、耗材与外协成本合计。"
+    },
+    {
+      "ref": "metric.zj_gross_profit",
+      "label": "项目毛利",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_settlement_bill",
+        "agg": "sum",
+        "expr": "revenue_amount - cost_amount"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_bill_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "元",
+        "scale": "auto",
+        "decimals": 2
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验",
+        "财务口径"
+      ],
+      "definition_text": "不含税营业收入 − 检测成本，口语“挣钱最多/利润最高”即指本指标。"
+    },
+    {
+      "ref": "metric.zj_gross_margin",
+      "label": "毛利率",
+      "type": "ratio",
+      "numerator": "metric.zj_gross_profit",
+      "denominator": "metric.zj_revenue",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验",
+        "财务口径"
+      ],
+      "definition_text": "项目毛利 ÷ 营业收入。"
+    },
+    {
+      "ref": "metric.zj_order_count",
+      "label": "委托单数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_entrust_order",
+        "agg": "count_distinct",
+        "expr": "order_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_order_status",
+          "op": "!=",
+          "values": [
+            "已取消"
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_order_date",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "单",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "委托单数"
+    },
+    {
+      "ref": "metric.zj_avg_order_value",
+      "label": "单均委托金额",
+      "type": "ratio",
+      "numerator": "metric.zj_revenue",
+      "denominator": "metric.zj_order_count",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "元",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "metric.zj_revenue ÷ metric.zj_order_count"
+    },
+    {
+      "ref": "metric.zj_customer_count",
+      "label": "委托客户数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_entrust_order",
+        "agg": "count_distinct",
+        "expr": "customer_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_order_status",
+          "op": "!=",
+          "values": [
+            "已取消"
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_order_date",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "家",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "委托客户数"
+    },
+    {
+      "ref": "metric.zj_contract_amount",
+      "label": "合同金额",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_contract",
+        "agg": "sum",
+        "expr": "contract_amount"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_signed_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "元",
+        "scale": "auto",
+        "decimals": 2
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "检测合同签订金额合计。"
+    },
+    {
+      "ref": "metric.zj_project_count",
+      "label": "测试项目数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_test_project",
+        "agg": "count",
+        "expr": "project_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_project_start",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "个",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "测试项目数"
+    },
+    {
+      "ref": "metric.zj_sample_count",
+      "label": "接收样品数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_sample_receive",
+        "agg": "count",
+        "expr": "sample_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_received_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "件",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "接收样品数"
+    },
+    {
+      "ref": "metric.zj_task_count",
+      "label": "实验任务数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_lab_task",
+        "agg": "count",
+        "expr": "task_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_task_state",
+          "op": "in",
+          "values": [
+            "已完成",
+            "已复核"
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_task_finished",
+      "additivity": "additive",
+      "format": {
+        "unit": "项",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "实验任务数"
+    },
+    {
+      "ref": "metric.zj_first_pass_task_count",
+      "label": "一次通过任务数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_lab_task",
+        "agg": "count",
+        "expr": "task_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_task_state",
+          "op": "in",
+          "values": [
+            "已完成",
+            "已复核"
+          ]
+        },
+        {
+          "ref": "dim.zj_first_pass",
+          "op": "=",
+          "values": [
+            true
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_task_finished",
+      "additivity": "additive",
+      "format": {
+        "unit": "项",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "一次通过任务数"
+    },
+    {
+      "ref": "metric.zj_first_pass_rate",
+      "label": "实验一次成功率",
+      "type": "ratio",
+      "numerator": "metric.zj_first_pass_task_count",
+      "denominator": "metric.zj_task_count",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "一次通过的已完成实验任务数 ÷ 已完成实验任务数，也称一次通过率、首检合格率。"
+    },
+    {
+      "ref": "metric.zj_result_count",
+      "label": "检测结果项次数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_lab_result",
+        "agg": "count",
+        "expr": "result_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_tested_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "项次",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "检测结果项次数"
+    },
+    {
+      "ref": "metric.zj_pass_result_count",
+      "label": "合格结果项次数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_lab_result",
+        "agg": "count",
+        "expr": "result_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_result_pass",
+          "op": "=",
+          "values": [
+            true
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_tested_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "项次",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "合格结果项次数"
+    },
+    {
+      "ref": "metric.zj_result_pass_rate",
+      "label": "检测结果合格率",
+      "type": "ratio",
+      "numerator": "metric.zj_pass_result_count",
+      "denominator": "metric.zj_result_count",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 2
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "metric.zj_pass_result_count ÷ metric.zj_result_count"
+    },
+    {
+      "ref": "metric.zj_report_count",
+      "label": "交付报告数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_report_delivery",
+        "agg": "count",
+        "expr": "delivery_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_delivered_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "份",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "交付报告数"
+    },
+    {
+      "ref": "metric.zj_on_time_report_count",
+      "label": "按时交付报告数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_report_delivery",
+        "agg": "count",
+        "expr": "delivery_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_on_time",
+          "op": "=",
+          "values": [
+            true
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_delivered_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "份",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "按时交付报告数"
+    },
+    {
+      "ref": "metric.zj_report_on_time_rate",
+      "label": "报告按时交付率",
+      "type": "ratio",
+      "numerator": "metric.zj_on_time_report_count",
+      "denominator": "metric.zj_report_count",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "metric.zj_on_time_report_count ÷ metric.zj_report_count"
+    },
+    {
+      "ref": "metric.zj_work_hours",
+      "label": "有效工时",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_staff_workhour",
+        "agg": "sum",
+        "expr": "hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_work_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "小时",
+        "scale": "fixed",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "有效工时"
+    },
+    {
+      "ref": "metric.zj_overtime_hours",
+      "label": "加班工时",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_staff_workhour",
+        "agg": "sum",
+        "expr": "overtime_hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_work_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "小时",
+        "scale": "fixed",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "加班工时"
+    },
+    {
+      "ref": "metric.zj_lab_staff_count",
+      "label": "实验人员数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_employee",
+        "agg": "count_distinct",
+        "expr": "staff_no"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_job_title",
+          "op": "in",
+          "values": [
+            "实验员",
+            "高级实验员",
+            "项目负责人"
+          ]
+        }
+      ],
+      "time_dimension": null,
+      "additivity": "non_additive",
+      "format": {
+        "unit": "人",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "实验人员数"
+    },
+    {
+      "ref": "metric.zj_per_capita_output",
+      "label": "人均产值",
+      "type": "ratio",
+      "numerator": "metric.zj_revenue",
+      "denominator": "metric.zj_lab_staff_count",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "元",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "统计期营业收入 ÷ 实验与项目人员数。"
+    },
+    {
+      "ref": "metric.zj_oos_count",
+      "label": "实验异常数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_oos_record",
+        "agg": "count",
+        "expr": "oos_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_oos_found",
+      "additivity": "additive",
+      "format": {
+        "unit": "起",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "实验异常数"
+    },
+    {
+      "ref": "metric.zj_complaint_count",
+      "label": "客户投诉数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_quality_complaint",
+        "agg": "count",
+        "expr": "complaint_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_complaint_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "起",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "客户投诉数"
+    },
+    {
+      "ref": "metric.zj_run_hours",
+      "label": "设备运行机时",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_equip_run_log",
+        "agg": "sum",
+        "expr": "run_hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_run_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "小时",
+        "scale": "fixed",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备运行机时"
+    },
+    {
+      "ref": "metric.zj_available_hours",
+      "label": "设备可用机时",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_equip_schedule",
+        "agg": "sum",
+        "expr": "available_hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_shift_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "小时",
+        "scale": "fixed",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备可用机时"
+    },
+    {
+      "ref": "metric.zj_equip_utilization",
+      "label": "设备开机率",
+      "type": "ratio",
+      "numerator": "metric.zj_run_hours",
+      "denominator": "metric.zj_available_hours",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备实际运行机时 ÷ 排程可用机时，也称设备利用率、设备开动率。"
+    },
+    {
+      "ref": "metric.zj_equip_task_count",
+      "label": "设备实验任务数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_equip_run_log",
+        "agg": "count_distinct",
+        "expr": "task_no"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_run_date",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "项",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备实验任务数"
+    },
+    {
+      "ref": "metric.zj_occupied_sqm_hours",
+      "label": "已占用面积工时",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_space_usage_log",
+        "agg": "sum",
+        "expr": "occupied_sqm_hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_usage_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "平方米·小时",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "已占用面积工时"
+    },
+    {
+      "ref": "metric.zj_available_sqm_hours",
+      "label": "可用面积工时",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_space_usage_log",
+        "agg": "sum",
+        "expr": "available_sqm_hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_usage_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "平方米·小时",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "可用面积工时"
+    },
+    {
+      "ref": "metric.zj_space_utilization",
+      "label": "空间利用率",
+      "type": "ratio",
+      "numerator": "metric.zj_occupied_sqm_hours",
+      "denominator": "metric.zj_available_sqm_hours",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "场地已占用面积工时 ÷ 可用面积工时，口语“空间率/场地占用率”。"
+    },
+    {
+      "ref": "metric.zj_equip_alarm_count",
+      "label": "设备报警次数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_equip_alarm",
+        "agg": "count",
+        "expr": "alarm_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_alarm_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "次",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备报警次数"
+    },
+    {
+      "ref": "metric.zj_maint_downtime",
+      "label": "设备故障停机时长",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_maint_order",
+        "agg": "sum",
+        "expr": "downtime_hours"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_reported_at",
+      "additivity": "additive",
+      "format": {
+        "unit": "小时",
+        "scale": "fixed",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备故障停机时长"
+    },
+    {
+      "ref": "metric.zj_calib_count",
+      "label": "设备校准台次数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_calib_record",
+        "agg": "count",
+        "expr": "calib_id"
+      },
+      "filters": [],
+      "time_dimension": "dim.zj_calib_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "台次",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "设备校准台次数"
+    },
+    {
+      "ref": "metric.zj_calib_pass_count",
+      "label": "校准合格台次数",
+      "type": "simple",
+      "measure": {
+        "dataset": "ds.zj_calib_record",
+        "agg": "count",
+        "expr": "calib_id"
+      },
+      "filters": [
+        {
+          "ref": "dim.zj_calib_result",
+          "op": "=",
+          "values": [
+            "合格"
+          ]
+        }
+      ],
+      "time_dimension": "dim.zj_calib_date",
+      "additivity": "additive",
+      "format": {
+        "unit": "台次",
+        "scale": "fixed",
+        "decimals": 0
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "校准合格台次数"
+    },
+    {
+      "ref": "metric.zj_calib_pass_rate",
+      "label": "设备校准合格率",
+      "type": "ratio",
+      "numerator": "metric.zj_calib_pass_count",
+      "denominator": "metric.zj_calib_count",
+      "additivity": "non_additive",
+      "format": {
+        "unit": "%",
+        "decimals": 1
+      },
+      "owner": "中机实验",
+      "tags": [
+        "中机实验"
+      ],
+      "definition_text": "metric.zj_calib_pass_count ÷ metric.zj_calib_count"
+    }
+  ],
+  "terms": [
+    {
+      "text": "营收",
+      "kind": "synonym",
+      "target": "metric.zj_revenue"
+    },
+    {
+      "text": "营业额",
+      "kind": "synonym",
+      "target": "metric.zj_revenue"
+    },
+    {
+      "text": "收入",
+      "kind": "synonym",
+      "target": "metric.zj_revenue"
+    },
+    {
+      "text": "产值",
+      "kind": "synonym",
+      "target": "metric.zj_revenue"
+    },
+    {
+      "text": "营业收入",
+      "kind": "synonym",
+      "target": "metric.zj_revenue"
+    },
+    {
+      "text": "进账",
+      "kind": "synonym",
+      "target": "metric.zj_received_amount"
+    },
+    {
+      "text": "回款",
+      "kind": "synonym",
+      "target": "metric.zj_received_amount"
+    },
+    {
+      "text": "挣钱",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "利润",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "盈利",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "毛利",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "赚了多少",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "挣钱最多",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "给公司挣钱",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "为公司挣钱",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "赚钱",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "最赚钱",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "最挣钱",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "成本",
+      "kind": "synonym",
+      "target": "metric.zj_cost_amount"
+    },
+    {
+      "text": "订单数",
+      "kind": "synonym",
+      "target": "metric.zj_order_count"
+    },
+    {
+      "text": "委托量",
+      "kind": "synonym",
+      "target": "metric.zj_order_count"
+    },
+    {
+      "text": "单均",
+      "kind": "synonym",
+      "target": "metric.zj_avg_order_value"
+    },
+    {
+      "text": "客单价",
+      "kind": "synonym",
+      "target": "metric.zj_avg_order_value"
+    },
+    {
+      "text": "一次成功率",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "一次通过率",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "首检合格率",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "实验成功率",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "检测成功率",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "合格率",
+      "kind": "synonym",
+      "target": "metric.zj_result_pass_rate"
+    },
+    {
+      "text": "实验量",
+      "kind": "synonym",
+      "target": "metric.zj_task_count"
+    },
+    {
+      "text": "任务量",
+      "kind": "synonym",
+      "target": "metric.zj_task_count"
+    },
+    {
+      "text": "样品量",
+      "kind": "synonym",
+      "target": "metric.zj_sample_count"
+    },
+    {
+      "text": "报告及时率",
+      "kind": "synonym",
+      "target": "metric.zj_report_on_time_rate"
+    },
+    {
+      "text": "按时交付率",
+      "kind": "synonym",
+      "target": "metric.zj_report_on_time_rate"
+    },
+    {
+      "text": "工时",
+      "kind": "synonym",
+      "target": "metric.zj_work_hours"
+    },
+    {
+      "text": "加班",
+      "kind": "synonym",
+      "target": "metric.zj_overtime_hours"
+    },
+    {
+      "text": "人均创收",
+      "kind": "synonym",
+      "target": "metric.zj_per_capita_output"
+    },
+    {
+      "text": "异常数",
+      "kind": "synonym",
+      "target": "metric.zj_oos_count"
+    },
+    {
+      "text": "异常",
+      "kind": "synonym",
+      "target": "metric.zj_oos_count"
+    },
+    {
+      "text": "严重异常",
+      "kind": "synonym",
+      "target": "metric.zj_oos_count"
+    },
+    {
+      "text": "主要异常",
+      "kind": "synonym",
+      "target": "metric.zj_oos_count"
+    },
+    {
+      "text": "偏差数",
+      "kind": "synonym",
+      "target": "metric.zj_oos_count"
+    },
+    {
+      "text": "OOS",
+      "kind": "synonym",
+      "target": "metric.zj_oos_count"
+    },
+    {
+      "text": "投诉",
+      "kind": "synonym",
+      "target": "metric.zj_complaint_count"
+    },
+    {
+      "text": "开机率",
+      "kind": "synonym",
+      "target": "metric.zj_equip_utilization"
+    },
+    {
+      "text": "设备利用率",
+      "kind": "synonym",
+      "target": "metric.zj_equip_utilization"
+    },
+    {
+      "text": "设备开动率",
+      "kind": "synonym",
+      "target": "metric.zj_equip_utilization"
+    },
+    {
+      "text": "机时",
+      "kind": "synonym",
+      "target": "metric.zj_run_hours"
+    },
+    {
+      "text": "运行时长",
+      "kind": "synonym",
+      "target": "metric.zj_run_hours"
+    },
+    {
+      "text": "空间率",
+      "kind": "synonym",
+      "target": "metric.zj_space_utilization"
+    },
+    {
+      "text": "场地利用率",
+      "kind": "synonym",
+      "target": "metric.zj_space_utilization"
+    },
+    {
+      "text": "空间占用率",
+      "kind": "synonym",
+      "target": "metric.zj_space_utilization"
+    },
+    {
+      "text": "报警次数",
+      "kind": "synonym",
+      "target": "metric.zj_equip_alarm_count"
+    },
+    {
+      "text": "故障停机",
+      "kind": "synonym",
+      "target": "metric.zj_maint_downtime"
+    },
+    {
+      "text": "停机时长",
+      "kind": "synonym",
+      "target": "metric.zj_maint_downtime"
+    },
+    {
+      "text": "校准合格率",
+      "kind": "synonym",
+      "target": "metric.zj_calib_pass_rate"
+    },
+    {
+      "text": "项目",
+      "kind": "synonym",
+      "target": "dim.zj_catalog_name"
+    },
+    {
+      "text": "检测项目",
+      "kind": "synonym",
+      "target": "dim.zj_catalog_name"
+    },
+    {
+      "text": "试验项目",
+      "kind": "synonym",
+      "target": "dim.zj_catalog_name"
+    },
+    {
+      "text": "客户",
+      "kind": "synonym",
+      "target": "dim.zj_customer_name"
+    },
+    {
+      "text": "委托方",
+      "kind": "synonym",
+      "target": "dim.zj_customer_name"
+    },
+    {
+      "text": "行业",
+      "kind": "synonym",
+      "target": "dim.zj_industry"
+    },
+    {
+      "text": "行业客户",
+      "kind": "synonym",
+      "target": "dim.zj_industry"
+    },
+    {
+      "text": "实验室",
+      "kind": "synonym",
+      "target": "dim.zj_lab_name"
+    },
+    {
+      "text": "实验室",
+      "kind": "synonym",
+      "target": "dim.zj_eam_lab_name"
+    },
+    {
+      "text": "部门",
+      "kind": "synonym",
+      "target": "dim.zj_lab_name"
+    },
+    {
+      "text": "实验员",
+      "kind": "synonym",
+      "target": "dim.zj_staff_name"
+    },
+    {
+      "text": "检验员",
+      "kind": "synonym",
+      "target": "dim.zj_staff_name"
+    },
+    {
+      "text": "负责人",
+      "kind": "synonym",
+      "target": "dim.zj_staff_name"
+    },
+    {
+      "text": "员工",
+      "kind": "synonym",
+      "target": "dim.zj_staff_name"
+    },
+    {
+      "text": "工作人员",
+      "kind": "synonym",
+      "target": "dim.zj_staff_name"
+    },
+    {
+      "text": "人员",
+      "kind": "synonym",
+      "target": "dim.zj_staff_name"
+    },
+    {
+      "text": "表彰",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "评优",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "质量之星",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "效率之星",
+      "kind": "synonym",
+      "target": "metric.zj_work_hours"
+    },
+    {
+      "text": "创收之星",
+      "kind": "synonym",
+      "target": "metric.zj_gross_profit"
+    },
+    {
+      "text": "技术突破之星",
+      "kind": "synonym",
+      "target": "metric.zj_first_pass_rate"
+    },
+    {
+      "text": "设备守护之星",
+      "kind": "synonym",
+      "target": "metric.zj_equip_utilization"
+    },
+    {
+      "text": "设备",
+      "kind": "synonym",
+      "target": "dim.zj_equip_name"
+    },
+    {
+      "text": "仪器",
+      "kind": "synonym",
+      "target": "dim.zj_equip_name"
+    },
+    {
+      "text": "试验机",
+      "kind": "synonym",
+      "target": "dim.zj_equip_name"
+    },
+    {
+      "text": "场地",
+      "kind": "synonym",
+      "target": "dim.zj_space_name"
+    },
+    {
+      "text": "奖项",
+      "kind": "synonym",
+      "target": "dim.zj_award_name"
+    },
+    {
+      "text": "委托单",
+      "kind": "synonym",
+      "target": "ds.zj_entrust_order"
+    },
+    {
+      "text": "账单",
+      "kind": "synonym",
+      "target": "ds.zj_settlement_bill"
+    },
+    {
+      "text": "报告",
+      "kind": "synonym",
+      "target": "ds.zj_report_draft"
+    },
+    {
+      "text": "新能源电池包",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_catalog_name",
+        "values": [
+          "新能源电池包振动可靠性试验"
+        ]
+      }
+    },
+    {
+      "text": "电池包试验",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_catalog_name",
+        "values": [
+          "新能源电池包振动可靠性试验"
+        ]
+      }
+    },
+    {
+      "text": "风电齿轮箱",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_catalog_name",
+        "values": [
+          "风电齿轮箱疲劳寿命测试"
+        ]
+      }
+    },
+    {
+      "text": "齿轮箱试验",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_catalog_name",
+        "values": [
+          "风电齿轮箱疲劳寿命测试"
+        ]
+      }
+    },
+    {
+      "text": "底盘疲劳",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_catalog_name",
+        "values": [
+          "汽车底盘零部件疲劳试验"
+        ]
+      }
+    },
+    {
+      "text": "力学室",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_lab_name",
+        "values": [
+          "力学实验室"
+        ]
+      }
+    },
+    {
+      "text": "可靠性室",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_lab_name",
+        "values": [
+          "可靠性实验室"
+        ]
+      }
+    },
+    {
+      "text": "环境室",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_lab_name",
+        "values": [
+          "环境实验室"
+        ]
+      }
+    },
+    {
+      "text": "理化室",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_lab_name",
+        "values": [
+          "理化实验室"
+        ]
+      }
+    },
+    {
+      "text": "无损室",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_lab_name",
+        "values": [
+          "无损检测室"
+        ]
+      }
+    },
+    {
+      "text": "疲劳机",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_equip_category",
+        "values": [
+          "疲劳试验机"
+        ]
+      }
+    },
+    {
+      "text": "振动台",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_equip_category",
+        "values": [
+          "振动试验台"
+        ]
+      }
+    },
+    {
+      "text": "环境箱",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_equip_category",
+        "values": [
+          "环境试验箱"
+        ]
+      }
+    },
+    {
+      "text": "设备问题",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_oos_cause",
+        "values": [
+          "设备漂移"
+        ]
+      }
+    },
+    {
+      "text": "人员问题",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_oos_cause",
+        "values": [
+          "操作失误"
+        ]
+      }
+    },
+    {
+      "text": "人为失误",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_oos_cause",
+        "values": [
+          "操作失误"
+        ]
+      }
+    },
+    {
+      "text": "严重异常",
+      "kind": "value_alias",
+      "target": {
+        "dim": "dim.zj_oos_level",
+        "values": [
+          "严重",
+          "主要"
+        ]
+      }
+    },
+    {
+      "text": "成功率",
+      "kind": "ambiguous",
+      "target": [
+        "metric.zj_first_pass_rate",
+        "metric.zj_result_pass_rate"
+      ]
+    },
+    {
+      "text": "业绩",
+      "kind": "ambiguous",
+      "target": [
+        "metric.zj_revenue",
+        "metric.zj_gross_profit"
+      ]
+    }
+  ],
+  "security": {
+    "users": [
+      {
+        "username": "admin",
+        "display_name": "系统管理员",
+        "roles": [
+          "admin"
+        ],
+        "attributes": {}
+      },
+      {
+        "username": "lisi",
+        "display_name": "李思 (数据建模师)",
+        "roles": [
+          "modeler"
+        ],
+        "attributes": {}
+      },
+      {
+        "username": "chen_lab",
+        "display_name": "陈立群 (力学实验室主任)",
+        "roles": [
+          "analyst"
+        ],
+        "attributes": {
+          "labs": [
+            "LAB01"
+          ]
+        }
+      },
+      {
+        "username": "lin_tester",
+        "display_name": "林远航 (实验员)",
+        "roles": [
+          "tester"
+        ],
+        "attributes": {
+          "labs": [
+            "*"
+          ]
+        }
+      }
+    ],
+    "datasource_grants": {
+      "admin": [
+        "zj_lims",
+        "zj_eam",
+        "zj_kg"
+      ],
+      "modeler": [
+        "zj_lims",
+        "zj_eam",
+        "zj_kg"
+      ],
+      "analyst": [
+        "zj_lims",
+        "zj_eam"
+      ],
+      "tester": [
+        "zj_lims",
+        "zj_eam"
+      ]
+    },
+    "metric_grants": [
+      {
+        "role": "analyst",
+        "selector": "*",
+        "effect": "allow"
+      },
+      {
+        "role": "tester",
+        "selector": "*",
+        "effect": "allow"
+      },
+      {
+        "role": "tester",
+        "selector": "tag:财务口径",
+        "effect": "deny",
+        "note": "实验员不可见项目毛利/成本等财务口径指标"
+      }
+    ],
+    "row_policies": [
+      {
+        "name": "LIMS按实验室隔离",
+        "role": "analyst",
+        "dim_ref": "dim.zj_lab_code",
+        "op": "in",
+        "value_expr": "${user.labs}",
+        "scope": {
+          "datasources": [
+            "zj_lims"
+          ]
+        },
+        "note": "labs 含 * 时不限制"
+      },
+      {
+        "name": "设备库按实验室隔离",
+        "role": "analyst",
+        "dim_ref": "dim.zj_eam_lab_code",
+        "op": "in",
+        "value_expr": "${user.labs}",
+        "scope": {
+          "datasources": [
+            "zj_eam"
+          ]
+        },
+        "note": "labs 含 * 时不限制"
+      }
+    ]
+  }
+}

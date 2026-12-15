@@ -9,6 +9,7 @@ from askdata.eval.plan_check import check_plan
 from askdata.planner import context as ctxmod
 from askdata.planner.graph import Planner
 from askdata.planner.llm import LLMError, Scripted
+from askdata.semantic.model import SemanticModel
 from conftest import AS_OF, ROOT
 
 VALUE_INDEX = ROOT / "services/ai/tests/fixtures/value_index.json"
@@ -71,6 +72,56 @@ def test_hybrid_skips_llm_when_rules_confident(model, vi):
     llm = Scripted([])
     out = Planner(model, vi, llm=llm, mode="hybrid").run("上个月各大区销售收入", AS_OF)
     assert out["source"] == "rule" and llm.prompts == []
+
+
+def test_singular_superlative_defaults_to_top1(model, vi):
+    p = Planner(model, vi, llm=None)
+    top1 = p.run("今年销售收入最高的产品", AS_OF)["plan"]
+    assert top1["order_by"] == [{"ref": "metric.sales_revenue", "dir": "desc"}] and top1["limit"] == 1
+    monthly = p.run("今年每个月销售收入最高的产品", AS_OF)["plan"]
+    assert monthly["limit"] == 100
+
+
+def test_build_value_index_quotes_reserved_table_names(model):
+    from askdata.planner.link import build_value_index
+
+    class Cur:
+        def __init__(self, owner): self.owner = owner
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def execute(self, sql): self.owner.sql = sql
+        def fetchall(self): return [("消化类",)]
+
+    class Conn:
+        def __init__(self, owner): self.owner = owner
+        def cursor(self): return Cur(self.owner)
+        def close(self): pass
+
+    class Conns:
+        def __init__(self): self.sql = ""
+        def connect(self, code, timeout): return Conn(self)
+
+    m = copy.deepcopy(model.snapshot)
+    for d in m["dimensions"]:
+        d["value_index"] = d["ref"] == "dim.product_category"
+    c = Conns()
+    vi = build_value_index(SemanticModel(m), c)
+    assert vi == {"dim.product_category": ["消化类"]}
+    assert '"category_name"' in c.sql and '"v"' in c.sql
+
+
+def test_delegated_award_query_executes_without_reconfirm():
+    zj = SemanticModel(json.loads((ROOT / "demo/zhongji/semantic_model.json").read_text(encoding="utf-8")))
+    award = {**_good_plan("metric.zj_first_pass_rate"),
+             "metrics": [{"ref": "metric.zj_first_pass_rate"}, {"ref": "metric.zj_work_hours"},
+                         {"ref": "metric.zj_overtime_hours"}, {"ref": "metric.zj_task_count"}],
+             "dimensions": [{"ref": "dim.zj_lab_name"}, {"ref": "dim.zj_staff_name"}],
+             "time": {"dimension": None, "range": {"type": "to_date", "unit": "year"}, "grain": None},
+             "order_by": [{"ref": "metric.zj_work_hours", "dir": "desc"}], "limit": 10}
+    out = Planner(zj, {}, llm=Scripted([award]), mode="hybrid").run(
+        "我想表彰一些实验室的工作人员，你自己让 AI 定个表彰维度", AS_OF)
+    assert out["plan"]["intent"] == "metric_query" and not out["plan"]["clarify"]
+    assert out["plan"]["limit"] == 10
 
 
 def test_retry_with_validation_errors(model, vi):

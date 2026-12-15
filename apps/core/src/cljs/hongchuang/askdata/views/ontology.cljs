@@ -4,6 +4,7 @@
    [clojure.string :as str]
    [hongchuang.askdata.events :as ev]
    [hongchuang.askdata.ui :as ui]
+   [hongchuang.askdata.views.ontology-builder :as ob]
    [re-frame.core :as rf]
    [reagent.core :as r]))
 
@@ -18,7 +19,10 @@
    {:db (assoc-in db [:ontology :loading?] true)
     :http {:url "/semantic/ontology" :on-ok [::loaded] :on-err [::failed]}}))
 
-(rf/reg-event-db ::loaded (fn [db [_ data]] (assoc db :ontology (assoc data :loading? false :error nil))))
+(rf/reg-event-fx ::loaded
+                 (fn [{:keys [db]} [_ data]]
+                   {:db (assoc db :ontology (assoc data :loading? false :error nil))
+                    :dispatch [::ob/load]}))
 (rf/reg-event-db ::failed (fn [db [_ e]] (assoc db :ontology {:loading? false :error (get-in e [:error :message])})))
 
 (rf/reg-event-fx
@@ -272,6 +276,7 @@
           [:> ui/Col {:xs 24 :sm 12 :xl 6} [:> ui/Card {:size "small"} [:> ui/Statistic {:title "实体关系" :value (:relationships health)}]]]
           [:> ui/Col {:xs 24 :sm 12 :xl 6} [coverage-card "数据集覆盖" (:dataset_coverage health)]]
           [:> ui/Col {:xs 24 :sm 12 :xl 6} [coverage-card "维度覆盖" (:dimension_coverage health)]]]
+         [ob/card]
          [:> ui/Flex {:gap 8 :style {:marginBottom 12}}
           [:> ui/Button {:icon (ui/i :plus) :onClick #(open-new! "entity")} "新建实体"]
           [:> ui/Button {:icon (ui/i :plus) :onClick #(open-new! "entity_relationship")} "新建关系"]

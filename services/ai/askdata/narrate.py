@@ -68,8 +68,9 @@ def chart_spec(plan: dict, result: dict) -> dict:
     share = next((c for c in cols if c.get("compare") == "share"), None)
     if plan.get("intent") == "detail_query" or not metrics:
         return {"chart_type": "table"}
-    if len(rows) == 1 and not dims and not time_col:
+    if len(rows) == 1 and not time_col and (not dims or plan.get("limit") == 1):
         return {"chart_type": "kpi", "encoding": {"value": metrics[0]["name"],
+                                                   "values": [m["name"] for m in metrics],
                                                    "delta": next((c["name"] for c in cols if (c.get("compare") or "").endswith("_pct")), None)}}
     if time_col:
         return {"chart_type": "line", "encoding": {"x": time_col["name"], "y": [m["name"] for m in metrics],
@@ -79,10 +80,12 @@ def chart_spec(plan: dict, result: dict) -> dict:
     if len(dims) == 1 and len(rows) <= 30:
         prev = next((c["name"] for c in cols if c.get("compare") == "prev"), None)
         long_labels = any(len(str(r[cols.index(dims[0])])) > 6 for r in rows)
-        return {"chart_type": "bar", "encoding": {"x": dims[0]["name"], "y": [metrics[0]["name"]] + ([prev] if prev else []),
-                                                   "horizontal": long_labels}}
+        ys = [m["name"] for m in metrics] + ([prev] if prev else [])
+        return {"chart_type": "bar", "encoding": {"x": dims[0]["name"], "y": ys, "horizontal": long_labels}}
     if len(dims) == 2:
-        return {"chart_type": "grouped_bar", "encoding": {"x": dims[0]["name"], "series": dims[1]["name"], "y": [metrics[0]["name"]]}}
+        order = (plan.get("order_by") or [{}])[0]
+        y = next((m["name"] for m in metrics if m["ref"] == order.get("ref")), metrics[0]["name"])
+        return {"chart_type": "grouped_bar", "encoding": {"x": dims[0]["name"], "series": dims[1]["name"], "y": [y]}}
     return {"chart_type": "table"}
 
 
@@ -141,25 +144,64 @@ def narrate(model: SemanticModel, plan: dict, result: dict) -> dict:
             notes.append("最后一个时间点为未完结周期，数值偏小属正常。")
         highlights = [{"label": "最高", "value": f"{hi[0]} {fmt_value(hi[1], m0.get('format'))}"},
                       {"label": "最低", "value": f"{lo[0]} {fmt_value(lo[1], m0.get('format'))}"}]
+    elif time_col and dim_cols:
+        d0 = dim_cols[0]
+        valid = [r for r in rows if isinstance(val(r, m0), (int, float)) and not isinstance(val(r, m0), bool)]
+        if not valid:
+            text = f"{prefix}查询到 {len(rows)} 行，但{m0['label']}均缺少可比数据。"
+        else:
+            grain = (plan.get("time") or {}).get("grain")
+            period = lambda t: str(t)[:4] if grain == "year" else (str(t)[:7] if grain == "month" else str(t)[:10])  # noqa: E731
+            hi = max(valid, key=lambda r: val(r, m0))
+            points = sorted({val(r, time_col) for r in valid})
+            last_t = points[-1]
+            last_top = max((r for r in valid if val(r, time_col) == last_t), key=lambda r: val(r, m0))
+            text = (f"{prefix}{d0['label']}单期{m0['label']}最高为 {period(val(hi, time_col))} 的{val(hi, d0)}"
+                    f"（{fmt_value(val(hi, m0), m0.get('format'))}）")
+            if last_t != val(hi, time_col):
+                text += (f"；最近一期（{period(last_t)}）最高为 {val(last_top, d0)}"
+                         f"（{fmt_value(val(last_top, m0), m0.get('format'))}）")
+            text += "。"
+            highlights = [{"label": "单期最高", "value": f"{period(val(hi, time_col))} {val(hi, d0)} {fmt_value(val(hi, m0), m0.get('format'))}"}]
     else:
         d0 = dim_cols[0]
-        ranked = [r for r in rows if val(r, m0) is not None]
         order = (plan.get("order_by") or [{}])[0]
+        sort_m = next((m for m in metric_cols if m["ref"] == order.get("ref")), m0)
+        ranked = [r for r in rows if val(r, sort_m) is not None]
         asc = order.get("dir") == "asc"
         top = ranked[:3]
         word = "最低" if asc else "最高"
-        items = "、".join(f"{val(r, d0)}（{fmt_value(val(r, m0), m0.get('format'))}"
-                         + (f"，{cmp_word}{fmt_pct_change(val(r, pct))}" if pct else "")
-                         + (f"，占 {val(r, share) * 100:.1f}%" if share and val(r, share) is not None else "") + "）"
-                         for r in top)
+        d1 = dim_cols[1] if len(dim_cols) > 1 else None
+        ordered_ms = [sort_m] + [m for m in metric_cols if m is not sort_m]
+
+        def metric_part(r, m, first=False):
+            s = fmt_value(val(r, m), m.get("format")) if (first and m is m0) else f"{m['label']} {fmt_value(val(r, m), m.get('format'))}"
+            if m is m0:
+                s += (f"，{cmp_word}{fmt_pct_change(val(r, pct))}" if pct else "")
+                s += (f"，占 {val(r, share) * 100:.1f}%" if share and val(r, share) is not None else "")
+            return s
+
+        def row_label(r):
+            name = f"{val(r, d0)}·{val(r, d1)}" if d1 else str(val(r, d0))
+            return f"{name}（" + "，".join(metric_part(r, m, i == 0) for i, m in enumerate(ordered_ms)) + "）"
+
+        items = "、".join(row_label(r) for r in top)
         if len(ranked) == 1:
-            text = f"{prefix}{items.replace('（', '的' + m0['label'] + '为 ', 1).rstrip('）')}"
+            if plan.get("limit") == 1:
+                text = (f"{prefix}{sort_m['label']}{word}的{d0['label']}是{val(top[0], d0)}，"
+                        f"{sort_m['label']}为 {fmt_value(val(top[0], sort_m), sort_m.get('format'))}")
+            else:
+                text = f"{prefix}{items.replace('（', '的' + m0['label'] + '为 ', 1).rstrip('）')}"
         else:
-            text = f"{prefix}{m0['label']}{word}的{d0['label']}依次是：{items}"
-        if m0.get("format", {}).get("unit") != "%" and model.metrics[m0["ref"]].get("additivity", "additive") == "additive" and len(ranked) > 1:
-            total = sum(val(r, m0) for r in ranked)
-            text += f"；合计 {fmt_value(total, m0.get('format'))}"
-            if pct:
+            dim_phrase = f"{d0['label']}和{d1['label']}" if d1 else d0["label"]
+            text = f"{prefix}{sort_m['label']}{word}的{dim_phrase}依次是：{items}"
+        sum_m = next((m for m in (m0, sort_m)
+                      if m.get("format", {}).get("unit") != "%"
+                      and model.metrics[m["ref"]].get("additivity", "additive") == "additive"), None)
+        if sum_m and len(ranked) > 1:
+            total = sum(val(r, sum_m) for r in ranked if val(r, sum_m) is not None)
+            text += f"；合计{sum_m['label']} {fmt_value(total, sum_m.get('format'))}"
+            if pct and sum_m is m0:
                 prev_col = next(c for c in cols if c.get("compare") == "prev" and c["ref"] == m0["ref"])
                 prev_total = sum(val(r, prev_col) or 0 for r in rows)
                 if prev_total:
@@ -167,19 +209,19 @@ def narrate(model: SemanticModel, plan: dict, result: dict) -> dict:
                 growth = max((r for r in rows if val(r, pct) is not None), key=lambda r: val(r, pct), default=None)
                 if growth is not None and growth is not top[0]:
                     text += f"；增速最快的是{val(growth, d0)}（{fmt_pct_change(val(growth, pct))}）"
-            highlights.append({"label": "合计", "value": fmt_value(total, m0.get("format"))})
+            highlights.append({"label": f"合计{sum_m['label']}", "value": fmt_value(total, sum_m.get("format"))})
         text += "。"
-        highlights.insert(0, {"label": f"{word}", "value": f"{val(top[0], d0)} {fmt_value(val(top[0], m0), m0.get('format'))}"})
+        highlights.insert(0, {"label": f"{word}", "value": f"{val(top[0], d0)} {fmt_value(val(top[0], sort_m), sort_m.get('format'))}"})
 
     for w in result.get("warnings", []):
         if w.startswith("outlier:"):
             notes.append("部分比率异常偏高，通常是同期分母（如销售额）很小导致，请结合绝对值判断。")
         elif w.startswith("null_ratio:"):
             notes.append("较多行缺少可比数据（显示为 —）。")
-    if result.get("truncated"):
+    if result.get("truncated") and result["row_count"] > 1:
         notes.append(f"结果较多，仅显示前 {result['row_count']} 行。")
     if notes:
-        text += "\n" + " ".join(notes)
+        text += "\n" + " ".join(dict.fromkeys(notes))
     return {"text": text, "highlights": highlights, "followups": followups(model, plan, rows, dim_cols, idx),
             "chart": chart_spec(plan, result)}
 

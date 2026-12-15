@@ -7,6 +7,7 @@
    [hongchuang.askdata.subs :as subs]
    [hongchuang.askdata.ui :as ui]
    [hongchuang.askdata.views.answer :as answer]
+   [hongchuang.askdata.voice :as voice]
    [re-frame.core :as rf]
    [reagent.core :as r]))
 
@@ -86,38 +87,95 @@
 
 ;; ---------------------------------------------------------------- 输入框
 (defn composer []
-  (let [draft @(rf/subscribe [::subs/draft])
-        send! #(rf/dispatch [::ev/ask draft])]
-    [:div.composer
-     [:> ui/TextArea {:id "ask-input" :aria-label "输入问题" :variant "borderless" :value draft
-                      :autoSize #js {:minRows 2 :maxRows 6}
-                      :placeholder "问一个业务问题，例如：上个月各大区销售收入排名"
-                      :onChange #(do (rf/dispatch-sync [::ev/set-draft (.. % -target -value)]) (r/flush))
-                      :onKeyDown #(when (and (= "Enter" (.-key %)) (or (.-metaKey %) (.-ctrlKey %)))
-                                    (.preventDefault %) (send!))}]
-      [:> ui/Flex {:justify "space-between" :align "center"}
-      [:> ui/Text {:type "secondary" :class "hint"} "Ctrl / ⌘ + Enter 发送 · 答案附带口径与 SQL, 可追溯"]
-      [:> ui/Space {:size 8}
-       [:> ui/Button {:type "text" :icon (ui/i :build) :class "ask-ddl-entry"
-                      :title "按自然语言描述或数据样本生成建表语句"
-                      :onClick #(rf/dispatch [::ev/navigate :ddl {}])} "智能建表"]
-       [:> ui/Button {:type "primary" :icon (ui/i :send) :onClick send! :disabled (str/blank? draft)} "发送"]]]]))
+  (r/with-let [listening? (r/atom false)
+               interim (r/atom "")
+               base-draft (r/atom "")
+               stop-fn (r/atom nil)
+               stop-voice! (fn []
+                             (when-let [f @stop-fn]
+                               (reset! stop-fn nil)
+                               (f))
+                             (reset! listening? false)
+                             (reset! interim ""))]
+    (let [draft @(rf/subscribe [::subs/draft])
+          send! #(do (stop-voice!) (rf/dispatch [::ev/ask draft]))
+          toggle-voice!
+          (fn []
+            (if @listening?
+              (stop-voice!)
+              (if-not (voice/supported?)
+                (ui/toast! :warning "当前浏览器不支持网页语音识别，请使用 Chrome / Edge，或直接用系统输入法的语音输入")
+                (do
+                  (reset! base-draft (str/trim (or draft "")))
+                  (reset! interim "")
+                  (let [stop (voice/start!
+                              {:on-change (fn [txt]
+                                            (reset! interim txt)
+                                            (rf/dispatch-sync [::ev/set-draft
+                                                               (str @base-draft (when (and (seq @base-draft) (seq txt)) " ") txt)])
+                                            (r/flush))
+                               :on-send (fn [q]
+                                          (stop-voice!)
+                                          (rf/dispatch [::ev/set-draft ""])
+                                          (rf/dispatch [::ev/ask q]))
+                               :on-end (fn [] (stop-voice!))
+                               :on-error (fn [code]
+                                           (stop-voice!)
+                                           (ui/toast! :warning (voice/error-text code)))})]
+                    (reset! stop-fn stop)
+                    (reset! listening? true))))))]
+      [:div.composer
+       [:> ui/TextArea {:id "ask-input" :aria-label "输入问题" :variant "borderless" :value draft
+                        :autoSize #js {:minRows 2 :maxRows 6}
+                        :placeholder "口述或输入业务问题，例如：最近两年给公司挣钱最多的项目"
+                        :onChange #(do (rf/dispatch-sync [::ev/set-draft (.. % -target -value)]) (r/flush))
+                        :onKeyDown #(when (and (= "Enter" (.-key %)) (or (.-metaKey %) (.-ctrlKey %)))
+                                      (.preventDefault %) (send!))}]
+       (when @listening?
+         [:div.voice-interim {:role "status"}
+          [:span.voice-dot]
+          (if (seq @interim) (str "正在聆听：" @interim) "正在聆听，请说出您的问题（句尾说“发送”可直接提交）…")])
+       [:> ui/Flex {:justify "space-between" :align "center"}
+        [:> ui/Text {:type "secondary" :class "hint"} "点击麦克风口述提问 · ⌘/Ctrl + Enter 发送 · 答案附带口径与 SQL"]
+        [:> ui/Space {:size 8}
+         [:> ui/Button {:type (if @listening? "primary" "text")
+                        :danger @listening?
+                        :class (when @listening? "voice-listening")
+                        :icon (ui/i (if @listening? :stop :mic))
+                        :aria-label (if @listening? "停止语音输入" "开始语音输入")
+                        :title "点击开始语音输入，支持中文连续听写"
+                        :onClick toggle-voice!} (if @listening? "停止" "语音")]
+         [:> ui/Button {:type "text" :icon (ui/i :build) :class "ask-ddl-entry"
+                        :title "按自然语言描述或数据样本生成建表语句"
+                        :onClick #(rf/dispatch [::ev/navigate :ddl {}])} "智能建表"]
+         [:> ui/Button {:type "primary" :icon (ui/i :send) :onClick send! :disabled (str/blank? draft)} "发送"]]]])
+    (finally (stop-voice!))))
 
-(def suggestions ["上个月各大区销售收入排名" "上个月华东大区各产品线销售收入同比" "今年每个月的销售收入趋势"
-                  "今年各产线的产量和收率" "列出上个月被拒收的批次" "最近业绩怎么样?"])
+(def default-suggestions ["上个月各大区销售收入排名" "上个月华东大区各产品线销售收入同比" "今年每个月的销售收入趋势"
+                          "今年各产线的产量和收率" "列出上个月被拒收的批次" "最近业绩怎么样?"])
+
+(def zhongji-suggestions ["最近两年给公司挣钱最多的项目"
+                          "今年每个月营收最高的项目"
+                          "今年的营收和毛利是多少"
+                          "今年各实验室负责人和实验一次成功率"
+                          "各实验室设备开机率和空间利用率排名"
+                          "我想表彰一些实验室的工作人员，你自己让 AI 定个表彰维度"])
 
 (defn page []
   (let [ids @(rf/subscribe [::subs/run-ids])
-        user @(rf/subscribe [::subs/user])]
+        user @(rf/subscribe [::subs/user])
+        catalog @(rf/subscribe [::subs/catalog])
+        zhongji? (boolean (some #(= "metric.zj_revenue" (:ref %)) catalog))
+        suggestions (if zhongji? zhongji-suggestions default-suggestions)]
     [:div.ask-page
      [conversations]
      [:section.ask-main
       [:div.thread
        (if (empty? ids)
          [:div.empty
-          [:> ui/Title {:level 3} "今天想了解什么?"]
+          [:> ui/Title {:level 3} (if zhongji? "中机实验 · 今天想了解什么?" "今天想了解什么?")]
           [:> ui/Paragraph {:type "secondary"}
-           (str (:display_name user) ", 可以直接用业务语言提问, 答案会附带指标口径、时间范围和数据来源。")]
+           (str (:display_name user) ", 可以直接口述或输入业务问题, 答案会附带指标口径、时间范围和数据来源。")]
           [:div.suggestions
            (for [s suggestions]
              ^{:key s}

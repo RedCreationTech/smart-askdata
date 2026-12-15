@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import time
 from typing import Any, Optional, TypedDict
 
@@ -30,6 +31,7 @@ from askdata.planner import timeparse
 from askdata.semantic.model import SemanticModel
 
 MAX_LLM_ATTEMPTS = 3
+DELEGATED = re.compile(r"你自己|让\s*AI|由\s*AI|你来定|自行决定|自定.{0,4}维度", re.I)
 DEFAULT_KEYS = {"version": "1.0", "metrics": [], "dimensions": [], "time": None, "filters": [], "compare": [],
                 "having": [], "order_by": [], "limit": 100, "detail": None, "clarify": None, "reject": None,
                 "assumptions": [], "evidence": [], "confidence": 0.7}
@@ -169,6 +171,11 @@ class Planner:
         draft, plan = s["draft"], s["plan"]
         c = draft.get("clarify") or {}
         keys = ("metrics", "dimensions", "filters", "compare", "order_by", "limit")
+        if DELEGATED.search(s["normalized"]) and plan["intent"] in ("metric_query", "detail_query") and plan.get("metrics"):
+            instructions = " ".join(self.model.snapshot.get("release", {}).get("instructions") or [])
+            delegated_refs = {r for r in re.findall(r"metric\.[A-Za-z0-9_]+", instructions) if r in self.model.metrics}
+            if delegated_refs and {m["ref"] for m in plan["metrics"]} <= delegated_refs:
+                return {"plan": plan, "source": "llm+ground"}
         if draft["intent"] == "clarify" and c.get("reason") == "missing_value" and plan["intent"] == "metric_query":
             if self._values_literal(plan, draft, s["normalized"]):
                 return {"plan": plan}
@@ -185,6 +192,12 @@ class Planner:
             grounded = {m["ref"] for m in draft.get("metrics", [])}
             grounded |= {t.ref for l in s["linking"].links for t in l.targets if t.kind == "metric"}
             grounded |= {m["ref"] for h in s.get("history", []) for m in (h.get("plan") or {}).get("metrics", [])}
+            if DELEGATED.search(s["normalized"]):
+                instructions = " ".join(self.model.snapshot.get("release", {}).get("instructions") or [])
+                grounded |= {r for r in re.findall(r"metric\.[A-Za-z0-9_]+", instructions) if r in self.model.metrics}
+                if self.vectors is not None:
+                    grounded |= {h.ref for h in self.vectors.search(s["normalized"], ["metric"], ctxmod.RETRIEVE_K)
+                                 if h.score >= ctxmod.RETRIEVE_MIN}
             if not {m["ref"] for m in plan["metrics"]} <= grounded:
                 return {"plan": self._confirm(plan, s, keys), "source": "llm+ground"}
         return {}

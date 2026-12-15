@@ -121,7 +121,7 @@ def build_value_index(model: SemanticModel, conns, max_values: int = 5000) -> di
         col = sqlglot.parse_one(d["expr"])
         table = exp.table_(src["table"], db=src.get("schema") if dialect == "postgres" else None)
         sql = exp.select(exp.alias_(col, "v")).distinct().from_(table).where(
-            exp.Not(this=exp.Is(this=col.copy(), expression=exp.Null()))).limit(max_values + 1).sql(dialect)
+            exp.Not(this=exp.Is(this=col.copy(), expression=exp.Null()))).limit(max_values + 1).sql(dialect, identify=True)
         conn = conns.connect(ds["datasource"], 30000)
         try:
             with conn.cursor() as cur:

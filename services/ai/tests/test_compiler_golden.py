@@ -10,7 +10,7 @@ from askdata.compiler.execute import _norm, execute
 from askdata.eval.compare import compare
 from askdata.plan.models import Filter
 from askdata.plan.validate import parse_plan, validate
-from conftest import AS_OF
+from conftest import AS_OF, ROOT
 
 GOLDEN_CASES = ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07", "Q08", "Q09", "Q10", "Q11", "Q12",
                 "Q13", "Q14", "Q15", "Q16", "Q17", "Q18", "N03", "N05"]
@@ -67,6 +67,52 @@ def test_mysql_dialect_has_no_full_outer_join(model, plans):
     for code in ("Q14", "Q15", "Q16", "Q17"):
         c = compile_plan(model, parse_plan(plans[code]), AS_OF)
         assert c.dialect == "mysql" and "FULL" not in c.sql.upper()
+
+
+def test_dameng_dialect_quotes_identifiers_and_month_bucket():
+    import datetime as dt
+    import json
+    from askdata.semantic.model import SemanticModel
+
+    zj = SemanticModel(json.loads((ROOT / "demo/zhongji/semantic_model.json").read_text(encoding="utf-8")))
+    plan = parse_plan({
+        "version": "1.0", "intent": "metric_query", "question": "今年每月营收", "release_id": 1,
+        "metrics": [{"ref": "metric.zj_revenue"}], "dimensions": [],
+        "time": {"dimension": None, "range": {"type": "to_date", "unit": "year"}, "grain": "month"},
+        "filters": [], "compare": [], "having": [], "order_by": [], "limit": 100,
+        "detail": None, "clarify": None, "reject": None, "assumptions": [], "evidence": [],
+    })
+    assert validate(plan, zj) == []
+    c = compile_plan(zj, plan, dt.date(2026, 12, 14))
+    assert c.dialect == "postgres"
+    assert "TRUNC(" in c.sql and "'MM'" in c.sql
+    assert '"ZHONGJI"."settlement_bill"' in c.sql and '"zj_revenue"' in c.sql
+
+
+@pytest.mark.db
+def test_three_group_ratio_union_types_null_placeholders(conns):
+    """两个跨 3 张事实表的比率同查时, 前两个分支的占位 NULL 必须显式转型, 不能被 PG 推成 text。"""
+    import datetime as dt
+    import json
+    from askdata.semantic.model import SemanticModel
+
+    zj = SemanticModel(json.loads((ROOT / "demo/zhongji/semantic_model.json").read_text(encoding="utf-8")))
+    plan = parse_plan({
+        "version": "1.0", "intent": "metric_query", "question": "开机率和空间利用率", "release_id": 1,
+        "metrics": [{"ref": "metric.zj_equip_utilization"}, {"ref": "metric.zj_space_utilization"}],
+        "dimensions": [{"ref": "dim.zj_eam_lab_name"}],
+        "time": {"dimension": None, "range": {"type": "to_date", "unit": "year"}, "grain": None},
+        "filters": [], "compare": [], "having": [], "order_by": [{"ref": "metric.zj_equip_utilization", "dir": "desc"}],
+        "limit": 100, "detail": None, "clarify": None, "reject": None, "assumptions": [], "evidence": [],
+    })
+    assert validate(plan, zj) == []
+    c = compile_plan(zj, plan, dt.date(2026, 12, 14))
+    assert "CAST(NULL AS DOUBLE PRECISION)" in c.sql
+    ctx = guard.context_for(zj, ["ds.zj_equip_run_log", "ds.zj_equip_schedule", "ds.zj_space_usage_log"], [], max_limit=50000)
+    guard.check(c.sql, c.dialect, ctx, c.params)
+    r = execute(c, conns)
+    assert r.row_count == 8
+    assert r.rows[0][0] == "新能源检测室" and abs(r.rows[0][1] - 0.5531365154306771) < 1e-6
 
 
 def test_truncation_flag(model, plans, conns):

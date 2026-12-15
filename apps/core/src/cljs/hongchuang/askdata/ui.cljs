@@ -98,6 +98,8 @@
    :release icons/BranchesOutlined
    :plus icons/PlusOutlined
    :send icons/SendOutlined
+   :mic icons/AudioOutlined
+   :stop icons/StopOutlined
    :user icons/UserOutlined
    :lock icons/LockOutlined
    :logout icons/LogoutOutlined

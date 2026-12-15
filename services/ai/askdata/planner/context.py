@@ -17,6 +17,8 @@ SYSTEM_PROMPT = """你是企业问数系统的“查询规划器”。你的唯�
 2. 上下文里没有能回答问题的指标时, 输出 intent="reject", reject.reason="undefined_metric", 并在 suggestions 中给出上下文里最接近的指标名称。
 3. 用户要求删除/修改/写入数据时, 输出 intent="reject", reject.reason="write_operation"。
 4. 问题有多种合理口径且无法从上下文判断时, 输出 intent="clarify" 并给出 options (每个 option 带 patch)。
+   但若用户明确授权你自行决定口径或维度 (如“你自己定”“让 AI 定”“你来决定”“按制度/办法评优”), 不要 clarify:
+   结合 domain_instructions 与上下文指标直接给出 metric_query (可多选相关指标组合), 并在 assumptions 中写明所选维度、口径与权重。
 5. 过滤值必须使用维度的“存储值”(上下文 values 中给出), 例如 batch_status 用 rejected 而不是“拒收”。
 6. 时间: 【规则解析的时间】若给出, 必须原样使用; 否则按用户原话选择 relative / to_date / absolute; 未提及时间时用 {"type":"to_date","unit":"year"} 并写入 assumptions。
 7. 你替用户做的任何默认 (排序、Top N、时间) 都写入 assumptions。
@@ -76,6 +78,7 @@ def build_context(model: SemanticModel, linking: Linking, draft: dict, time_rule
     ctx = {
         "today": as_of,
         "release_id": model.release_id,
+        "domain_instructions": model.snapshot.get("release", {}).get("instructions") or [],
         "metrics": metric_items,
         "dimensions": dim_items,
         "detail_datasets": datasets,

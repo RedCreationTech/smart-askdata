@@ -46,7 +46,7 @@ ZZ_COMPOSE_FILE="$LOCAL/zz-test.yml"    # 待对接数据源靶实例 (五种方
 : "${QMS_DB:=demo_qms}"
 
 # ---- 应用
-: "${ASKDATA_AS_OF:=2026-09-23}"        # Demo 数据的验收基准日 (“今年”“上个月”按这一天计算)
+: "${ASKDATA_AS_OF:=2026-12-14}"        # Demo 数据的验收基准日 (“今年”“上个月”按这一天计算)
 : "${PYTHON:=python3}"
 VENV="$ROOT/services/ai/.venv"
 
