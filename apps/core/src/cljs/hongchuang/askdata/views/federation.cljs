@@ -31,7 +31,10 @@
 (defn- result-table [{:keys [columns rows]}]
   (when (seq columns)
     [:> ui/Table
-     {:rowKey "__i" :size "small" :scroll #js {:x "max-content"} :pagination false
+     {:rowKey "__i" :size "small" :scroll #js {:x "max-content" :y 420}
+      :pagination #js {:pageSize 20 :showSizeChanger true :pageSizeOptions #js ["20" "50" "100"]
+                       :hideOnSinglePage true :size "small"
+                       :showTotal (fn [total] (str "共 " total " 行"))}
       :dataSource (clj->js
                    (map-indexed
                     (fn [i row]
@@ -227,6 +230,7 @@
     (let [{:keys [view params result error running?]} q]
       [:> ui/Modal {:open true :width 960 :footer nil
                     :title (str "查询视图 · " (:name view))
+                    :styles #js {:body #js {:maxHeight "calc(100vh - 180px)" :overflowY "auto"}}
                     :onCancel #(rf/dispatch [::f/close-query])}
        [:> ui/Space {:orientation "vertical" :size 12 :style {:width "100%"}}
         (when (seq (:params view))

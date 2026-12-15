@@ -66,7 +66,13 @@ ul.plain { margin: 4px 0 0; padding-left: 18px; }
 .suggestions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 20px; }
 .composer { width: calc(100% - 64px); max-width: 980px; margin: 0 auto 20px; background: #fff; border: 1px solid #D0D3D9; border-radius: 10px; padding: 8px 12px 10px; box-shadow: 0 2px 8px rgba(15, 27, 51, .05); }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(31, 79, 216, .12); }
+.composer .ant-input-borderless:focus,
+.composer .ant-input-borderless:focus-visible { outline: none; box-shadow: none; }
 .composer .hint { font-size: 12px; }
+.voice-interim { display: flex; align-items: center; gap: 8px; margin: 4px 8px 6px; font-size: 12.5px; color: #1F4FD8; }
+.voice-dot { width: 8px; height: 8px; border-radius: 50%; background: #F5222D; animation: voice-pulse 1.2s ease-in-out infinite; }
+.voice-listening { box-shadow: 0 0 0 3px rgba(245, 34, 45, .16); }
+@keyframes voice-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .turn { display: flex; flex-direction: column; gap: 12px; }
 .question { align-self: flex-end; max-width: 70%; background: var(--accent); color: #fff; border-radius: 12px 12px 2px 12px; padding: 9px 16px; font-size: 15px; }
 .answer-card .ant-card-body { display: flex; flex-direction: column; gap: 14px; }
@@ -107,8 +113,10 @@ ul.plain { margin: 4px 0 0; padding-left: 18px; }
 
 /* 发布 */
 .publish h4 { margin: 12px 0 8px; font-weight: 600; }
+.change-list-wrap { max-height: min(280px, 32vh); overflow-y: auto; border: 1px solid var(--line-2); border-radius: 6px; padding: 8px 10px; }
 .change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .change-list li { display: flex; align-items: center; gap: 8px; }
+.change-list li b, .change-list li code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .change-list .kind { color: var(--muted); }
 .publish-form { margin-top: 16px; }
 
@@ -164,6 +172,10 @@ ul.plain { margin: 4px 0 0; padding-left: 18px; }
 .ds-test { display: flex; align-items: center; gap: 8px; padding: 12px 0; }
 .table-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cell-sub { font-size: 12px; }
+.nowrap { white-space: nowrap; }
+.key-tags { max-width: 100%; }
+.key-tags .ant-space-item { min-width: 0; }
+.key-tags .fk-ref { display: inline-block; max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .schema { font-size: 12px; }
 .sample-null, .sample-empty { color: #526175; background: #edf1f5; border-radius: 3px; padding: 0 4px; font-size: .9em; }
 .sample-sql { display: block; margin-bottom: 8px; font-size: 12px; }
@@ -276,7 +288,6 @@ a.run-q:hover b { color: var(--brand, #1F4FD8); text-decoration: underline; }
 /* ---------------------------------------------------------------- 知识库 (06 §3.10) */
 .small { font-size: 12px; }
 .hint-icon { color: var(--muted); cursor: help; }
-.kb-intro { display: block; margin-bottom: 12px; }
 .kb-gap { margin-top: 12px; }
 .kb-upload { margin-bottom: 14px; }
 .kb-upload .ant-upload-drag { padding: 4px 0; }

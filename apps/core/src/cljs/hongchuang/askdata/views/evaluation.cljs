@@ -118,7 +118,7 @@
                                                                  :notes (str "重跑 #" (:id run) " 的失败用例")}])}
            "重跑失败的用例"])]
        [:> ui/Table
-        {:rowKey "code" :size "small" :pagination false
+        {:rowKey "code" :size "small" :pagination #js {:pageSize 20 :hideOnSinglePage true :size "small"}
          :dataSource (clj->js (map #(select-keys % [:code]) shown))
          :expandable #js {:expandedRowKeys (clj->js expanded)
                           :onExpandedRowsChange (fn [ks] (rf/dispatch [::e/expand (js->clj ks)]))
@@ -219,6 +219,7 @@
             (count enabled))]
     (when open?
       [:> ui/Modal {:open true :title "运行评测" :width 560 :destroyOnHidden true :okText (str "运行 " n " 个用例") :cancelText "取消"
+                    :styles #js {:body #js {:maxHeight "calc(100vh - 220px)" :overflowY "auto"}}
                     :okButtonProps #js {:disabled (zero? n)} :confirmLoading (boolean busy?)
                     :onOk #(rf/dispatch [::e/start]) :onCancel #(rf/dispatch [::e/close-start])}
        [:> ui/Form {:layout "vertical"}
@@ -232,11 +233,13 @@
                                                {:value "failed" :label "上次未通过的"} {:value "codes" :label "指定用例"}])}]]
         (when (= scope "tags")
           [:> ui/FormItem {:label "标签" :htmlFor "eval-tags"}
-           [:> ui/Select {:id "eval-tags" :mode "multiple" :value (clj->js tags) :options (clj->js (for [t all-tags] {:value t :label t}))
+           [:> ui/Select {:id "eval-tags" :mode "multiple" :maxTagCount "responsive" :value (clj->js tags) :options (clj->js (for [t all-tags] {:value t :label t}))
                           :onChange #(sync! [::e/edit-start :tags (js->clj %)])}]])
         (when (= scope "codes")
           [:> ui/FormItem {:label "用例" :htmlFor "eval-codes"}
-           [:> ui/Select {:id "eval-codes" :mode "multiple" :value (clj->js codes) :optionFilterProp "label"
+           [:> ui/Select {:id "eval-codes" :mode "multiple" :maxTagCount "responsive"
+                          :maxTagPlaceholder (fn [omitted] (str "+" (count omitted) " 个用例"))
+                          :value (clj->js codes) :optionFilterProp "label"
                           :options (clj->js (for [c enabled] {:value (:code c) :label (str (:code c) " " (:question c))}))
                           :onChange #(sync! [::e/edit-start :codes (js->clj %)])}]])
         [:> ui/FormItem {:label "说明" :htmlFor "eval-notes"}

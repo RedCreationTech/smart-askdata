@@ -155,17 +155,19 @@
           :else [progress status (:stage-message run)])
         (when (:plan run) [scope-tags run])
         (when (seq (:rows result))
-          [:div.answer-body
-           [:> ui/Flex {:justify "flex-end"}
-            [:> ui/Segmented {:size "small" :value (name view) :aria-label "展示方式"
-                              :options (clj->js [{:label "图表" :value "chart"} {:label "表格" :value "table"}])
-                              :onChange #(rf/dispatch [::ev/set-view id (keyword %)])}]]
-           (let [opt (when chart (chart/option chart result))]
+          (let [opt (when chart (chart/option chart result))
+                chartable? (boolean (and chart (or (= "kpi" (:chart_type chart)) opt)))]
+            [:div.answer-body
+             (when chartable?
+               [:> ui/Flex {:justify "flex-end"}
+                [:> ui/Segmented {:size "small" :value (name view) :aria-label "展示方式"
+                                  :options (clj->js [{:label "图表" :value "chart"} {:label "表格" :value "table"}])
+                                  :onChange #(rf/dispatch [::ev/set-view id (keyword %)])}]])
              (cond
+               (not chartable?) [chart/table result]
                (= view :table) [chart/table result]
                (= "kpi" (:chart_type chart)) [chart/kpi chart result]
-               opt [chart/echart opt]
-               :else [chart/table result]))])
+               :else [chart/echart opt])]))
         (when (and (:text answer) (= status :done))
           [:<>
            [followups (:followups answer)]

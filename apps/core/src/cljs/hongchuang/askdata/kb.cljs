@@ -69,6 +69,8 @@
                            [:error (str "“" (:title d) "” 处理失败: " (:error d))])]))})))
 
 ;; ---------------------------------------------------------------- 上传
+(rf/reg-event-db ::open-upload (fn [db _] (assoc-in db [:kb :upload-open?] true)))
+(rf/reg-event-db ::close-upload (fn [db _] (assoc-in db [:kb :upload-open?] false)))
 (rf/reg-event-db ::set-upload-roles (fn [db [_ roles]] (assoc-in db [:kb :upload-roles] (vec roles))))
 
 (rf/reg-event-fx

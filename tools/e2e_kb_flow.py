@@ -111,7 +111,9 @@ def main():
 
 def manage(page, files, shot):
     page.get_by_role("menuitem", name="知识库").click()
+    page.get_by_role("button", name="上传资料", exact=True).click()
     page.locator(".kb-upload input[type=file]").set_input_files(files)
+    page.get_by_role("button", name="完成", exact=True).click()
     rows = page.locator("tr.ant-table-row")
     expect(rows).to_have_count(4, timeout=30000)
     for t in TITLES:

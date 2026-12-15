@@ -524,7 +524,10 @@
 (defn- result-table [{:keys [columns rows]}]
   (when (seq columns)
     [:> ui/Table
-     {:rowKey "__i" :size "small" :scroll #js {:x "max-content"} :pagination false
+     {:rowKey "__i" :size "small" :scroll #js {:x "max-content" :y 420}
+      :pagination #js {:pageSize 20 :showSizeChanger true :pageSizeOptions #js ["20" "50" "100"]
+                       :hideOnSinglePage true :size "small"
+                       :showTotal (fn [total] (str "共 " total " 行"))}
       :dataSource (clj->js
                    (map-indexed
                     (fn [i row]
@@ -549,6 +552,7 @@
         declared (p/declared-params (get-in s [(if saved? :current :draft) :graph]))]
     [:> ui/Modal
      {:open (boolean preview-open?) :width 1080 :title (if saved? "运行已保存的编排" "试算 · 编译跨源 SQL 并执行")
+      :styles #js {:body #js {:maxHeight "calc(100vh - 180px)" :overflowY "auto"}}
       :onCancel #(rf/dispatch [::p/close-preview])
       :footer (ui/el
                [:> ui/Space

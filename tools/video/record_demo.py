@@ -391,8 +391,10 @@ def ch_kb(d):
         with open(path, "wb") as f:
             f.write(data)
         files.append(path)
+    p.get_by_role("button", name="上传资料", exact=True).click()
     d.hover(p.locator(".kb-upload"))
     p.locator(".kb-upload input[type=file]").set_input_files(files)
+    p.get_by_role("button", name="完成", exact=True).click()
     rows = p.locator("tr.ant-table-row")
     expect(rows).to_have_count(4, timeout=30_000)
     with d.fast():

@@ -65,6 +65,17 @@
     [:> ui/Tooltip {:title "问数时只在用户可见的资料里检索; 可以随时在 “编辑” 里修改"}
      [:span.hint-icon (ui/i :info)]]]])
 
+(defn- upload-modal [{:keys [upload-open? uploading] :as st}]
+  [:> ui/Modal {:open (boolean upload-open?) :title "上传资料" :width 640
+                :onCancel #(rf/dispatch [::k/close-upload])
+                :footer (ui/el [:> ui/Button {:type "primary" :onClick #(rf/dispatch [::k/close-upload])} "完成"])}
+   [:> ui/Paragraph {:type "secondary"}
+    "上传口径手册、制度文件、培训材料等业务资料: 问数时遇到 “怎么算 / 有什么规定” 这类问题会按资料回答并标注出处; "
+    "也可以从资料中提取同义词与口径说明补充到语义层。"]
+   [upload-area st]
+   (when (pos? (or uploading 0))
+     [:> ui/Text {:type "secondary"} (str "正在上传 " uploading " 个文件, 完成后会自动解析并出现在列表中。")])])
+
 ;; ---------------------------------------------------------------- 表格
 (defn- doc-table [{:keys [items roles loading? selected]}]
   (let [by-id (into {} (map (juxt :id identity)) items)
@@ -315,15 +326,15 @@
      [:> ui/Row {:gutter 16 :align "top"}
       [:> ui/Col {:xs 24 :xl 16}
        [:> ui/Card {:title (ui/el [:span "知识库 " [:> ui/Text {:type "secondary"} (str (count items) " 份资料, " ready " 份可用")]])
-                    :extra (ui/el [:> ui/Button {:icon (ui/i :bulb) :disabled (zero? n)
-                                                 :onClick #(rf/dispatch [::k/open-suggest selected])}
-                                   (if (pos? n) (str "从选中的 " n " 份资料提取口径建议") "提取口径建议")])}
-        [:> ui/Text {:type "secondary" :class "kb-intro"}
-         "上传口径手册、制度文件、培训材料等业务资料: 问数时遇到 “怎么算 / 有什么规定” 这类问题会按资料回答并标注出处; "
-         "也可以从资料中提取同义词与口径说明补充到语义层。"]
-        [upload-area (assoc st :uploading (or (:uploading st) 0))]
+                    :extra (ui/el [:> ui/Space {}
+                                   [:> ui/Button {:type "primary" :icon (ui/i :upload) :onClick #(rf/dispatch [::k/open-upload])}
+                                    "上传资料"]
+                                   [:> ui/Button {:icon (ui/i :bulb) :disabled (zero? n)
+                                                  :onClick #(rf/dispatch [::k/open-suggest selected])}
+                                    (if (pos? n) (str "从选中的 " n " 份资料提取口径建议") "提取口径建议")]])}
         [doc-table (assoc st :selected (or selected []))]]]
       [:> ui/Col {:xs 24 :xl 8} [search-card st]]]
+     [upload-modal (assoc st :uploading (or (:uploading st) 0))]
      [preview-drawer st]
      [edit-modal st]
      [suggest-modal st]]))

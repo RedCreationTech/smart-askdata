@@ -415,6 +415,7 @@
         all-passed? (and done? (zero? (get-in eval-run [:summary :failed])))]
     [:> ui/Modal
      {:open (boolean open?) :title "发布语义模型" :width 720 :mask #js {:closable false}
+      :styles #js {:body #js {:maxHeight "calc(100vh - 200px)" :overflowY "auto"}}
       :onCancel #(rf/dispatch [::me/close-publish])
       :footer
       (ui/el
@@ -444,11 +445,12 @@
         [:h4 "变更 " [:> ui/Text {:type "secondary"} (form/release-diff-summary changes)]]
         (if (zero? n)
           [:> ui/Blank {:image (.-PRESENTED_IMAGE_SIMPLE ui/Blank) :description "工作区与当前生效版本一致, 没有需要发布的变更"}]
-          [:ul.change-list
-           (for [[k tag color] change-tags
-                 {:keys [kind ref label]} (get changes k)]
-             ^{:key (str tag ref)}
-             [:li [:> ui/Tag {:color color} tag] [:span.kind (kind-names kind kind)] [:b label] [:code ref]])])
+          [:div.change-list-wrap
+           [:ul.change-list
+            (for [[k tag color] change-tags
+                  {:keys [kind ref label]} (get changes k)]
+              ^{:key (str tag ref)}
+              [:li [:> ui/Tag {:color color} tag] [:span.kind (kind-names kind kind)] [:b label] [:code ref]])]])
         [:h4 "校验"]
         (cond
           validating? [:> ui/Flex {:gap 8 :align "center"} [:> ui/Spin {:size "small"}]

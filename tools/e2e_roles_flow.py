@@ -319,7 +319,9 @@ def flow_lisi(R, browser, files):
 
     with R.step(role, "L3", "上传知识库资料", "Word / PDF / Excel / PPT 四份资料上传后后台解析, 全部变为 “可用”, 页数/工作表/幻灯片数正确", page) as s:
         nav(page, base, "/kb")
+        page.get_by_role("button", name="上传资料", exact=True).click()
         page.locator(".kb-upload input[type=file]").set_input_files(files)
+        page.get_by_role("button", name="完成", exact=True).click()
         rows = page.locator("tr.ant-table-row")
         expect(rows).to_have_count(4, timeout=30_000)
         t0 = time.time()

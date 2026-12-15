@@ -251,12 +251,12 @@
 
 ;; ---------------------------------------------------------------- 详情: 字段与样例
 (defn- key-tags [{:keys [is_pk fk_ref profile]}]
-  [:> ui/Space {:size 2 :wrap true}
+  [:> ui/Space {:size 2 :wrap true :class "key-tags"}
    (when is_pk [:> ui/Tag {:color "gold"} "主键"])
    (when fk_ref
      [:> ui/Tooltip {:title (str (if (= "inferred" (:fk_source profile)) "按字段命名推断的外键, 请确认: " "外键: ") fk_ref)}
       [:> ui/Tag {:color "purple" :class (when (= "inferred" (:fk_source profile)) "tag-assumed")}
-       (str (if (= "inferred" (:fk_source profile)) "推断关联 → " "声明外键 → ") fk_ref)]])])
+       [:span.fk-ref (str (if (= "inferred" (:fk_source profile)) "推断关联 → " "声明外键 → ") fk_ref)]]])])
 
 (defn- profile-text [{:keys [null_ratio distinct_in_sample]}]
   (str/join " · " (remove nil? [(when (some? null_ratio) (str "空值 " (js/Math.round (* 100 null_ratio)) "%"))
@@ -276,7 +276,7 @@
   (let [by-name (into {} (map (juxt :column_name identity)) columns)
         rec #(get by-name (gobj/get % "name"))]
     [:> ui/Table
-     {:rowKey "name" :size "small" :pagination false :scroll #js {:y 460}
+     {:rowKey "name" :size "small" :pagination false :scroll #js {:x 900 :y 460}
       :dataSource (clj->js (map (fn [c] {:name (:column_name c)}) columns))
       :columns
       (clj->js
@@ -284,13 +284,13 @@
          :render (fn [_ r] (let [c (rec r)]
                              (ui/el [:div.table-cell [:code (:column_name c)]
                                      (when (:comment c) [:> ui/Text {:type "secondary" :class "cell-sub"} (:comment c)])])))}
-        {:title "类型" :key "type" :width 120
+        {:title "类型" :key "type" :width 130
          :render (fn [_ r] (let [c (rec r)]
                              (ui/el [:> ui/Tooltip {:title (str (:data_type c) (if (:nullable c) " · 可空" " · 非空"))}
                                      [:span.mono-sm (short-type (:data_type c))]])))}
-        {:title "键" :key "key" :width 170 :render (fn [_ r] (ui/el [key-tags (rec r)]))}
-        {:title "画像" :key "profile" :width 136 :render (fn [_ r] (ui/el [:span.cell-sub (profile-text (:profile (rec r)))]))}
-        {:title "样本值" :key "samples" :ellipsis true
+        {:title "键" :key "key" :width 210 :render (fn [_ r] (ui/el [key-tags (rec r)]))}
+        {:title "画像" :key "profile" :width 150 :render (fn [_ r] (ui/el [:span.cell-sub.nowrap (profile-text (:profile (rec r)))]))}
+        {:title "样本值" :key "samples" :width 220 :ellipsis true
          :render (fn [_ r] (let [samples (get-in (rec r) [:profile :samples])]
                              (if (seq samples) (str/join "、" (take 5 samples)) "—")))}])}]))
 
@@ -445,7 +445,8 @@
                     [:div.result-group [:> ui/Text {:strong true} (str title " (" (count xs) ")")]
                      [:div (for [x xs] ^{:key (pr-str x)} [:> ui/Tag {} (render x)])]]))]
     (when scan-view
-      [:> ui/Modal {:open true :width 760 :title "表结构变化" :footer nil :onCancel #(rf/dispatch [::s/view-scan nil])}
+      [:> ui/Modal {:open true :width 760 :title "表结构变化" :footer nil :onCancel #(rf/dispatch [::s/view-scan nil])
+                 :styles #js {:body #js {:maxHeight "calc(100vh - 200px)" :overflowY "auto"}}}
        [:div.bootstrap-result
         [:> ui/Text {:type "secondary"} (str (fmt/datetime started_at) " · " started_by " 发起的扫描, 与上一次扫描相比")]
         (if (empty? (remove empty? (vals changes)))
@@ -461,7 +462,7 @@
           [:<>
            [:> ui/Alert {:type "warning" :showIcon true :title (str (count impacts) " 个语义对象受影响")
                          :description "它们引用的表或字段变了: 请在数据集页修改或废弃, 否则发布校验 (编译与 EXPLAIN) 会失败; 新增的表可以勾选后生成草稿。"}]
-           [:> ui/Table {:size "small" :pagination false :rowKey "ref"
+           [:> ui/Table {:size "small" :pagination #js {:pageSize 10 :hideOnSinglePage true :size "small"} :rowKey "ref"
                          :dataSource (clj->js impacts)
                          :columns (clj->js [{:title "对象" :key "o"
                                              :render (fn [_ r] (let [[k c] (impact-kinds (gobj/get r "kind"))]
@@ -499,9 +500,10 @@
 
 (defn- scans-modal [{:keys [scans scans-open?]}]
   (when scans-open?
-    [:> ui/Modal {:open true :width 760 :title "扫描记录" :footer nil :onCancel #(rf/dispatch [::s/show-scans false])}
+    [:> ui/Modal {:open true :width 760 :title "扫描记录" :footer nil :onCancel #(rf/dispatch [::s/show-scans false])
+                 :styles #js {:body #js {:maxHeight "calc(100vh - 200px)" :overflowY "auto"}}}
      [:> ui/Table
-      {:size "small" :pagination false :rowKey "id"
+      {:size "small" :pagination #js {:pageSize 10 :hideOnSinglePage true :size "small"} :rowKey "id"
        :dataSource (clj->js (map #(select-keys % [:id]) scans))
        :columns
        (let [by (into {} (map (juxt :id identity)) scans) rec #(get by (gobj/get % "id"))]
